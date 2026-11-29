@@ -25,6 +25,7 @@
 - [solo] phase-2 review triage: 8 confirmed + 3 plausible + 5 nits → FIX; KEEP #4 (Python sibling `__init__` edges — conflicts with user-chosen see-through; documented), top-level `await import()` Deferred (per proposal), 2 rare-syntax nits documented; no replan (tier: default-solo row — each KEEP preserves already-documented/approved semantics, every FIX is a defect inside the approved approach)
 - [solo] phase-2 Mode B promote: 2 PROMOTE (build-state pattern, oxc_resolver reference); rest stays for the final Mode A pass (tier: default-solo row)
 - [reviewed — Verifier: yes-with-caveats] phase-2 completion: criteria 1, 2 and unit-wide verified; caveat defects V1–V3 fixed in c25090c; seekless interpretation judged the most plausible reading (tier: reviewer floor — Verifier)
+- [solo] phase-2 ship: phase resolution via `git branch --merged` reported phase 1 unmerged because #1 was squash-merged (a squash commit is not a descendant of the branch); progress re-derived from GitHub's merged-PR head refs (#1 `2026-11-29-tangle-analyzer` merged 17:15Z) → next_branch = phase-2, matching the checkout (tier: solo — observable fact, GitHub is ship's stated source of truth; plugin limitation noted for the final report)
 ## Work notes
 
 - Rust plugin reads Cargo.toml directly instead of shelling out to `cargo metadata` (routine choice: no cargo needed where Qlty runs plugins; workspace/path/renamed deps resolved by package name). Proposal text says `cargo metadata` — promote should rewrite Approach.

@@ -1,7 +1,7 @@
 # Proposal: tangle-analyzer
 
 **Date**: 2026-11-29
-**Status**: Draft
+**Status**: Shipped (2026-11-29)
 
 ## Goal
 
@@ -13,56 +13,54 @@ The aim is one tool setup per repository instead of a dozen. Qlty already covers
 
 ## Approach
 
+*Rewritten at promote to describe what shipped (one PR per phase: #1 core + Rust + cycles + Qlty, #2 TypeScript + Python, then structural rules + baselines).*
+
 ### Workspace layout
 
-A single Cargo workspace; plugins are compiled into one binary behind traits (no runtime plugin loading):
+One Cargo workspace; plugins are compiled into one binary behind traits (no runtime plugin loading):
 
-- `tangle-core` — graph model, `Language` and `Rule` traits, re-export resolution, finding/fingerprint model, SARIF/text/JSON emitters, config (`tangle.toml`), baseline.
-- `tangle-lang-rust`, `tangle-lang-typescript`, `tangle-lang-python` — one crate per language plugin.
-- `tangle-rules` — the built-in rules.
-- `tangle-cli` — thin CLI; binary name `tangle`. (The `tangle` crate name is taken on crates.io; `tangle-core`/`tangle-cli` are free. Distribution is GitHub releases, so this does not block anything.)
+- `tangle-core` — graph model, `Language` / `LanguageSession` and `Rule` traits, generic re-export see-through, per-file complexity scoring, finding/fingerprint model, baselines, SARIF/text/JSON emitters, `tangle.toml` config and project walking (`.gitignore`-aware, `exclude` and `tests` globs).
+- `tangle-lang-rust`, `tangle-lang-typescript`, `tangle-lang-python` — one crate per language.
+- `tangle-rules` — cycles, coupling/barrel/hotspot threshold rules, layers/banned-edges, unresolved imports, and the coupling metrics (`tangle metrics`).
+- `tangle-cli` — binary `tangle`: `check`, `baseline`, `metrics`, `graph`, `rules`.
 
 ### Graph model
 
-- `Module { id, path, language, package }` — a graph node. External dependencies are recorded on edges but are not nodes.
-- `Edge { from, to, kind, sites }` where `kind ∈ { Runtime, Deferred, TypeOnly }` and `sites` are the source spans that produced it.
-
-### `Language` trait
-
-`detect` → `discover_modules` → `extract_imports` (embedded tree-sitter queries; each import classified Runtime / Deferred / TypeOnly) → `extract_exports` (per-module export table, including re-exports) → `resolve` (→ `Internal(ModuleId) | External(name) | Unresolved`).
-
-**Re-export see-through is generic, in core:** a named import that lands on a module which merely re-exports the symbol is followed to the module that defines it (edge annotated "via <barrel>"); `export *` / glob re-exports are followed to their targets. Chains are followed to the defining module with cycle protection. This uniformly handles TS barrel `index.ts`, Python `__init__.py` re-exports, and Rust `pub use` facades.
+- `Module { id, path, name, language, package, complexity, test }`; `Edge { from, to, kind, sites, via }` with `kind ∈ { Runtime, Deferred, TypeOnly }`, `via` = re-export facades seen through. External packages are recorded per module, not as nodes; unresolved imports are diagnostics.
+- A `Language` detects itself and opens a `LanguageSession` that lists modules, extracts `FileFacts` (imports with per-name bindings, defined names, complexity) in parallel (rayon, 256 MiB-stack threads so deeply nested generated code cannot abort a run), and resolves each import to `Internal | External | Unresolved | Ignore`.
+- **Re-export see-through is generic, in core:** a named import landing on a module that only re-exports the name follows to the defining module (`Binding::Name` / `Binding::Glob`, cycle-protected, `default` never through `export *`). Handles TS barrels, Python `__init__.py` re-exports and Rust `pub use` facades uniformly.
 
 ### Language plugins
 
-- **Rust** — `cargo metadata` for workspace crates + a walk of each crate's `mod` tree. One node per file; inline `mod {}` blocks (including `#[cfg(test)] mod tests`) fold into their file. `mod child;` declarations are containment, **not** dependency edges. Edges come from `use` items and `crate::` / `super::` / `self::` paths in code. Parent↔child mutual use **is** a cycle (strict); `pub use` re-exports are seen through. All `#[cfg]`-gated modules are included regardless of configuration. Known limitation: imports produced by macro expansion are invisible.
-- **TypeScript** — parsed with `tree-sitter-typescript` (TS + TSX); resolved with the `oxc_resolver` crate (tsconfig `paths`/`baseUrl`, project references, pnpm/yarn/npm workspaces, package.json `exports`, index/barrel files). `import type`, `export type`, inline `type` specifiers and `typeof import(...)` → TypeOnly (verified: the grammar marks these with a `type` keyword node). Untagged imports whose bindings appear only as `type_identifier` in the file → TypeOnly. Dynamic `import()` → Deferred.
-- **Python** — hand-written resolver: configurable source roots (default: repo root and `src/`), absolute and relative (`.`/`..`) imports, packages and `__init__.py`. Imports under `if TYPE_CHECKING:` → TypeOnly; function-local imports → Deferred.
+- **Rust** — reads `Cargo.toml` manifests directly (no `cargo metadata`; see knowledge), walks each crate's `mod` tree; one node per file; `mod` declarations are containment, not edges; `use` items and `crate::`/`super::`/`self::` paths are edges; parent↔child mutual use is a cycle; macro-generated imports are invisible.
+- **TypeScript/JavaScript** — tree-sitter-typescript (TSX grammar for `.tsx`/JS); `oxc_resolver` with each file's nearest tsconfig, runtime-first (JS beats a sibling `.d.ts`). The graph does not depend on build or install state: workspace packages resolve without `node_modules`, build output maps back to source (tsconfig `outDir`→`rootDir`, else `dist|lib|…`→`src`), and a tsconfig oxc cannot load (an `extends` of an uninstalled package) falls back to tangle's own reading of its `paths`/`baseUrl`. Type-only: explicit `type` forms plus untagged imports used only as types, unless the tsconfig preserves them (`verbatimModuleSyntax`, `preserveValueImports`, `importsNotUsedAsValues`, `emitDecoratorMetadata` in decorated files); every `.d.ts` edge. Deferred: `import()` and function-local `require()` (not inside IIFEs).
+- **Python** — hand-written resolver. Source roots: repo root, each `pyproject.toml`/`setup.*` dir and its `src/` (or `[languages.python] roots`). Absolute/relative imports (submodule first, then name in package), `__init__` re-exports, PEP 420 namespace packages, `.pyi` stubs; virtualenvs found by `pyvenv.cfg`. Type-only: `TYPE_CHECKING` and stubs; deferred: function-local and `__main__` imports. Parent-package `__init__` execution is deliberately not modelled.
 
-### Rules (`Rule` trait: graph + config → `Vec<Finding>`)
+### Rules
 
-All rules default to severity **error** (strict); `tangle.toml` can tune severity, thresholds and ignores.
+All default to **error**; `[rules.<id>]` sets `severity` and the rule's own keys (unknown keys are errors for every rule).
 
-- **Cycles** — strongly connected components (Tarjan) on three nested subgraphs; each cycle is classified by the weakest edge kind it needs: `cycle-runtime` (Runtime edges only), `cycle-deferred` (needs a Deferred edge), `cycle-type-only` (needs a TypeOnly edge). Each SCC is reported once with a representative shortest cycle path as related locations.
-- **`coupling`** — fan-in, fan-out, instability, god-module detection; rolled up per package and per directory.
-- **`layers` / `banned-edges`** — declared in `tangle.toml` (layer order, forbidden import patterns).
-- **`barrel-fan-out`** — optional rule on barrels/re-export facades that fan out excessively.
-- **`hotspots`** — tangle's own cheap per-file complexity score (branch/nesting count from the tree-sitter tree) × coupling. Per-function complexity reporting stays Qlty's job.
+- **Cycles** — Tarjan SCCs on three nested subgraphs; classified by the weakest edge kind needed (`cycle-runtime` / `cycle-deferred` / `cycle-type-only`), each SCC reported once with its shortest cycle through the required edge kind.
+- **`coupling`** — fan-out > 40, or god module (fan-in ≥ 30 and fan-out ≥ 20). Counts distinct modules over all edge kinds; fan-in excludes test-file importers (`tests` globs).
+- **`barrel-fan-out`** — a facade through which importers reach > 30 modules.
+- **`hotspots`** — file complexity ≥ 25 and complexity × (fan-in + fan-out) > 2000. Complexity: each branch node adds 1 + nesting; `else if`/`elif` chains stay flat.
+- **`layers` / `banned-edges`** — declared in `tangle.toml`; re-export facades an import passes through count as imported, so barrels cannot launder a dependency.
+- **`unresolved-import`** — opt-in (`--strict`).
+
+Thresholds were calibrated on the user's TS + Python monorepo (16,889 modules), all above the 99.9th percentile; 12 structural findings there.
 
 ### Findings, output, CI
 
-- `Finding { rule_id, severity, message, primary_location, related_locations, fingerprint }`. Fingerprints are stable across unrelated edits (built from rule id + sorted module identities, not line numbers).
-- Outputs: SARIF 2.1.0 (primary), human text, JSON graph dump. Exit codes: 0 clean, 1 findings at error severity, 2 tool error.
-- Unresolved imports are counted and reported as diagnostics; `--strict` promotes them to findings.
-- Parsing is parallel (rayon).
+- `Finding { rule_id, severity, message, location, related, fingerprint, metric, members }`; fingerprints come from rule id + sorted `/`-normalized module paths, never line numbers.
+- SARIF 2.1.0, text, JSON; exit 0 / 1 (error findings) / 2 (tool error). tangle checks itself in CI.
 
 ### Baseline
 
-`tangle baseline` writes `tangle-baseline.json` (fingerprints + per-finding metrics such as SCC size). `tangle check` fails only on findings that are new or worsened (e.g. a cycle that gained modules, a fan-out that rose past its baselined value) and reports fixed ones.
+`tangle baseline` writes `tangle-baseline.json`; `check` auto-detects it (or `--baseline`, `--no-baseline`) and fails only on new or worsened findings, reporting fixed ones. Cycles match by fingerprint, else by shared modules (SCCs are maximal): accepted while they shrink, are renamed or weaken (runtime → type-only); worsened when they grow or fuse two accepted cycles; new when they strengthen. Structural findings worsen only by the module's own contribution (fan-out, re-exports, complexity), so a new importer elsewhere does not fail CI. Identical findings are accepted up to the baselined count.
 
 ### Qlty integration
 
-A plugin definition in `qlty/plugin.toml`, modeled on Qlty's own Checkov/Trivy plugins (verified in `qlty-config/src/config/plugin.rs`): `target = { type = "literal", path = "." }`, `batch = false`, `output_format = "sarif"`, `cache_results` left unset (defaults to `false`, so cross-file findings are never served from a stale per-file cache), binary installed via `[plugins.releases.tangle]` from GitHub releases. Repos consume it through a `[[source]]` entry.
+`qlty/plugins/linters/tangle/plugin.toml`, modeled on Qlty's Checkov/Trivy plugins: literal `.` target, no batching, SARIF, result caching off, binary from GitHub releases. Consumed through `[[source]]` pointing at this repository. Diff-mode `qlty check` hides cross-file findings (see knowledge); gate CI on `qlty check --all` or `tangle check`.
 
 ### Non-goals
 
@@ -85,6 +83,8 @@ Cross-language edges (e.g. TS calling Python over HTTP), call-level/function-lev
 
 ## Open Questions
 
-- How Qlty filters findings from a literal-target plugin to changed files in `qlty check` (diff mode) — verify in phase 1; tangle's own baseline covers CI gating either way.
-- Exact default thresholds for coupling, instability, god-module size and barrel fan-out — calibrated on the user's real repo in phase 3.
-- Whether the shared Qlty `[[source]]` lives in this repository or a separate plugin-source repository.
+*All resolved:*
+
+- Qlty diff-mode filtering of literal-target findings — verified in phase 1: findings whose primary location is not a changed file are dropped (knowledge: `2026-11-29-constraint-qlty-diff-mode-hides-cross-file-findings`).
+- Default thresholds — calibrated on the user's repo in phase 3 (above).
+- Where the Qlty `[[source]]` lives — this repository.

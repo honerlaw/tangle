@@ -5,7 +5,8 @@ use clap::{Parser, Subcommand, ValueEnum};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use tangle_core::{Language, Project, Rule, RuleInfo, Severity, analyze, output, run_rules};
+use tangle_core::baseline::{self, Baseline};
+use tangle_core::{Finding, Graph, Language, Project, Rule, RuleInfo, Severity, analyze, output, run_rules};
 
 #[derive(Parser)]
 #[command(
@@ -34,6 +35,33 @@ enum Command {
         #[arg(long)]
         strict: bool,
         /// Config file (defaults to `<path>/tangle.toml` when present).
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Baseline file (defaults to `<path>/tangle-baseline.json` when present): only new
+        /// or worsened findings are reported.
+        #[arg(long, conflicts_with = "no_baseline")]
+        baseline: Option<PathBuf>,
+        /// Ignore any baseline and report every finding.
+        #[arg(long)]
+        no_baseline: bool,
+    },
+    /// Accept the current findings: write them to a baseline file.
+    Baseline {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Baseline file (defaults to `<path>/tangle-baseline.json`).
+        #[arg(short, long)]
+        output: Option<PathBuf>,
+        /// Include `unresolved-import` findings.
+        #[arg(long)]
+        strict: bool,
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
+    /// Print coupling metrics (per module, directory and package) as JSON.
+    Metrics {
+        #[arg(default_value = ".")]
+        path: PathBuf,
         #[arg(long)]
         config: Option<PathBuf>,
     },
@@ -91,23 +119,73 @@ fn run(cli: Cli) -> Result<ExitCode> {
             output: out_path,
             strict,
             config,
+            baseline: baseline_path,
+            no_baseline,
         } => {
-            let project = Project::open(&path, config.as_deref())?;
-            let rule_set = rules(strict);
-            let rule_refs: Vec<&dyn Rule> = rule_set.iter().map(|r| r.as_ref()).collect();
-            let infos: Vec<RuleInfo> = rule_refs.iter().flat_map(|r| r.rules()).collect();
-            let known: Vec<&str> = rules(true).iter().flat_map(|r| r.rules()).map(|i| i.id).collect();
-            project.config.validate(&known)?;
-            let graph = analyze(&project, &lang_refs)?;
-            let findings = run_rules(&graph, &project.config, &rule_refs);
+            let (project, graph, findings, infos) = check(&path, config.as_deref(), strict, &lang_refs)?;
+            let baseline_path = match baseline_path {
+                Some(p) => Some(p),
+                None if no_baseline => None,
+                None => Some(project.root().join(baseline::DEFAULT_FILE)).filter(|p| p.is_file()),
+            };
+            let (findings, summary) = match &baseline_path {
+                Some(p) => {
+                    let cmp = Baseline::load(p)?.compare(findings);
+                    let mut summary = format!(
+                        "tangle: {} findings accepted by the baseline {}",
+                        cmp.baselined,
+                        p.display()
+                    );
+                    if !cmp.fixed.is_empty() {
+                        summary.push_str(&format!(
+                            "; {} baselined findings are fixed (run `tangle baseline` to refresh it)",
+                            cmp.fixed.len()
+                        ));
+                    }
+                    (cmp.reported, Some(summary))
+                }
+                None => (findings, None),
+            };
             let rendered = match format {
-                Format::Text => output::text(&graph, &findings),
+                Format::Text => {
+                    let mut t = output::text(&graph, &findings);
+                    if let Some(s) = &summary {
+                        t.push_str(s);
+                        t.push('\n');
+                    }
+                    t
+                }
                 Format::Sarif => serde_json::to_string_pretty(&output::sarif(&findings, &infos))?,
                 Format::Json => serde_json::to_string_pretty(&output::json(&graph, &findings))?,
             };
             emit(&rendered, out_path)?;
+            if let (Some(s), Format::Sarif | Format::Json) = (&summary, format) {
+                eprintln!("{s}");
+            }
             let failed = findings.iter().any(|f| f.severity == Severity::Error);
             Ok(if failed { ExitCode::from(1) } else { ExitCode::SUCCESS })
+        }
+        Command::Baseline {
+            path,
+            output: out_path,
+            strict,
+            config,
+        } => {
+            let (project, _, findings, _) = check(&path, config.as_deref(), strict, &lang_refs)?;
+            let out = out_path.unwrap_or_else(|| project.root().join(baseline::DEFAULT_FILE));
+            let b = Baseline::from_findings(&findings);
+            b.save(&out)?;
+            println!("tangle: wrote {} findings to {}", b.findings.len(), out.display());
+            Ok(ExitCode::SUCCESS)
+        }
+        Command::Metrics { path, config } => {
+            let project = Project::open(&path, config.as_deref())?;
+            let graph = analyze(&project, &lang_refs)?;
+            emit(
+                &serde_json::to_string_pretty(&tangle_rules::metrics::compute(&graph))?,
+                None,
+            )?;
+            Ok(ExitCode::SUCCESS)
         }
         Command::Graph { path, config } => {
             let project = Project::open(&path, config.as_deref())?;
@@ -129,6 +207,28 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
     }
+}
+
+/// Analyze `path` and run the rules.
+fn check(
+    path: &std::path::Path,
+    config: Option<&std::path::Path>,
+    strict: bool,
+    langs: &[&dyn Language],
+) -> Result<(Project, Graph, Vec<Finding>, Vec<RuleInfo>)> {
+    let project = Project::open(path, config)?;
+    let rule_set = rules(strict);
+    let rule_refs: Vec<&dyn Rule> = rule_set.iter().map(|r| r.as_ref()).collect();
+    let infos: Vec<RuleInfo> = rule_refs.iter().flat_map(|r| r.rules()).collect();
+    let known: Vec<(&str, &[&str])> = rules(true)
+        .iter()
+        .flat_map(|r| r.rules())
+        .map(|i| (i.id, i.options))
+        .collect();
+    project.config.validate(&known)?;
+    let graph = analyze(&project, langs)?;
+    let findings = run_rules(&graph, &project.config, &rule_refs)?;
+    Ok((project, graph, findings, infos))
 }
 
 fn emit(text: &str, path: Option<PathBuf>) -> Result<()> {

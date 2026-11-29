@@ -90,6 +90,7 @@ fn cycle_classification() {
     let g = graph();
     let rules: Vec<&dyn Rule> = vec![&tangle_rules::Cycles];
     let mut found: Vec<&str> = run_rules(&g, &Config::default(), &rules)
+        .unwrap()
         .iter()
         .map(|f| f.rule_id)
         .collect();

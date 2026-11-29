@@ -10,6 +10,7 @@ pub struct Project {
     root: PathBuf,
     pub config: Config,
     files: Vec<PathBuf>,
+    tests: GlobSet,
 }
 
 impl Project {
@@ -30,6 +31,7 @@ impl Project {
             }
         };
         let excludes = build_globset(&config.exclude)?;
+        let tests = build_globset(&config.test_patterns())?;
         let mut files = Vec::new();
         let walker = ignore::WalkBuilder::new(&root)
             .hidden(true)
@@ -56,7 +58,17 @@ impl Project {
             files.push(rel);
         }
         files.sort();
-        Ok(Project { root, config, files })
+        Ok(Project {
+            root,
+            config,
+            files,
+            tests,
+        })
+    }
+
+    /// Whether `rel` is a test file (`tests` in `tangle.toml`).
+    pub fn is_test(&self, rel: &Path) -> bool {
+        self.tests.is_match(rel)
     }
 
     pub fn root(&self) -> &Path {
@@ -86,7 +98,7 @@ impl Project {
 fn build_globset(patterns: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     for p in patterns {
-        builder.add(Glob::new(p).with_context(|| format!("invalid exclude pattern {p:?}"))?);
+        builder.add(Glob::new(p).with_context(|| format!("invalid glob {p:?} in tangle.toml"))?);
     }
     Ok(builder.build()?)
 }

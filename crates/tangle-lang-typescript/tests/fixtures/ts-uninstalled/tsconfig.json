@@ -1,0 +1,4 @@
+{
+  "extends": "missing-pkg/tsconfig.base",
+  "compilerOptions": { "strict": true, "paths": { "@/*": ["./pkg/tests/*"] } }
+}

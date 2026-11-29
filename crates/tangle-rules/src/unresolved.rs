@@ -6,6 +6,7 @@ pub const UNRESOLVED: RuleInfo = RuleInfo {
     id: "unresolved-import",
     summary: "An import that tangle could not resolve to a module",
     default_severity: Severity::Error,
+    options: &[],
 };
 
 pub struct UnresolvedImports;
@@ -15,11 +16,11 @@ impl Rule for UnresolvedImports {
         vec![UNRESOLVED]
     }
 
-    fn check(&self, graph: &Graph, ctx: &RuleContext<'_>) -> Vec<Finding> {
+    fn check(&self, graph: &Graph, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
         let Some(severity) = ctx.severity(&UNRESOLVED) else {
-            return Vec::new();
+            return Ok(Vec::new());
         };
-        graph
+        Ok(graph
             .unresolved
             .iter()
             .map(|d| Finding {
@@ -32,7 +33,9 @@ impl Rule for UnresolvedImports {
                     UNRESOLVED.id,
                     &[d.site.file.to_string_lossy().into_owned(), d.message.clone()],
                 ),
+                metric: None,
+                members: Vec::new(),
             })
-            .collect()
+            .collect())
     }
 }

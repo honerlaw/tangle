@@ -6,7 +6,11 @@ use tangle_core::{Config, EdgeKind, Graph, Language, Project, Rule, analyze, run
 use tangle_lang_typescript::TypeScriptLanguage;
 
 fn graph() -> Graph {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/ts-edge-cases");
+    fixture("ts-edge-cases")
+}
+
+fn fixture(name: &str) -> Graph {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name);
     let project = Project::open(&root, None).unwrap();
     let langs: Vec<&dyn Language> = vec![&TypeScriptLanguage];
     analyze(&project, &langs).unwrap()
@@ -63,6 +67,7 @@ fn cycle_classification() {
     let g = graph();
     let rules: Vec<&dyn Rule> = vec![&tangle_rules::Cycles];
     let mut found: Vec<(&str, String)> = run_rules(&g, &Config::default(), &rules)
+        .unwrap()
         .into_iter()
         .map(|f| (f.rule_id, f.location.file.to_string_lossy().into_owned()))
         .collect();
@@ -95,4 +100,26 @@ fn deep_nesting_does_not_overflow() {
     let g = analyze(&project, &langs).unwrap();
     assert_eq!(g.edges.len(), 1);
     std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A tsconfig whose `extends` names a package that is not installed (a checkout before
+/// `npm install`) must not stop resolution of every file under it.
+#[test]
+fn uninstalled_tsconfig_base_does_not_break_resolution() {
+    let g = fixture("ts-uninstalled");
+    assert!(g.unresolved.is_empty(), "{:?}", g.unresolved);
+    let e = |f: &str, t: &str| (f.to_string(), t.to_string(), EdgeKind::Runtime);
+    // A relative import, and the tsconfig's own `paths` (read by tangle) for `@/...`.
+    let expected: BTreeSet<_> = [
+        e("pkg/tests/a.test.ts", "pkg/tests/helpers/f.ts"),
+        e("pkg/tests/b.test.ts", "pkg/tests/helpers/f.ts"),
+        e("pkg/tests/b.test.ts", "pkg/tests/a.test.ts"),
+        // `paths` inherited from a sibling config resolve against the child's `baseUrl`, and a
+        // bare specifier resolves under `baseUrl` alone.
+        e("based/src/main.ts", "based/src/lib/x.ts"),
+        e("based/src/main.ts", "based/src/utils/y.ts"),
+    ]
+    .into();
+    assert_eq!(edges(&g), expected);
+    assert!(g.externals.is_empty(), "{:?}", g.externals);
 }

@@ -66,6 +66,8 @@ pub struct FileFacts {
     pub imports: Vec<Import>,
     /// Names this module defines itself (used to stop re-export following).
     pub defined: BTreeSet<String>,
+    /// Branch-and-nesting complexity of the file (`tangle_core::complexity`).
+    pub complexity: u32,
 }
 
 /// What an import refers to.

@@ -89,6 +89,11 @@ pub struct Module {
     pub language: &'static str,
     /// Owning package / crate, when the language has one.
     pub package: Option<String>,
+    /// Branch-and-nesting complexity of the whole file (see `tangle_core::complexity`).
+    pub complexity: u32,
+    /// A test file (`tests` in `tangle.toml`): its imports do not count toward fan-in.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub test: bool,
 }
 
 /// A dependency between two modules, merged across all import sites.

@@ -1,0 +1,1 @@
+{ "extends": ["missing-pkg/base", "./tsconfig.paths.json"], "compilerOptions": { "baseUrl": "./src" } }

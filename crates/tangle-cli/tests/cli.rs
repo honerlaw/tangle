@@ -180,3 +180,139 @@ fn exclude_globs_skip_files() {
         .collect();
     assert!(!paths.iter().any(|p| p.contains("fixtures")), "{paths:?}");
 }
+
+/// A small TypeScript project in a fresh directory.
+fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    write(&dir, files);
+    dir
+}
+
+fn write(dir: &Path, files: &[(&str, &str)]) {
+    for (path, text) in files {
+        std::fs::write(dir.join(path), text).unwrap();
+    }
+}
+
+fn check(dir: &Path) -> (Option<i32>, String) {
+    let out = tangle().arg("check").arg(dir).output().unwrap();
+    (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[test]
+fn baseline_accepts_existing_findings_and_fails_on_regressions() {
+    let dir = project(
+        "baseline-regression",
+        &[
+            ("a.ts", "import { b } from './b';\nexport const a = () => b;\n"),
+            ("b.ts", "import { a } from './a';\nexport const b = () => a;\n"),
+            ("c.ts", "export const c = 1;\n"),
+            ("d.ts", "export const d = 1;\n"),
+        ],
+    );
+    assert_eq!(check(&dir).0, Some(1));
+    let out = tangle().arg("baseline").arg(&dir).output().unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert!(dir.join("tangle-baseline.json").is_file());
+
+    // Unchanged: exit 0.
+    let (code, text) = check(&dir);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("1 findings accepted by the baseline"), "{text}");
+
+    // A planted new cycle: exit 1, and only the new cycle is reported.
+    write(
+        &dir,
+        &[
+            ("c.ts", "import { d } from './d';\nexport const c = () => d;\n"),
+            ("d.ts", "import { c } from './c';\nexport const d = () => c;\n"),
+        ],
+    );
+    let (code, text) = check(&dir);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("c → d → c"), "{text}");
+    assert!(!text.contains("a → b → a"), "{text}");
+    assert!(text.contains(" 1 findings (1 errors)"), "{text}");
+
+    // The baselined cycle grows instead: worsened, exit 1.
+    write(
+        &dir,
+        &[
+            ("c.ts", "export const c = 1;\n"),
+            ("d.ts", "export const d = 1;\n"),
+            ("b.ts", "import { e } from './e';\nexport const b = () => e;\n"),
+            ("e.ts", "import { a } from './a';\nexport const e = () => a;\n"),
+        ],
+    );
+    let (code, text) = check(&dir);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("grew from 2 to 3 modules since the baseline: now includes e.ts"),
+        "{text}"
+    );
+
+    // Fixed: exit 0, and the baseline is reported as stale.
+    write(&dir, &[("b.ts", "export const b = 1;\n")]);
+    let (code, text) = check(&dir);
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("1 baselined findings are fixed"), "{text}");
+
+    // --no-baseline reports everything again.
+    let out = tangle().args(["check", "--no-baseline"]).arg(&dir).output().unwrap();
+    assert_eq!(out.status.code(), Some(0));
+}
+
+#[test]
+fn layer_and_ban_config_is_enforced() {
+    let dir = project(
+        "layers",
+        &[(
+            "tangle.toml",
+            "[rules.layers]\nlayers = [{ name = \"ui\", paths = [\"ui/**\"] }, { name = \"core\", paths = [\"core/**\"] }]\n\n[rules.banned-edges]\nbans = [{ from = [\"ui/**\"], to = [\"core/internal/**\"], reason = \"use core/index\" }]\n",
+        )],
+    );
+    for d in ["ui", "core/internal"] {
+        std::fs::create_dir_all(dir.join(d)).unwrap();
+    }
+    write(
+        &dir,
+        &[
+            (
+                "ui/page.ts",
+                "import { x } from '../core/internal/x';\nexport const page = x;\n",
+            ),
+            (
+                "core/internal/x.ts",
+                "import { page } from '../../ui/page';\nexport const x = () => page;\n",
+            ),
+        ],
+    );
+    let out = tangle().args(["check", "--format", "json"]).arg(&dir).output().unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let mut rules: Vec<&str> = json["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|f| f["rule_id"].as_str().unwrap())
+        .collect();
+    rules.sort();
+    assert_eq!(rules, ["banned-edges", "cycle-runtime", "layers"]);
+}
+
+#[test]
+fn unknown_rule_keys_are_errors_even_for_disabled_rules() {
+    for (name, toml) in [
+        ("typo-cycle", "[rules.cycle-runtime]\nseverty = \"off\"\n"),
+        ("typo-disabled", "[rules.layers]\nseverity = \"off\"\nlayrs = []\n"),
+    ] {
+        let dir = project(name, &[("tangle.toml", toml), ("a.ts", "export const a = 1;\n")]);
+        let out = tangle().arg("check").arg(&dir).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{name}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("unknown key(s)"),
+            "{name}"
+        );
+    }
+}

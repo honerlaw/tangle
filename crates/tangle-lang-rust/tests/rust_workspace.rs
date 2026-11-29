@@ -116,7 +116,7 @@ fn reports_runtime_cycles_but_not_through_facades() {
     let (project, graph) = fixture();
     let cycles = tangle_rules::Cycles;
     let rules: Vec<&dyn Rule> = vec![&cycles];
-    let findings = run_rules(&graph, &project.config, &rules);
+    let findings = run_rules(&graph, &project.config, &rules).unwrap();
     let reported: BTreeSet<String> = findings
         .iter()
         .map(|f| {

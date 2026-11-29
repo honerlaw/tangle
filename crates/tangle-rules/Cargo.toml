@@ -7,4 +7,10 @@ repository.workspace = true
 rust-version.workspace = true
 
 [dependencies]
+anyhow = "1.0.105"
+globset = "0.4.22"
+serde = { version = "1.0.229", features = ["derive"] }
 tangle-core.workspace = true
+
+[dev-dependencies]
+toml = "1.2.3"

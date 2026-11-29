@@ -69,6 +69,8 @@ fn analyze_in_pool(project: &Project, languages: &[&dyn Language]) -> Result<Gra
                 name: decl.name.clone(),
                 language: lang,
                 package: decl.package.clone(),
+                complexity: 0,
+                test: project.is_test(&decl.path),
             });
         }
     }
@@ -81,6 +83,9 @@ fn analyze_in_pool(project: &Project, languages: &[&dyn Language]) -> Result<Gra
             .map(|local| session.extract(project, local))
             .collect();
         facts.extend(extracted?);
+    }
+    for (module, f) in graph.modules.iter_mut().zip(&facts) {
+        module.complexity = f.complexity;
     }
 
     // Resolve every import.

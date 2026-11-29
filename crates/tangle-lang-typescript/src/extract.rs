@@ -95,6 +95,18 @@ const TYPE_CONTEXTS: &[&str] = &[
     "mapped_type_clause",
 ];
 
+/// Node kinds that count as branches for the complexity score.
+const BRANCHES: &[&str] = &[
+    "if_statement",
+    "for_statement",
+    "for_in_statement",
+    "while_statement",
+    "do_statement",
+    "switch_case",
+    "catch_clause",
+    "ternary_expression",
+];
+
 /// Expression kinds whose last named child is a type (`x as T`, `x satisfies T`, `<T>x`).
 const TYPE_TAIL: &[&str] = &["as_expression", "satisfies_expression"];
 
@@ -137,7 +149,9 @@ pub fn extract(source: &str, dialect: Dialect) -> FileFacts {
         x.statement(*stmt);
     }
     x.scan(root, false, false);
-    x.finish(dialect)
+    let mut facts = x.finish(dialect);
+    facts.complexity = tangle_core::complexity(root, BRANCHES);
+    facts
 }
 
 struct Extractor<'s> {
@@ -650,6 +664,7 @@ impl Extractor<'_> {
         FileFacts {
             imports,
             defined: self.defined,
+            complexity: 0,
         }
     }
 }
@@ -797,5 +812,16 @@ function g(e: E.Thing): F { return null as unknown as F; }
         let got = kinds("const a = require('./a');\nfunction f() { return require('./b'); }\n");
         assert_eq!(got[0].2, Runtime);
         assert_eq!(got[1].2, Deferred);
+    }
+
+    #[test]
+    fn else_if_chains_score_flat() {
+        let d = Dialect::for_extension("ts");
+        let chain = "if (a) {} else if (b) {} else if (c) {} else if (d) {} else {}";
+        let switch = "switch (x) { case 1: break; case 2: break; case 3: break; case 4: break; }";
+        assert_eq!(extract(chain, d).complexity, 4);
+        assert_eq!(extract(switch, d).complexity, 4);
+        // Real nesting still weighs more: 1 + 2 + 3.
+        assert_eq!(extract("if (a) { if (b) { if (c) {} } }", d).complexity, 6);
     }
 }

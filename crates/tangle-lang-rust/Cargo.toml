@@ -1,12 +1,16 @@
 [package]
 name = "tangle-lang-rust"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
+rayon = "1.12.0"
 serde = { version = "1.0.229", features = ["derive"] }
-tangle-core = { version = "0.1.0", path = "../tangle-core" }
+tangle-core.workspace = true
 toml = "1.2.3"
 tree-sitter = "0.27.2"
 tree-sitter-rust = "0.24.2"

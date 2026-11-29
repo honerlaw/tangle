@@ -37,9 +37,11 @@ impl Project {
             .git_global(false)
             .git_exclude(true)
             .require_git(false)
+            .follow_links(true)
             .build();
         for entry in walker {
-            let entry = entry?;
+            // Unreadable entries (permissions, broken links, link loops) are skipped.
+            let Ok(entry) = entry else { continue };
             if !entry.file_type().is_some_and(|t| t.is_file()) {
                 continue;
             }
@@ -71,8 +73,13 @@ impl Project {
         self.files.binary_search_by(|f| f.as_path().cmp(rel)).is_ok()
     }
 
+    /// Read a project file as text; invalid UTF-8 is replaced rather than failing the run.
     pub fn read(&self, rel: &Path) -> Result<String> {
-        std::fs::read_to_string(self.root.join(rel)).with_context(|| format!("cannot read {}", rel.display()))
+        let bytes = std::fs::read(self.root.join(rel)).with_context(|| format!("cannot read {}", rel.display()))?;
+        Ok(match String::from_utf8(bytes) {
+            Ok(text) => text,
+            Err(err) => String::from_utf8_lossy(err.as_bytes()).into_owned(),
+        })
     }
 }
 

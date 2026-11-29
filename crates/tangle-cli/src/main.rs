@@ -89,10 +89,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             config,
         } => {
             let project = Project::open(&path, config.as_deref())?;
-            let graph = analyze(&project, &lang_refs)?;
             let rule_set = rules(strict);
             let rule_refs: Vec<&dyn Rule> = rule_set.iter().map(|r| r.as_ref()).collect();
             let infos: Vec<RuleInfo> = rule_refs.iter().flat_map(|r| r.rules()).collect();
+            let known: Vec<&str> = rules(true).iter().flat_map(|r| r.rules()).map(|i| i.id).collect();
+            project.config.validate(&known)?;
+            let graph = analyze(&project, &lang_refs)?;
             let findings = run_rules(&graph, &project.config, &rule_refs);
             let rendered = match format {
                 Format::Text => output::text(&graph, &findings),

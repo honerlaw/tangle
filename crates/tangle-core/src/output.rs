@@ -5,8 +5,21 @@ use crate::model::{Graph, Site};
 use serde_json::{Value, json};
 use std::fmt::Write as _;
 
-fn uri(site: &Site) -> String {
+fn display_path(site: &Site) -> String {
     site.file.to_string_lossy().replace('\\', "/")
+}
+
+/// Relative URI reference for SARIF: percent-encode everything except unreserved characters and `/`.
+fn uri(site: &Site) -> String {
+    let mut out = String::new();
+    for b in display_path(site).bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~/".contains(&b) {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
 }
 
 fn level(sev: Severity) -> &'static str {
@@ -25,7 +38,7 @@ pub fn text(graph: &Graph, findings: &[Finding]) -> String {
         let _ = writeln!(
             out,
             "  --> {}:{}:{}",
-            uri(&f.location),
+            display_path(&f.location),
             f.location.span.start_line,
             f.location.span.start_column
         );
@@ -33,7 +46,7 @@ pub fn text(graph: &Graph, findings: &[Finding]) -> String {
             let _ = writeln!(
                 out,
                 "      {}:{}:{} {}",
-                uri(&r.site),
+                display_path(&r.site),
                 r.site.span.start_line,
                 r.site.span.start_column,
                 r.message

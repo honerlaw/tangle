@@ -64,7 +64,12 @@ fn report(
         .iter()
         .min_by(|a, b| graph.modules[**a].path.cmp(&graph.modules[**b].path))
         .expect("scc is non-empty");
-    let cycle = shortest_cycle(adj, scc, anchor);
+    let required = match info.id {
+        "cycle-deferred" => Some(EdgeKind::Deferred),
+        "cycle-type-only" => Some(EdgeKind::TypeOnly),
+        _ => None,
+    };
+    let cycle = shortest_cycle(graph, adj, scc, anchor, required);
     let names: Vec<&str> = cycle
         .iter()
         .map(|e| graph.modules[graph.edges[*e].from].name.as_str())
@@ -78,6 +83,20 @@ fn report(
     let mut message = format!("{label} between {} modules: {}", scc.len(), names.join(" → "));
     if cycle.len() < scc.len() {
         message.push_str(&format!(" (shortest of the cycles among {} modules)", scc.len()));
+    }
+    if let Some(kind) = required
+        && let Some(weak) = cycle.iter().find(|e| graph.edges[**e].kind == kind)
+    {
+        let e = &graph.edges[*weak];
+        let what = if kind == EdgeKind::Deferred {
+            "deferred"
+        } else {
+            "type-only"
+        };
+        message.push_str(&format!(
+            "; the {what} import is {} → {}",
+            graph.modules[e.from].name, graph.modules[e.to].name
+        ));
     }
     let first = &graph.edges[cycle[0]];
     let related = cycle
@@ -108,35 +127,52 @@ fn report(
     }
 }
 
-/// Edge indices of a shortest cycle through `anchor`, staying inside `scc`.
-fn shortest_cycle(adj: &[Vec<(ModuleId, usize)>], scc: &BTreeSet<ModuleId>, anchor: ModuleId) -> Vec<usize> {
-    let mut parent: Vec<Option<(ModuleId, usize)>> = vec![None; adj.len()];
-    let mut seen = vec![false; adj.len()];
-    let mut queue = VecDeque::from([anchor]);
-    seen[anchor] = true;
-    while let Some(node) = queue.pop_front() {
+/// Edge indices of a shortest closed walk through `anchor` inside `scc`. When `required`
+/// is set, the walk must use at least one edge of exactly that kind, so a deferred or
+/// type-only cycle is shown through the import that makes it one.
+fn shortest_cycle(
+    graph: &Graph,
+    adj: &[Vec<(ModuleId, usize)>],
+    scc: &BTreeSet<ModuleId>,
+    anchor: ModuleId,
+    required: Option<EdgeKind>,
+) -> Vec<usize> {
+    // State = (node, whether a `required`-kind edge has been used so far).
+    let state = |node: ModuleId, used: bool| node * 2 + usize::from(used);
+    let mut parent: Vec<Option<(usize, usize)>> = vec![None; adj.len() * 2];
+    let mut seen = vec![false; adj.len() * 2];
+    let start = state(anchor, required.is_none());
+    let mut queue = VecDeque::from([start]);
+    seen[start] = true;
+    while let Some(cur) = queue.pop_front() {
+        let (node, used) = (cur / 2, cur % 2 == 1);
         for &(next, edge) in &adj[node] {
             if !scc.contains(&next) {
                 continue;
             }
-            if next == anchor {
+            let next_used = used || Some(graph.edges[edge].kind) == required;
+            if next == anchor && next_used {
                 let mut path = vec![edge];
-                let mut cur = node;
-                while let Some((prev, e)) = parent[cur] {
+                let mut at = cur;
+                while let Some((prev, e)) = parent[at] {
                     path.push(e);
-                    cur = prev;
+                    at = prev;
                 }
                 path.reverse();
                 return path;
             }
-            if !seen[next] {
-                seen[next] = true;
-                parent[next] = Some((node, edge));
-                queue.push_back(next);
+            let ns = state(next, next_used);
+            if !seen[ns] {
+                seen[ns] = true;
+                parent[ns] = Some((cur, edge));
+                queue.push_back(ns);
             }
         }
     }
-    unreachable!("every node of a non-trivial SCC lies on a cycle")
+    match required {
+        Some(_) => shortest_cycle(graph, adj, scc, anchor, None),
+        None => unreachable!("every node of a non-trivial SCC lies on a cycle"),
+    }
 }
 
 /// Iterative Tarjan strongly connected components.
@@ -214,6 +250,114 @@ mod tests {
         let mut sccs: Vec<BTreeSet<usize>> = tarjan(&a).into_iter().filter(|c| c.len() > 1).collect();
         sccs.sort();
         assert_eq!(sccs, vec![[0, 1, 2].into(), [3, 4].into()]);
+    }
+
+    use super::Cycles;
+    use std::path::PathBuf;
+    use tangle_core::{Config, Edge, EdgeKind, Graph, Module, Rule, Site, Span, run_rules};
+
+    fn graph(names: &[&str], edges: &[(usize, usize, EdgeKind)]) -> Graph {
+        let modules = names
+            .iter()
+            .enumerate()
+            .map(|(id, n)| Module {
+                id,
+                path: PathBuf::from(format!("{n}.ts")),
+                name: n.to_string(),
+                language: "test",
+                package: None,
+            })
+            .collect();
+        let edges = edges
+            .iter()
+            .map(|(from, to, kind)| Edge {
+                from: *from,
+                to: *to,
+                kind: *kind,
+                sites: vec![Site {
+                    file: PathBuf::from(format!("{}.ts", names[*from])),
+                    span: Span {
+                        start_line: 1,
+                        start_column: 1,
+                        end_line: 1,
+                        end_column: 2,
+                    },
+                }],
+                via: Vec::new(),
+            })
+            .collect();
+        Graph {
+            modules,
+            edges,
+            ..Default::default()
+        }
+    }
+
+    fn check(g: &Graph, config: &Config) -> Vec<tangle_core::Finding> {
+        let rules: Vec<&dyn Rule> = vec![&Cycles];
+        run_rules(g, config, &rules)
+    }
+
+    #[test]
+    fn reports_shortest_cycle_of_a_larger_component() {
+        use EdgeKind::Runtime as R;
+        // Component {a, b, c}; the shortest cycle through `a` is a → c → a.
+        let g = graph(&["a", "b", "c"], &[(0, 1, R), (1, 2, R), (2, 0, R), (0, 2, R)]);
+        let f = check(&g, &Config::default());
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].rule_id, "cycle-runtime");
+        assert!(
+            f[0].message
+                .starts_with("Runtime import cycle between 3 modules: a → c → a"),
+            "{}",
+            f[0].message
+        );
+        assert!(f[0].message.contains("shortest of the cycles among 3 modules"));
+    }
+
+    #[test]
+    fn classifies_by_weakest_edge_and_shows_it() {
+        use EdgeKind::{Deferred as D, Runtime as R, TypeOnly as T};
+        // {a,b} runtime cycle; c joins it only through a deferred edge; d only via type-only.
+        let g = graph(
+            &["a", "b", "c", "d"],
+            &[(0, 1, R), (1, 0, R), (1, 2, R), (2, 0, D), (2, 3, R), (3, 2, T)],
+        );
+        let f = check(&g, &Config::default());
+        let ids: Vec<&str> = f.iter().map(|x| x.rule_id).collect();
+        assert_eq!(f.len(), 3, "{ids:?}");
+        let deferred = f.iter().find(|x| x.rule_id == "cycle-deferred").unwrap();
+        assert!(
+            deferred.message.contains("the deferred import is c → a"),
+            "{}",
+            deferred.message
+        );
+        let type_only = f.iter().find(|x| x.rule_id == "cycle-type-only").unwrap();
+        assert!(
+            type_only.message.contains("the type-only import is d → c"),
+            "{}",
+            type_only.message
+        );
+        assert!(f.iter().any(|x| x.rule_id == "cycle-runtime"));
+    }
+
+    #[test]
+    fn same_component_is_not_reported_twice() {
+        use EdgeKind::{Deferred as D, Runtime as R};
+        let g = graph(&["a", "b"], &[(0, 1, R), (1, 0, R), (1, 0, D)]);
+        let f = check(&g, &Config::default());
+        assert_eq!(f.len(), 1);
+        assert_eq!(f[0].rule_id, "cycle-runtime");
+    }
+
+    #[test]
+    fn fingerprint_ignores_lines_and_order() {
+        use EdgeKind::Runtime as R;
+        let a = check(&graph(&["a", "b"], &[(0, 1, R), (1, 0, R)]), &Config::default());
+        let mut g = graph(&["a", "b"], &[(1, 0, R), (0, 1, R)]);
+        g.edges[0].sites[0].span.start_line = 40;
+        let b = check(&g, &Config::default());
+        assert_eq!(a[0].fingerprint, b[0].fingerprint);
     }
 
     #[test]

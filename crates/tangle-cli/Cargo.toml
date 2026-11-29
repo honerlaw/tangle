@@ -1,15 +1,18 @@
 [package]
 name = "tangle-cli"
-version = "0.1.0"
-edition = "2024"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
 
 [dependencies]
 anyhow = "1.0.105"
 clap = { version = "4.6.10", features = ["derive"] }
 serde_json = "1.0.154"
-tangle-core = { version = "0.1.0", path = "../tangle-core" }
-tangle-lang-rust = { version = "0.1.0", path = "../tangle-lang-rust" }
-tangle-rules = { version = "0.1.0", path = "../tangle-rules" }
+tangle-core.workspace = true
+tangle-lang-rust.workspace = true
+tangle-rules.workspace = true
 
 [[bin]]
 name = "tangle"

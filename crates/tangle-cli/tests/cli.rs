@@ -95,3 +95,88 @@ fn bad_root_exits_2() {
         .unwrap();
     assert_eq!(out.status.code(), Some(2));
 }
+
+fn temp_dir(tag: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("tangle-{tag}-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+#[test]
+fn unknown_rule_id_in_config_is_an_error() {
+    let dir = temp_dir("badrule");
+    let cfg = dir.join("tangle.toml");
+    std::fs::write(&cfg, "[rules.cycle-runtim]\nseverity = \"off\"\n").unwrap();
+    let out = tangle()
+        .arg("check")
+        .arg(rust_fixture())
+        .arg("--config")
+        .arg(&cfg)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&out.stderr).contains("cycle-runtim"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn warning_severity_does_not_fail() {
+    let dir = temp_dir("warn");
+    let cfg = dir.join("tangle.toml");
+    std::fs::write(&cfg, "[rules.cycle-runtime]\nseverity = \"warning\"\n").unwrap();
+    let out = tangle()
+        .arg("check")
+        .arg(rust_fixture())
+        .arg("--config")
+        .arg(&cfg)
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    assert!(String::from_utf8_lossy(&out.stdout).contains("warning[cycle-runtime]"));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn json_format_to_output_file() {
+    let dir = temp_dir("json");
+    let file = dir.join("report.json");
+    let out = tangle()
+        .args(["check", "--format", "json", "-o"])
+        .arg(&file)
+        .arg(rust_fixture())
+        .output()
+        .unwrap();
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    let report: serde_json::Value = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
+    assert_eq!(report["findings"].as_array().unwrap().len(), 2);
+    assert_eq!(report["graph"]["modules"].as_array().unwrap().len(), 13);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn graph_subcommand_dumps_json() {
+    let out = tangle().arg("graph").arg(rust_fixture()).output().unwrap();
+    assert_eq!(out.status.code(), Some(0));
+    let graph: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    assert_eq!(graph["edges"].as_array().unwrap().len(), 14);
+    assert_eq!(graph["edges"][0]["kind"], "runtime");
+}
+
+#[test]
+fn exclude_globs_skip_files() {
+    // The repo's own tangle.toml excludes the fixtures; without it the planted cycles would be found.
+    let out = tangle()
+        .args(["check", "--format", "json"])
+        .arg(repo_root())
+        .output()
+        .unwrap();
+    let report: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
+    let paths: Vec<&str> = report["graph"]["modules"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|m| m["path"].as_str().unwrap())
+        .collect();
+    assert!(!paths.iter().any(|p| p.contains("fixtures")), "{paths:?}");
+}

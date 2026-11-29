@@ -39,6 +39,25 @@ impl Config {
         toml::from_str(&text).with_context(|| format!("invalid config {}", path.display()))
     }
 
+    /// Reject `[rules.<id>]` sections that name no known rule (typos would otherwise do nothing).
+    pub fn validate(&self, known: &[&str]) -> Result<()> {
+        let unknown: Vec<&str> = self
+            .rules
+            .keys()
+            .map(String::as_str)
+            .filter(|id| !known.contains(id))
+            .collect();
+        if unknown.is_empty() {
+            Ok(())
+        } else {
+            anyhow::bail!(
+                "unknown rule id(s) in config: {} (known: {})",
+                unknown.join(", "),
+                known.join(", ")
+            )
+        }
+    }
+
     /// The effective severity for a rule, or `None` when it is turned off.
     pub fn severity(&self, rule_id: &str, default: Severity) -> Option<Severity> {
         match self.rules.get(rule_id).and_then(|r| r.severity) {

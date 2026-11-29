@@ -13,9 +13,12 @@ mod parse;
 
 use anyhow::Result;
 use parse::{ModDecl, Parsed};
-use std::collections::{HashMap, VecDeque};
+use rayon::prelude::*;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use tangle_core::{FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Project, Resolution};
+use tangle_core::{
+    Binding, FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Project, Resolution,
+};
 
 pub struct RustLanguage;
 
@@ -40,6 +43,10 @@ struct CrateTree {
     package: usize,
     /// Module path → file module.
     modules: HashMap<Vec<String>, LocalId>,
+    /// File modules that belong to this crate.
+    locals: HashSet<LocalId>,
+    /// Declared modules (`mod x;`) whose file is missing or excluded.
+    missing: HashSet<Vec<String>>,
     /// Extern crate identifier → crate index (internal crates only).
     externs: HashMap<String, usize>,
 }
@@ -51,6 +58,19 @@ struct RustSession {
     homes: Vec<Vec<(usize, Vec<String>)>>,
     crates: Vec<CrateTree>,
 }
+
+/// Where a path points, before mapping to a module id.
+enum Located {
+    Module {
+        krate: usize,
+        path: Vec<String>,
+        symbol: Option<String>,
+    },
+    Other(Resolution),
+}
+
+/// Bound on following `use` bindings while resolving one path (guards alias loops).
+const MAX_BINDING_DEPTH: usize = 8;
 
 impl RustSession {
     fn discover(project: &Project) -> Result<Self> {
@@ -71,73 +91,104 @@ impl RustSession {
                 session.crates.push(CrateTree {
                     package: pkg_idx,
                     modules: HashMap::new(),
+                    locals: HashSet::new(),
+                    missing: HashSet::new(),
                     externs: HashMap::new(),
                 });
                 if target.is_lib {
                     lib_crate.insert(pkg.name.clone(), crate_idx);
                 }
-                let mut queue = VecDeque::from([(target.root.clone(), Vec::<String>::new(), true)]);
-                while let Some((file, mod_path, is_mod_rs)) = queue.pop_front() {
-                    let local = match by_path.get(&file) {
-                        Some(l) => *l,
-                        None => {
-                            let source = project.read(&file)?;
-                            let Parsed {
-                                facts,
-                                mods,
-                                inline_mods,
-                            } = parse::parse(&source);
-                            let local = session.modules.len();
-                            let name = if mod_path.is_empty() {
-                                target.ident.clone()
-                            } else {
-                                format!("{}::{}", target.ident, mod_path.join("::"))
-                            };
-                            session.modules.push(ModuleDecl {
-                                path: file.clone(),
-                                name,
-                                package: Some(pkg.name.clone()),
-                            });
-                            session.facts.push(facts);
-                            session.homes.push(Vec::new());
-                            parsed_mods.push((mods, inline_mods));
-                            by_path.insert(file.clone(), local);
-                            local
+                // Breadth-first over the mod tree, parsing each wave of new files in parallel.
+                let mut frontier = vec![(target.root.clone(), Vec::<String>::new(), true)];
+                while !frontier.is_empty() {
+                    let mut fresh: Vec<(PathBuf, Vec<String>)> = Vec::new();
+                    for (file, mod_path, _) in &frontier {
+                        if !by_path.contains_key(file) && !fresh.iter().any(|(f, _)| f == file) {
+                            fresh.push((file.clone(), mod_path.clone()));
                         }
-                    };
-                    let tree = &mut session.crates[crate_idx];
-                    if tree.modules.values().any(|l| *l == local) && !mod_path.is_empty() {
-                        continue; // already part of this crate (e.g. via #[path] loops)
                     }
-                    tree.modules.insert(mod_path.clone(), local);
-                    session.homes[local].push((crate_idx, mod_path.clone()));
-                    let (mods, inline_mods) = &parsed_mods[local];
-                    for inline in inline_mods {
-                        let mut p = mod_path.clone();
-                        p.extend(inline.iter().cloned());
-                        tree.modules.entry(p).or_insert(local);
+                    let parsed: Vec<Result<Parsed>> = fresh
+                        .par_iter()
+                        .map(|(file, _)| Ok(parse::parse(&project.read(file)?)))
+                        .collect();
+                    for ((file, mod_path), parsed) in fresh.into_iter().zip(parsed) {
+                        let Parsed {
+                            facts,
+                            mods,
+                            inline_mods,
+                        } = parsed?;
+                        let local = session.modules.len();
+                        let name = if mod_path.is_empty() {
+                            target.ident.clone()
+                        } else {
+                            format!("{}::{}", target.ident, mod_path.join("::"))
+                        };
+                        session.modules.push(ModuleDecl {
+                            path: file.clone(),
+                            name,
+                            package: Some(pkg.name.clone()),
+                        });
+                        session.facts.push(facts);
+                        session.homes.push(Vec::new());
+                        parsed_mods.push((mods, inline_mods));
+                        by_path.insert(file, local);
                     }
-                    for decl in mods.clone() {
-                        if let Some(child) = child_file(project, &file, is_mod_rs, &decl) {
+
+                    let mut next = Vec::new();
+                    for (file, mod_path, is_mod_rs) in frontier {
+                        let local = by_path[&file];
+                        let tree = &mut session.crates[crate_idx];
+                        if !tree.locals.insert(local) {
+                            continue; // already part of this crate (e.g. via #[path] loops)
+                        }
+                        tree.modules.insert(mod_path.clone(), local);
+                        session.homes[local].push((crate_idx, mod_path.clone()));
+                        let (mods, inline_mods) = &parsed_mods[local];
+                        for inline in inline_mods {
+                            let mut p = mod_path.clone();
+                            p.extend(inline.iter().cloned());
+                            tree.modules.entry(p).or_insert(local);
+                        }
+                        for decl in mods {
                             let mut p = mod_path.clone();
                             p.extend(decl.context.iter().cloned());
                             p.push(decl.name.clone());
-                            let child_mod_rs =
-                                decl.path_attr.is_some() || child.file_name().is_some_and(|n| n == "mod.rs");
-                            queue.push_back((child, p, child_mod_rs));
+                            match child_file(project, &file, is_mod_rs, decl) {
+                                Some(child) => {
+                                    let child_mod_rs =
+                                        decl.path_attr.is_some() || child.file_name().is_some_and(|n| n == "mod.rs");
+                                    next.push((child, p, child_mod_rs));
+                                }
+                                None => {
+                                    tree.missing.insert(p);
+                                }
+                            }
                         }
                     }
+                    frontier = next;
                 }
             }
         }
 
-        // Wire extern crate names to internal library crates.
+        // Wire extern crate names to internal library crates. A renamed dependency is
+        // referenced by its key; otherwise by the dependency's own `[lib] name`.
+        let lib_ident: HashMap<&str, &str> = packages
+            .iter()
+            .map(|p| (p.name.as_str(), p.lib_ident.as_str()))
+            .collect();
         for crate_idx in 0..session.crates.len() {
             let pkg = &packages[session.crates[crate_idx].package];
             let mut externs = HashMap::new();
-            for (ident, dep_pkg) in &pkg.deps {
-                if let Some(c) = lib_crate.get(dep_pkg) {
-                    externs.insert(ident.clone(), *c);
+            for dep in &pkg.deps {
+                if let Some(c) = lib_crate.get(&dep.package) {
+                    let name = if dep.renamed {
+                        dep.key_ident.clone()
+                    } else {
+                        lib_ident
+                            .get(dep.package.as_str())
+                            .map_or(dep.key_ident.clone(), |s| s.to_string())
+                    };
+                    externs.insert(name, *c);
                 }
             }
             if let Some(own_lib) = lib_crate.get(&pkg.name)
@@ -150,54 +201,121 @@ impl RustSession {
         Ok(session)
     }
 
-    fn resolve_path(&self, crate_idx: usize, ctx: &[String], segs: &[String], speculative: bool) -> Resolution {
+    /// Find a module-level `use` binding named `name` in module `module_path` of `krate`,
+    /// and locate what it points to.
+    fn binding(&self, krate: usize, module_path: &[String], name: &str, depth: usize) -> Option<Located> {
+        if depth >= MAX_BINDING_DEPTH {
+            return None;
+        }
+        let file = *self.crates[krate].modules.get(module_path)?;
+        let home = self.homes[file]
+            .iter()
+            .find(|(c, p)| *c == krate && module_path.starts_with(p))?;
+        let inline_ctx = &module_path[home.1.len()..];
+        let import = self.facts[file].imports.iter().find(|imp| {
+            imp.binding == Some(Binding::Name(name.to_string()))
+                && matches!(&imp.spec, ImportSpec::Path { context, .. } if context.as_slice() == inline_ctx)
+        })?;
+        let ImportSpec::Path { segments, .. } = &import.spec else {
+            return None;
+        };
+        match self.locate(krate, module_path, segments, false, depth + 1) {
+            located @ Located::Module { .. } => Some(located),
+            Located::Other(_) => None,
+        }
+    }
+
+    fn locate(&self, crate_idx: usize, ctx: &[String], segs: &[String], speculative: bool, depth: usize) -> Located {
         let Some(first) = segs.first() else {
-            return Resolution::Ignore;
+            return Located::Other(Resolution::Ignore);
         };
         let tree = &self.crates[crate_idx];
-        let (tree_idx, base, rest): (usize, Vec<String>, &[String]) = match first.as_str() {
+        let (krate, base, rest): (usize, Vec<String>, &[String]) = match first.as_str() {
             "crate" => (crate_idx, Vec::new(), &segs[1..]),
             "self" => (crate_idx, ctx.to_vec(), &segs[1..]),
             "super" => {
                 let n = segs.iter().take_while(|s| *s == "super").count();
                 if n > ctx.len() {
-                    return Resolution::Unresolved(format!("`{}` goes above the crate root", segs.join("::")));
+                    return Located::Other(Resolution::Unresolved(format!(
+                        "`{}` goes above the crate root",
+                        segs.join("::")
+                    )));
                 }
                 (crate_idx, ctx[..ctx.len() - n].to_vec(), &segs[n..])
             }
-            "$crate" | "Self" => return Resolution::Ignore,
+            "$crate" | "Self" => return Located::Other(Resolution::Ignore),
             name => {
                 let mut child = ctx.to_vec();
                 child.push(name.to_string());
-                if tree.modules.contains_key(&child) {
+                if tree.modules.contains_key(&child)
+                    || tree.missing.contains(&child)
+                    || self.binding(crate_idx, ctx, name, depth).is_some()
+                {
                     (crate_idx, ctx.to_vec(), segs)
                 } else if let Some(c) = tree.externs.get(name) {
                     (*c, Vec::new(), &segs[1..])
                 } else if speculative {
-                    return Resolution::Ignore;
+                    return Located::Other(Resolution::Ignore);
                 } else {
-                    return Resolution::External(name.to_string());
+                    return Located::Other(Resolution::External(name.to_string()));
                 }
             }
         };
-        let target_tree = &self.crates[tree_idx];
+
+        // Walk as deep as the segments name modules, following module aliases bound by `use`.
+        let mut krate = krate;
         let mut path = base;
         let mut i = 0;
         while i < rest.len() {
-            path.push(rest[i].clone());
-            if target_tree.modules.contains_key(&path) {
+            let target_tree = &self.crates[krate];
+            let mut next = path.clone();
+            next.push(rest[i].clone());
+            if target_tree.modules.contains_key(&next) {
+                path = next;
                 i += 1;
-            } else {
-                path.pop();
-                break;
+                continue;
+            }
+            if target_tree.missing.contains(&next) {
+                return Located::Other(Resolution::Unresolved(format!(
+                    "module `{}` is declared but its file is missing or excluded",
+                    next.join("::")
+                )));
+            }
+            // Only module aliases are followed here; a binding to an item is left for the
+            // core's re-export see-through, which records the `via` chain.
+            match self.binding(krate, &path, &rest[i], depth) {
+                Some(Located::Module {
+                    krate: k,
+                    path: p,
+                    symbol: None,
+                }) => {
+                    krate = k;
+                    path = p;
+                    i += 1;
+                }
+                _ => break,
             }
         }
-        match target_tree.modules.get(&path) {
-            Some(module) => Resolution::Internal {
-                module: *module,
-                symbol: rest.get(i).cloned(),
+        if !self.crates[krate].modules.contains_key(&path) {
+            return Located::Other(Resolution::Unresolved(format!(
+                "module `{}` not found",
+                path.join("::")
+            )));
+        }
+        Located::Module {
+            krate,
+            path,
+            symbol: rest.get(i).cloned(),
+        }
+    }
+
+    fn resolve_path(&self, crate_idx: usize, ctx: &[String], segs: &[String], speculative: bool) -> Resolution {
+        match self.locate(crate_idx, ctx, segs, speculative, 0) {
+            Located::Module { krate, path, symbol } => Resolution::Internal {
+                module: self.crates[krate].modules[&path],
+                symbol,
             },
-            None => Resolution::Unresolved(format!("module `{}` not found", path.join("::"))),
+            Located::Other(resolution) => resolution,
         }
     }
 }
@@ -211,7 +329,7 @@ fn child_file(project: &Project, file: &Path, is_mod_rs: bool, decl: &ModDecl) -
         } else {
             dir.join(file.file_stem().unwrap_or_default())
         };
-        for c in &decl.context {
+        for c in &decl.dir {
             base.push(c);
         }
         base

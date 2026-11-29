@@ -41,6 +41,24 @@ pub struct Span {
 }
 
 impl Span {
+    /// Span with columns in UTF-16 code units (SARIF's default `columnKind`).
+    pub fn from_node_in(node: &tree_sitter::Node<'_>, source: &[u8]) -> Self {
+        let utf16_col = |byte: usize, col: usize| -> u32 {
+            let line_start = byte - col;
+            let prefix = String::from_utf8_lossy(&source[line_start..byte]);
+            prefix.encode_utf16().count() as u32 + 1
+        };
+        let s = node.start_position();
+        let e = node.end_position();
+        Span {
+            start_line: s.row as u32 + 1,
+            start_column: utf16_col(node.start_byte(), s.column),
+            end_line: e.row as u32 + 1,
+            end_column: utf16_col(node.end_byte(), e.column),
+        }
+    }
+
+    /// Span with byte columns (exact only for ASCII lines); prefer [`Span::from_node_in`].
     pub fn from_node(node: &tree_sitter::Node<'_>) -> Self {
         let s = node.start_position();
         let e = node.end_position();

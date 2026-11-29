@@ -10,6 +10,8 @@ pub struct ModDecl {
     pub name: String,
     /// Inline modules enclosing the declaration within this file.
     pub context: Vec<String>,
+    /// Directory components for those inline modules (their name, or their `#[path]`).
+    pub dir: Vec<String>,
     /// `#[path = "..."]` override.
     pub path_attr: Option<String>,
 }
@@ -35,6 +37,7 @@ pub fn parse(source: &str) -> Parsed {
         src: source.as_bytes(),
         out: &mut parsed,
         ctx: Vec::new(),
+        dir: Vec::new(),
     };
     walker.items(tree.root_node(), false);
     parsed
@@ -44,6 +47,11 @@ struct Walker<'a> {
     src: &'a [u8],
     out: &'a mut Parsed,
     ctx: Vec<String>,
+    dir: Vec<String>,
+}
+
+fn is_comment(node: Node<'_>) -> bool {
+    matches!(node.kind(), "line_comment" | "block_comment")
 }
 
 const ITEM_KINDS: &[&str] = &[
@@ -69,6 +77,9 @@ impl Walker<'_> {
         let mut attrs: Vec<Node<'_>> = Vec::new();
         let mut cursor = list.walk();
         for child in list.named_children(&mut cursor) {
+            if is_comment(child) {
+                continue; // doc comments may sit between an attribute and its item
+            }
             if child.kind() == "attribute_item" {
                 attrs.push(child);
                 continue;
@@ -87,18 +98,21 @@ impl Walker<'_> {
                 if !in_fn {
                     self.out.facts.defined.insert(name.clone());
                 }
+                let path_attr = attrs.iter().find_map(|a| self.path_attr(*a));
                 match node.child_by_field_name("body") {
                     Some(body) => {
+                        self.dir.push(path_attr.unwrap_or_else(|| name.clone()));
                         self.ctx.push(name);
                         self.out.inline_mods.push(self.ctx.clone());
                         self.items(body, false);
                         self.ctx.pop();
+                        self.dir.pop();
                     }
                     None => {
-                        let path_attr = attrs.iter().find_map(|a| self.path_attr(*a));
                         self.out.mods.push(ModDecl {
                             name,
                             context: self.ctx.clone(),
+                            dir: self.dir.clone(),
                             path_attr,
                         });
                     }
@@ -115,7 +129,7 @@ impl Walker<'_> {
                                 context: self.ctx.clone(),
                             },
                             kind: EdgeKind::Runtime,
-                            span: Span::from_node(&span_node),
+                            span: Span::from_node_in(&span_node, self.src),
                             binding: if in_fn { None } else { binding },
                             report_unresolved: true,
                         });
@@ -156,6 +170,9 @@ impl Walker<'_> {
                 let children: Vec<_> = node.named_children(&mut cursor).collect();
                 let mut attrs = Vec::new();
                 for child in children {
+                    if is_comment(child) {
+                        continue;
+                    }
                     if child.kind() == "attribute_item" {
                         attrs.push(child);
                         continue;
@@ -170,7 +187,8 @@ impl Walker<'_> {
                 return;
             }
             "scoped_identifier" | "scoped_type_identifier" => {
-                if let Some(segments) = self.flatten(node)
+                let flattened = self.flatten(node);
+                if let Some(segments) = flattened.clone()
                     && segments.len() >= 2
                     && segments[0] != "Self"
                 {
@@ -180,18 +198,19 @@ impl Walker<'_> {
                             context: self.ctx.clone(),
                         },
                         kind: EdgeKind::Runtime,
-                        span: Span::from_node(&node),
+                        span: Span::from_node_in(&node, self.src),
                         binding: None,
                         report_unresolved: false,
                     });
                 }
-                // Descend into everything except the path prefix (already captured).
-                let path = node.child_by_field_name("path").map(|p| p.id());
-                let mut cursor = node.walk();
-                let children: Vec<_> = node.named_children(&mut cursor).collect();
-                for child in children {
-                    if Some(child.id()) != path {
-                        self.code(child);
+                // The prefix was captured as part of this path; still visit what it nests
+                // (turbofish/generic arguments). An unflattenable prefix (`<T as Tr>::f`) is
+                // ordinary code.
+                if let Some(path) = node.child_by_field_name("path") {
+                    if flattened.is_some() {
+                        self.prefix(path);
+                    } else {
+                        self.code(path);
                     }
                 }
                 return;
@@ -202,6 +221,26 @@ impl Walker<'_> {
         let children: Vec<_> = node.named_children(&mut cursor).collect();
         for child in children {
             self.code(child);
+        }
+    }
+
+    /// Visit the nested, non-path parts of an already-captured path prefix.
+    fn prefix(&mut self, node: Node<'_>) {
+        let path_field = match node.kind() {
+            "scoped_identifier" | "scoped_type_identifier" => "path",
+            "generic_type" | "generic_type_with_turbofish" => "type",
+            _ => return,
+        };
+        let inner = node.child_by_field_name(path_field).map(|p| p.id());
+        let name = node.child_by_field_name("name").map(|n| n.id());
+        let mut cursor = node.walk();
+        let children: Vec<_> = node.named_children(&mut cursor).collect();
+        for child in children {
+            if Some(child.id()) == inner {
+                self.prefix(child);
+            } else if Some(child.id()) != name {
+                self.code(child);
+            }
         }
     }
 
@@ -250,7 +289,7 @@ impl Walker<'_> {
                     context: self.ctx.clone(),
                 },
                 kind: EdgeKind::Runtime,
-                span: Span::from_node(&node),
+                span: Span::from_node_in(&node, self.src),
                 binding: None,
                 report_unresolved: false,
             });

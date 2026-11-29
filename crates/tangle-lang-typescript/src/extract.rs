@@ -1,32 +1,43 @@
 //! Extracts imports, re-exports and top-level definitions from one TypeScript/JavaScript file.
 
+use crate::tsconfig::Elision;
 use std::collections::{BTreeSet, HashMap};
+use std::path::Path;
 use tangle_core::{Binding, EdgeKind, FileFacts, Import, ImportSpec, Span};
 use tree_sitter::{Node, Parser};
 
-/// Which grammar parses a file, and whether TypeScript's import elision applies.
-#[derive(Debug, Clone, Copy)]
+/// Which grammar parses a file, and how its imports are emitted.
+#[derive(Debug, Clone, Copy, Default)]
 pub struct Dialect {
     pub tsx: bool,
     /// TypeScript sources elide imports used only as types; JavaScript never does.
     pub typescript: bool,
+    /// A declaration file (`.d.ts`) never runs: every edge from it is type-only.
+    pub declaration: bool,
+    pub elision: Elision,
 }
 
 impl Dialect {
     pub fn for_extension(ext: &str) -> Dialect {
-        match ext {
-            "ts" | "mts" | "cts" => Dialect {
-                tsx: false,
-                typescript: true,
-            },
-            "tsx" => Dialect {
-                tsx: true,
-                typescript: true,
-            },
-            _ => Dialect {
-                tsx: true,
-                typescript: false,
-            },
+        let (tsx, typescript) = match ext {
+            "ts" | "mts" | "cts" => (false, true),
+            "tsx" => (true, true),
+            _ => (true, false),
+        };
+        Dialect {
+            tsx,
+            typescript,
+            ..Dialect::default()
+        }
+    }
+
+    pub fn for_path(path: &Path, elision: Elision) -> Dialect {
+        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("ts");
+        let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        Dialect {
+            declaration: [".d.ts", ".d.mts", ".d.cts"].iter().any(|d| name.ends_with(d)),
+            elision,
+            ..Dialect::for_extension(ext)
         }
     }
 }
@@ -117,6 +128,7 @@ pub fn extract(source: &str, dialect: Dialect) -> FileFacts {
         exported: HashMap::new(),
         usage: HashMap::new(),
         default_local: None,
+        decorated: false,
     };
     let root = tree.root_node();
     let mut cursor = root.walk();
@@ -137,6 +149,8 @@ struct Extractor<'s> {
     usage: HashMap<String, Usage>,
     /// `export default <identifier>`.
     default_local: Option<String>,
+    /// The file uses decorators (relevant under `emitDecoratorMetadata`).
+    decorated: bool,
 }
 
 impl Extractor<'_> {
@@ -277,7 +291,13 @@ impl Extractor<'_> {
     }
 
     fn export_statement(&mut self, stmt: Node<'_>) {
-        let type_only = Self::has_child(stmt, "type");
+        // `export type * from` parses without a `type` child in tree-sitter-typescript 0.23.
+        let type_only = Self::has_child(stmt, "type") || {
+            let t = self.text(stmt);
+            let rest = t.strip_prefix("export").unwrap_or("").trim_start();
+            rest.strip_prefix("type")
+                .is_some_and(|r| r.starts_with(|c: char| c.is_whitespace() || c == '*' || c == '{'))
+        };
         let is_default = Self::has_child(stmt, "default");
         let mut cursor = stmt.walk();
         let children: Vec<Node<'_>> = stmt.named_children(&mut cursor).collect();
@@ -490,9 +510,37 @@ impl Extractor<'_> {
                 self.usage.entry(name).or_default().value = true;
                 return;
             }
+            "decorator" => self.decorated = true,
             "call_expression" => {
                 if let Some(raw) = self.call(node, in_type, in_fn) {
                     self.raws.push(raw);
+                }
+                // An immediately-invoked function runs at load time: its body is not deferred.
+                if let Some(callee) = node.child_by_field_name("function") {
+                    let mut f = callee;
+                    while f.kind() == "parenthesized_expression" {
+                        let mut c = f.walk();
+                        match f.named_children(&mut c).next() {
+                            Some(inner) => f = inner,
+                            None => break,
+                        }
+                    }
+                    if matches!(f.kind(), "function_expression" | "function" | "arrow_function") {
+                        let mut c = node.walk();
+                        let children: Vec<Node<'_>> = node.named_children(&mut c).collect();
+                        for child in children {
+                            if child.id() == callee.id() {
+                                let mut fc = f.walk();
+                                let parts: Vec<Node<'_>> = f.named_children(&mut fc).collect();
+                                for part in parts {
+                                    self.scan(part, in_type, in_fn);
+                                }
+                            } else {
+                                self.scan(child, in_type, in_fn);
+                            }
+                        }
+                        return;
+                    }
                 }
             }
             _ => {}
@@ -538,48 +586,66 @@ impl Extractor<'_> {
     }
 
     fn finish(mut self, dialect: Dialect) -> FileFacts {
+        let imported: BTreeSet<String> = self.raws.iter().filter_map(|r| r.local.clone()).collect();
         if let Some(local) = self.default_local.take() {
-            let imported = self.raws.iter().any(|r| r.local.as_deref() == Some(local.as_str()));
-            if imported {
+            if imported.contains(&local) {
                 self.exported.entry(local).or_default().push(("default".into(), false));
             } else {
                 self.defined.insert("default".into());
             }
         }
+        // `export { impl as run }` of a local definition defines `run` here.
+        for (local, aliases) in &self.exported {
+            if !imported.contains(local) {
+                self.defined.extend(aliases.iter().map(|(a, _)| a.clone()));
+            }
+        }
+        // Untagged imports take their kind from usage unless the compiler preserves them.
+        let infer =
+            dialect.typescript && !dialect.elision.preserve && !(dialect.elision.decorator_metadata && self.decorated);
         let mut imports = Vec::with_capacity(self.raws.len());
         for raw in self.raws {
             let exports = raw.local.as_ref().and_then(|l| self.exported.get(l));
-            let binding = raw.binding.or_else(|| {
-                exports
-                    .and_then(|e| e.first())
-                    .map(|(name, _)| Binding::Name(name.clone()))
-            });
-            let kind = raw.kind.unwrap_or_else(|| {
-                let usage = raw
-                    .local
-                    .as_ref()
-                    .and_then(|l| self.usage.get(l))
-                    .copied()
-                    .unwrap_or_default();
-                let value_export = exports.is_some_and(|e| e.iter().any(|(_, ty)| !ty));
-                let type_export = exports.is_some_and(|e| e.iter().any(|(_, ty)| *ty));
-                let type_only_use = !usage.value && !value_export && (usage.ty || type_export);
-                if dialect.typescript && type_only_use {
-                    EdgeKind::TypeOnly
-                } else {
-                    EdgeKind::Runtime
+            let kind = if dialect.declaration {
+                EdgeKind::TypeOnly
+            } else {
+                raw.kind.unwrap_or_else(|| {
+                    let usage = raw
+                        .local
+                        .as_ref()
+                        .and_then(|l| self.usage.get(l))
+                        .copied()
+                        .unwrap_or_default();
+                    let value_export = exports.is_some_and(|e| e.iter().any(|(_, ty)| !ty));
+                    let type_export = exports.is_some_and(|e| e.iter().any(|(_, ty)| *ty));
+                    let type_only_use = !usage.value && !value_export && (usage.ty || type_export);
+                    if infer && type_only_use {
+                        EdgeKind::TypeOnly
+                    } else {
+                        EdgeKind::Runtime
+                    }
+                })
+            };
+            // One binding per exported alias (`export { A as B, A as C }`).
+            let bindings: Vec<Option<Binding>> = match (&raw.binding, exports) {
+                (Some(b), _) => vec![Some(b.clone())],
+                (None, Some(e)) if !e.is_empty() => {
+                    e.iter().map(|(name, _)| Some(Binding::Name(name.clone()))).collect()
                 }
-            });
-            imports.push(Import {
-                spec: ImportSpec::Specifier {
-                    specifier: raw.specifier,
-                    names: raw.symbol.into_iter().collect(),
-                },
-                kind,
-                span: raw.span,
-                binding,
-                report_unresolved: true,
-            });
+                _ => vec![None],
+            };
+            for binding in bindings {
+                imports.push(Import {
+                    spec: ImportSpec::Specifier {
+                        specifier: raw.specifier.clone(),
+                        names: raw.symbol.clone().into_iter().collect(),
+                    },
+                    kind,
+                    span: raw.span,
+                    binding,
+                    report_unresolved: true,
+                });
+            }
         }
         FileFacts {
             imports,
@@ -662,6 +728,67 @@ function g(e: E.Thing): F { return null as unknown as F; }
             "a re-exported import is a value use"
         );
         assert!(facts.defined.contains("e") && facts.defined.contains("f") && facts.defined.contains("default"));
+    }
+
+    fn dialect(ext: &str, f: impl FnOnce(&mut Dialect)) -> Dialect {
+        let mut d = Dialect::for_extension(ext);
+        f(&mut d);
+        d
+    }
+
+    #[test]
+    fn declaration_files_only_have_type_edges() {
+        let facts = extract(
+            "export { C } from './c';\nexport * from './d';\nimport { E } from './e';\nexport declare const x: E;\n",
+            dialect("ts", |d| d.declaration = true),
+        );
+        assert!(facts.imports.iter().all(|i| i.kind == EdgeKind::TypeOnly));
+    }
+
+    #[test]
+    fn preserved_imports_are_not_inferred_type_only() {
+        let src = "import { A } from './a';\nlet x: A;\n";
+        let verbatim = dialect("ts", |d| d.elision.preserve = true);
+        assert_eq!(extract(src, verbatim).imports[0].kind, EdgeKind::Runtime);
+        let decorated = "import { Repo } from './repo';\n@Injectable()\nclass S { constructor(private r: Repo) {} }\n";
+        let metadata = dialect("ts", |d| d.elision.decorator_metadata = true);
+        assert_eq!(extract(decorated, metadata).imports[0].kind, EdgeKind::Runtime);
+        assert_eq!(
+            extract(decorated, Dialect::for_extension("ts")).imports[0].kind,
+            EdgeKind::TypeOnly
+        );
+        // Metadata only matters in files that use decorators.
+        assert_eq!(extract(src, metadata).imports[0].kind, EdgeKind::TypeOnly);
+    }
+
+    #[test]
+    fn export_type_star_is_type_only() {
+        let got = kinds("export type * from './a';\nexport type * as N from './b';\nexport * from './c';\n");
+        let k: Vec<EdgeKind> = got.iter().map(|g| g.2).collect();
+        assert_eq!(k, [EdgeKind::TypeOnly, EdgeKind::TypeOnly, EdgeKind::Runtime]);
+    }
+
+    #[test]
+    fn iife_runs_at_load() {
+        use EdgeKind::*;
+        let got =
+            kinds("(function () { require('./a'); })();\n(() => require('./b'))();\nconst f = () => require('./c');\n");
+        let k: Vec<EdgeKind> = got.iter().map(|g| g.2).collect();
+        assert_eq!(k, [Runtime, Runtime, Deferred]);
+    }
+
+    #[test]
+    fn local_aliases_are_defined_and_every_alias_binds() {
+        let facts = extract(
+            "function impl() {}\nexport { impl as run, impl as default };\nimport { A } from './a';\nexport { A as B, A as C };\n",
+            Dialect::for_extension("ts"),
+        );
+        assert!(facts.defined.contains("run") && facts.defined.contains("default"));
+        let bindings: Vec<Option<Binding>> = facts.imports.iter().map(|i| i.binding.clone()).collect();
+        assert_eq!(
+            bindings,
+            [Some(Binding::Name("B".into())), Some(Binding::Name("C".into()))]
+        );
     }
 
     #[test]

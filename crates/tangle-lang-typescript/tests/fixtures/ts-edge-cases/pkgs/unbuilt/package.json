@@ -1,0 +1,7 @@
+{
+  "name": "@e/unbuilt",
+  "exports": {
+    ".": { "types": "./dist/types/index.d.ts", "import": "./dist/esm/index.js" },
+    "./feat/*": { "import": "./dist/esm/feat/*.js" }
+  }
+}

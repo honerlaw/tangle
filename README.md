@@ -84,19 +84,28 @@ renamed ones). Each crate's `mod` tree is walked from its root, honouring
 with [`oxc_resolver`](https://github.com/oxc-project/oxc-resolver) using each
 file's nearest `tsconfig.json` (`paths`, `baseUrl`, `extends`, project
 references), `package.json` `exports`/`main`, index files and extension
-aliases (`./a.js` → `a.ts`). Workspace packages (pnpm, yarn, npm) resolve even
-without `node_modules` installed, and imports of a package's build output
-(`dist/`, `lib/`, …) map back to its `src/` file.
+aliases (`./a.js` → `a.ts`; a JavaScript file wins over a sibling `.d.ts`).
+Workspace packages (pnpm, yarn, npm) resolve even without `node_modules`
+installed. Imports of a package's build output map back to the source file —
+through the tsconfig's `outDir`/`rootDir`, else `dist/`, `lib/`, `dist/types/`,
+… → `src/` — so the graph is the same whether or not the repo has been built.
+When two `package.json` files share a name, the first in path order wins.
 
 - `import type`, `export type`, inline `type` specifiers and `typeof import()`
   are **type-only**; so is an untagged import in a TypeScript file whose names
-  are only ever used as types (TypeScript erases it). JavaScript imports are
-  never inferred type-only.
-- `import()` and a `require()` inside a function are **deferred**.
+  are only ever used as types (TypeScript erases it). Inference is off where the
+  compiler keeps such imports — `verbatimModuleSyntax`, `preserveValueImports`,
+  `importsNotUsedAsValues: "preserve"` — and in decorated files under
+  `emitDecoratorMetadata`. JavaScript imports are never inferred type-only.
+- Every import in a declaration file (`.d.ts`) is type-only: it never runs.
+- `import()` and a `require()` inside a function are **deferred** (an
+  immediately-invoked function runs at load, so it is not).
 - Barrels are seen through: `import { User } from '@acme/core'` depends on the
   file that defines `User`, through `export { … } from` and `export * from`.
-- Assets (`./theme.css`) are ignored; packages outside the workspace and Node
-  built-ins are external.
+- Assets (`./theme.css`, `@/logo.png`) are ignored; packages outside the
+  workspace and Node built-ins are external.
+- Not handled: `export import X = require(...)`, and re-exporting a value
+  literally named `type` (`export { type } from`).
 
 **Python.** `.py` files (and `.pyi` stubs with no `.py`) are modules, named by
 their dotted path under a source root. The default roots are the project root,
@@ -104,13 +113,19 @@ each directory with a `pyproject.toml`, `setup.py` or `setup.cfg`, and the `src/
 directory beside it; `[languages.python] roots` replaces them. Absolute and
 relative imports resolve to submodules first, then to names in a package.
 
-- Imports under `if TYPE_CHECKING:` are **type-only**; imports inside a function
-  are **deferred**.
+- Imports under `if TYPE_CHECKING:` and every import in a stub are **type-only**;
+  imports inside a function or under `if __name__ == "__main__":` are **deferred**.
+- Namespace packages (directories without `__init__.py`) are supported; a
+  directory with a `pyvenv.cfg` (a virtualenv) is skipped.
 - `__init__.py` re-exports (`from .order import Order`, `from .x import *`) are
   seen through to the defining module.
-- An import of a package does not add edges to its parent packages' `__init__`
-  files, which Python also executes; otherwise every subpackage would be in a
-  cycle with its parent.
+- Known limitation: importing `a.b.c` also executes `a/__init__.py` and
+  `a/b/__init__.py`, but tangle adds no edges to those parent packages (otherwise
+  every subpackage would be in a cycle with its parent, much as barrels are seen
+  through). A cycle that exists only through a package's `__init__` side effects
+  is therefore not reported.
+- Source roots added at runtime (`sys.path` edits, `sitecustomize.py`, `.pth`
+  files) are not detected; list them in `[languages.python] roots`.
 
 ## Qlty plugin
 

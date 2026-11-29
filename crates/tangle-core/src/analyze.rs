@@ -36,8 +36,20 @@ struct Resolved {
     site: Site,
 }
 
+/// Stack size for analysis threads. Plugins walk syntax trees recursively, and generated or
+/// minified files can nest tens of thousands of levels deep.
+const STACK_SIZE: usize = 256 << 20;
+
 /// Analyze a project with the given language plugins.
 pub fn analyze(project: &Project, languages: &[&dyn Language]) -> Result<Graph> {
+    let pool = rayon::ThreadPoolBuilder::new()
+        .stack_size(STACK_SIZE)
+        .thread_name(|i| format!("tangle-{i}"))
+        .build()?;
+    pool.install(|| analyze_in_pool(project, languages))
+}
+
+fn analyze_in_pool(project: &Project, languages: &[&dyn Language]) -> Result<Graph> {
     let mut sessions: Vec<(&'static str, Box<dyn LanguageSession>)> = Vec::new();
     for lang in languages {
         if lang.detect(project) {
@@ -172,6 +184,10 @@ fn follow(exports: &[Exports<'_>], module: ModuleId, symbol: Option<String>) -> 
             cur = *target;
             sym = target_sym.clone();
             continue;
+        }
+        // `export *` / glob re-exports never carry a module's default export.
+        if s == "default" {
+            break;
         }
         let mut visited = HashSet::new();
         if let Some(target) = ex

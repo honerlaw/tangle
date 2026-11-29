@@ -1,0 +1,2 @@
+# Stands in for gitignored build output: present on disk, not analyzed.
+exclude = ["**/dist/**"]

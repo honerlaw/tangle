@@ -27,20 +27,24 @@ pub struct PythonConfig {
 }
 
 /// Directories that hold installed or generated code rather than project sources.
-const SKIP_DIRS: &[&str] = &[
-    "site-packages",
-    "node_modules",
-    "__pycache__",
-    "venv",
-    "env",
-    "__pypackages__",
-];
+/// (Virtual environments are recognized by their `pyvenv.cfg`, whatever they are named.)
+const SKIP_DIRS: &[&str] = &["site-packages", "node_modules", "__pycache__", "__pypackages__"];
 
 fn is_source(path: &Path) -> bool {
     path.extension().is_some_and(|e| e == "py" || e == "pyi")
         && !path
             .components()
             .any(|c| c.as_os_str().to_str().is_some_and(|s| SKIP_DIRS.contains(&s)))
+}
+
+/// Directories of virtual environments inside the project.
+fn virtualenvs(project: &Project) -> Vec<PathBuf> {
+    project
+        .files()
+        .iter()
+        .filter(|f| f.file_name().is_some_and(|n| n == "pyvenv.cfg"))
+        .filter_map(|f| f.parent().map(Path::to_path_buf))
+        .collect()
 }
 
 fn is_identifier(s: &str) -> bool {
@@ -73,6 +77,8 @@ struct PySession {
     by_name: HashMap<String, Vec<LocalId>>,
     /// First components of every internal dotted name.
     top_level: HashSet<String>,
+    /// Namespace packages (PEP 420: a directory of modules without `__init__.py`).
+    namespaces: HashSet<String>,
 }
 
 fn default_roots(project: &Project) -> Vec<PathBuf> {
@@ -126,13 +132,19 @@ impl PySession {
                 })
                 .collect()
         };
-        let files: BTreeSet<&PathBuf> = project.files().iter().filter(|f| is_source(f)).collect();
+        let venvs = virtualenvs(project);
+        let files: BTreeSet<&PathBuf> = project
+            .files()
+            .iter()
+            .filter(|f| is_source(f) && !venvs.iter().any(|v| f.starts_with(v)))
+            .collect();
         let mut session = PySession {
             modules: Vec::new(),
             dotted: Vec::new(),
             is_package: Vec::new(),
             by_name: HashMap::new(),
             top_level: HashSet::new(),
+            namespaces: HashSet::new(),
         };
         for f in &files {
             // A stub shadows nothing when its implementation exists.
@@ -169,6 +181,19 @@ impl PySession {
             session.dotted.push((name, root));
             session.is_package.push(package);
         }
+        // Every proper prefix of a module name that is not itself a module is a namespace package.
+        for (name, root) in &session.dotted {
+            if *root == usize::MAX {
+                continue;
+            }
+            let parts: Vec<&str> = name.split('.').collect();
+            for n in 1..parts.len() {
+                let prefix = parts[..n].join(".");
+                if !session.by_name.contains_key(&prefix) {
+                    session.namespaces.insert(prefix);
+                }
+            }
+        }
         session
     }
 
@@ -189,8 +214,9 @@ impl LanguageSession for PySession {
     }
 
     fn extract(&self, project: &Project, module: LocalId) -> Result<FileFacts> {
-        let source = project.read(&self.modules[module].path)?;
-        Ok(extract::extract(&source))
+        let path = &self.modules[module].path;
+        let source = project.read(path)?;
+        Ok(extract::extract(&source, path.extension().is_some_and(|e| e == "pyi")))
     }
 
     fn resolve(&self, from: LocalId, import: &Import) -> Resolution {
@@ -214,8 +240,12 @@ impl LanguageSession for PySession {
                     return Resolution::Unresolved("relative import beyond the top-level package".into());
                 }
             }
-            if parts.is_empty() && *level > 1 {
-                return Resolution::Unresolved("relative import beyond the top-level package".into());
+            if parts.is_empty() {
+                return Resolution::Unresolved(if *level > 1 {
+                    "relative import beyond the top-level package".into()
+                } else {
+                    "relative import in a module that is not in a package".into()
+                });
             }
             let mut full = parts.join(".");
             if !module.is_empty() {
@@ -236,12 +266,12 @@ impl LanguageSession for PySession {
         {
             return Resolution::External(first.to_string());
         }
+        let internal = |module: LocalId, symbol: Option<String>| Resolution::Internal { module, symbol };
         match name.as_deref() {
             Some("*") | None => match self.lookup(&base, *root) {
-                Some(m) => Resolution::Internal {
-                    module: m,
-                    symbol: None,
-                },
+                Some(m) => internal(m, None),
+                // A namespace package has no file of its own to depend on.
+                None if self.namespaces.contains(&base) => Resolution::Ignore,
                 None => Resolution::Unresolved(format!("cannot resolve module `{}`", display())),
             },
             Some(n) => {
@@ -251,15 +281,11 @@ impl LanguageSession for PySession {
                     format!("{base}.{n}")
                 };
                 if let Some(m) = self.lookup(&sub, *root) {
-                    Resolution::Internal {
-                        module: m,
-                        symbol: None,
-                    }
+                    internal(m, None)
+                } else if self.namespaces.contains(&sub) {
+                    Resolution::Ignore
                 } else if let Some(m) = self.lookup(&base, *root) {
-                    Resolution::Internal {
-                        module: m,
-                        symbol: Some(n.to_string()),
-                    }
+                    internal(m, Some(n.to_string()))
                 } else {
                     Resolution::Unresolved(format!("cannot resolve module `{}`", display()))
                 }

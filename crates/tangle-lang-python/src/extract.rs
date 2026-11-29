@@ -11,7 +11,8 @@ struct Ctx {
     module_level: bool,
 }
 
-pub fn extract(source: &str) -> FileFacts {
+/// Extract facts from one file. Imports in a stub (`.pyi`) never execute: all are type-only.
+pub fn extract(source: &str, stub: bool) -> FileFacts {
     let mut parser = Parser::new();
     parser
         .set_language(&tree_sitter_python::LANGUAGE.into())
@@ -27,7 +28,7 @@ pub fn extract(source: &str) -> FileFacts {
     w.walk(
         tree.root_node(),
         Ctx {
-            type_only: false,
+            type_only: stub,
             in_fn: false,
             module_level: true,
         },
@@ -81,6 +82,15 @@ impl Walker<'_> {
         if ctx.module_level {
             self.facts.defined.insert(name);
         }
+    }
+
+    /// `if __name__ == "__main__":` — the body runs only when the file is executed as a script.
+    fn is_main_guard(&self, condition: Node<'_>) -> bool {
+        if condition.kind() != "comparison_operator" {
+            return false;
+        }
+        let t = self.text(condition).replace('\'', "\"");
+        t == "__name__==\"__main__\"" || t == "\"__main__\"==__name__"
     }
 
     fn is_type_checking(&self, condition: Node<'_>) -> bool {
@@ -203,15 +213,16 @@ impl Walker<'_> {
                 return;
             }
             "if_statement" => {
-                let type_checking = node
-                    .child_by_field_name("condition")
-                    .is_some_and(|c| self.is_type_checking(c));
+                let condition = node.child_by_field_name("condition");
+                let type_checking = condition.is_some_and(|c| self.is_type_checking(c));
+                let main_guard = condition.is_some_and(|c| self.is_main_guard(c));
                 if let Some(body) = node.child_by_field_name("consequence") {
                     self.walk(
                         body,
                         Ctx {
                             type_only: ctx.type_only || type_checking,
-                            ..ctx
+                            in_fn: ctx.in_fn || main_guard,
+                            module_level: ctx.module_level && !main_guard,
                         },
                     );
                 }
@@ -267,7 +278,7 @@ mod tests {
     type Row = (String, u32, Option<String>, EdgeKind, Option<Binding>);
 
     fn imports(src: &str) -> Vec<Row> {
-        extract(src)
+        extract(src, false)
             .imports
             .into_iter()
             .map(|i| match i.spec {
@@ -317,8 +328,18 @@ class C:
     }
 
     #[test]
+    fn stubs_and_main_guards() {
+        let stub = extract("from pkg import helpers\n", true);
+        assert_eq!(stub.imports[0].kind, EdgeKind::TypeOnly);
+        let script = extract("import a\nif __name__ == '__main__':\n    import b\n", false);
+        let kinds: Vec<EdgeKind> = script.imports.iter().map(|i| i.kind).collect();
+        assert_eq!(kinds, [EdgeKind::Runtime, EdgeKind::Deferred]);
+        assert_eq!(script.imports[1].binding, None);
+    }
+
+    #[test]
     fn module_level_definitions() {
-        let facts = extract("A = 1\nb, (c, d) = 1, (2, 3)\ndef f(): x = 1\nclass K: y = 2\n");
+        let facts = extract("A = 1\nb, (c, d) = 1, (2, 3)\ndef f(): x = 1\nclass K: y = 2\n", false);
         let defined: Vec<&str> = facts.defined.iter().map(String::as_str).collect();
         assert_eq!(defined, ["A", "K", "b", "c", "d", "f"]);
     }

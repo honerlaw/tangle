@@ -1,0 +1,4 @@
+{
+  // comments and trailing commas are allowed
+  "compilerOptions": { "baseUrl": ".", "paths": { "@/*": ["./src/*"], }, },
+}

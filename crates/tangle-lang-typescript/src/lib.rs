@@ -4,22 +4,37 @@
 //! imports are resolved with `oxc_resolver`, which applies the nearest `tsconfig.json`
 //! (`paths`, `baseUrl`, project references), `package.json` `exports`/`main`, index files and
 //! extension aliases (`./a.js` → `a.ts`). Workspace packages resolve even when `node_modules`
-//! is not installed (as in most CI checkouts).
+//! is not installed (as in most CI checkouts), and imports of a package's build output map
+//! back to its source files, so the graph is the same whether or not the repo was built.
 
 mod extract;
+mod package;
+mod tsconfig;
 
 use anyhow::Result;
 use extract::Dialect;
 use oxc_resolver::{ResolveError, ResolveOptions, Resolver, TsconfigDiscovery};
-use std::collections::HashMap;
-use std::path::{Component, Path, PathBuf};
+use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ffi::OsStr;
+use std::path::{Path, PathBuf};
 use tangle_core::{FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Project, Resolution};
+use tsconfig::{Elision, Tsconfigs, normalize};
 
 /// File extensions analyzed as TypeScript/JavaScript modules.
 pub const EXTENSIONS: &[&str] = &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
 
-/// Build-output directory names mapped back to `src` when an import resolves into one.
+/// Build-output directory names mapped back to source when an import lands in one that holds
+/// no project files (it is ignored, excluded, or not built yet).
 const BUILD_DIRS: &[&str] = &["dist", "build", "lib", "out", "esm", "cjs"];
+/// Directory names nested inside build output (`dist/types/`, `dist/esm/`) that have no
+/// counterpart under `src/`.
+const BUILD_SUBDIRS: &[&str] = &[
+    "dist", "build", "lib", "out", "esm", "cjs", "es", "module", "umd", "types", "typings",
+];
+/// Extensions stripped from a build-output file name to find its source stem.
+const OUTPUT_EXTENSIONS: &[&str] = &[
+    ".d.ts", ".d.mts", ".d.cts", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx", ".mts", ".cts",
+];
 
 pub struct TypeScriptLanguage;
 
@@ -47,10 +62,19 @@ impl Language for TypeScriptLanguage {
 struct TsSession {
     root: PathBuf,
     modules: Vec<ModuleDecl>,
+    /// Elision options from each module's nearest tsconfig.
+    elision: Vec<Elision>,
     index: HashMap<PathBuf, LocalId>,
     resolver: Resolver,
-    /// Workspace package name → its directory (relative to the root).
-    workspace: HashMap<String, PathBuf>,
+    /// Workspace package name → its directory (relative to the root). When two packages
+    /// share a name, the first directory in path order wins.
+    workspace: BTreeMap<String, PathBuf>,
+    /// Parsed `package.json` per workspace package directory.
+    manifests: HashMap<PathBuf, serde_json::Value>,
+    /// Every directory that contains a project file.
+    dirs: HashSet<PathBuf>,
+    /// tsconfig `(outDir, rootDir)` pairs: compiled output maps back to its source.
+    layouts: Vec<(PathBuf, PathBuf)>,
 }
 
 fn package_name(spec: &str) -> &str {
@@ -64,21 +88,6 @@ fn package_name(spec: &str) -> &str {
     first
 }
 
-/// Normalize `a/./b/../c` to `a/c` without touching the filesystem.
-fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other),
-        }
-    }
-    out
-}
-
 fn is_bare(spec: &str) -> bool {
     !spec.starts_with('.') && !spec.starts_with('/') && !spec.starts_with('#')
 }
@@ -86,29 +95,47 @@ fn is_bare(spec: &str) -> bool {
 impl TsSession {
     fn new(project: &Project) -> TsSession {
         let root = project.root().to_path_buf();
-        // package.json name per directory.
-        let mut packages: HashMap<PathBuf, String> = HashMap::new();
+        let mut dirs = HashSet::new();
+        for f in project.files() {
+            for d in f.ancestors().skip(1) {
+                if !dirs.insert(d.to_path_buf()) {
+                    break;
+                }
+            }
+        }
+        let mut manifests: BTreeMap<PathBuf, serde_json::Value> = BTreeMap::new();
         for f in project.files() {
             if f.file_name().is_some_and(|n| n == "package.json")
                 && !f.components().any(|c| c.as_os_str() == "node_modules")
             {
-                let name = project
+                let parsed = project
                     .read(f)
                     .ok()
-                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-                    .and_then(|v| v.get("name").and_then(|n| n.as_str()).map(str::to_string));
-                if let Some(name) = name {
-                    packages.insert(f.parent().map(Path::to_path_buf).unwrap_or_default(), name);
+                    .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok());
+                if let Some(v) = parsed {
+                    manifests.insert(f.parent().map(Path::to_path_buf).unwrap_or_default(), v);
                 }
             }
         }
-        let workspace = packages.iter().map(|(dir, name)| (name.clone(), dir.clone())).collect();
+        let mut workspace = BTreeMap::new();
+        for (dir, manifest) in &manifests {
+            if let Some(name) = manifest.get("name").and_then(|n| n.as_str()) {
+                workspace.entry(name.to_string()).or_insert_with(|| dir.clone());
+            }
+        }
 
+        let mut tsconfigs = Tsconfigs::new(project);
         let mut modules = Vec::new();
+        let mut elision = Vec::new();
         let mut index = HashMap::new();
         for f in project.files().iter().filter(|f| is_source(f)) {
-            let package = f.ancestors().skip(1).find_map(|d| packages.get(d)).cloned();
+            let package = f
+                .ancestors()
+                .skip(1)
+                .find_map(|d| manifests.get(d))
+                .and_then(|m| m.get("name").and_then(|n| n.as_str()).map(str::to_string));
             index.insert(f.clone(), modules.len());
+            elision.push(tsconfigs.for_dir(f.parent().unwrap_or(Path::new(""))));
             modules.push(ModuleDecl {
                 path: f.clone(),
                 name: f.with_extension("").to_string_lossy().replace('\\', "/"),
@@ -116,104 +143,181 @@ impl TsSession {
             });
         }
 
+        let layouts = tsconfigs.output_layouts();
         let ext = |e: &[&str]| e.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        // Runtime files before declarations: `./a` with `a.js` and `a.d.ts` is the JavaScript.
         let resolver = Resolver::new(ResolveOptions {
             tsconfig: Some(TsconfigDiscovery::Auto),
             extensions: ext(&[
-                ".ts", ".tsx", ".d.ts", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".json",
+                ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".d.ts", ".d.mts", ".d.cts", ".json",
             ]),
             extension_alias: vec![
-                (".js".into(), ext(&[".ts", ".tsx", ".d.ts", ".js", ".jsx"])),
+                (".js".into(), ext(&[".ts", ".tsx", ".js", ".jsx", ".d.ts"])),
                 (".jsx".into(), ext(&[".tsx", ".jsx"])),
-                (".mjs".into(), ext(&[".mts", ".d.mts", ".mjs"])),
-                (".cjs".into(), ext(&[".cts", ".d.cts", ".cjs"])),
+                (".mjs".into(), ext(&[".mts", ".mjs", ".d.mts"])),
+                (".cjs".into(), ext(&[".cts", ".cjs", ".d.cts"])),
             ],
-            condition_names: ext(&["types", "import", "require", "node", "default"]),
-            main_fields: ext(&["types", "typings", "module", "main"]),
+            // Runtime conditions only; a `types`-only entry is read from package.json by the
+            // workspace fallback.
+            condition_names: ext(&["import", "require", "node", "default"]),
+            main_fields: ext(&["module", "main"]),
             builtin_modules: true,
             ..ResolveOptions::default()
         });
+        let manifests = manifests.into_iter().collect();
         TsSession {
             root,
             modules,
+            elision,
             index,
             resolver,
             workspace,
+            manifests,
+            dirs,
+            layouts,
         }
     }
 
-    /// Resolve a workspace package specifier without `node_modules`: through the package's own
-    /// `exports` (a self-reference from inside it), else its directory and `main`.
-    fn workspace_resolve(&self, spec: &str) -> Option<PathBuf> {
-        let name = package_name(spec);
-        let dir = self.root.join(self.workspace.get(name)?);
-        if let Ok(r) = self.resolver.resolve_file(dir.join("package.json"), spec) {
-            return Some(r.path().to_path_buf());
-        }
-        let sub = spec[name.len()..].trim_start_matches('/');
-        let rel = if sub.is_empty() {
-            ".".to_string()
-        } else {
-            format!("./{sub}")
-        };
-        self.resolver.resolve(&dir, &rel).ok().map(|r| r.path().to_path_buf())
-    }
-
-    /// Map a build-output file (`packages/x/dist/a.d.ts`) back to its source (`packages/x/src/a.ts`).
+    /// Map a build-output file (`packages/x/dist/types/a.d.ts`) back to its source
+    /// (`packages/x/src/a.ts`). Applies only when the build directory holds no project files,
+    /// so a real source directory named `lib/` is never rewritten.
     fn source_for(&self, rel: &Path) -> Option<LocalId> {
-        let comps: Vec<Component<'_>> = rel.components().collect();
-        for (i, c) in comps.iter().enumerate() {
-            let Some(name) = c.as_os_str().to_str() else { continue };
-            if !BUILD_DIRS.contains(&name) {
+        // A tsconfig that compiles `rootDir` into `outDir` says exactly where the source is.
+        for (out_dir, root_dir) in &self.layouts {
+            if let Ok(rest) = rel.strip_prefix(out_dir)
+                && !self.dirs.contains(out_dir)
+                && let Some(id) = self.source_file(&root_dir.join(rest))
+            {
+                return Some(id);
+            }
+        }
+        let comps: Vec<&OsStr> = rel.components().map(|c| c.as_os_str()).collect();
+        for i in 0..comps.len().saturating_sub(1) {
+            if !comps[i].to_str().is_some_and(|n| BUILD_DIRS.contains(&n)) {
                 continue;
             }
-            for replacement in [Some("src"), None] {
-                let mut p = PathBuf::new();
-                for (j, part) in comps.iter().enumerate() {
-                    if j == i {
-                        if let Some(r) = replacement {
-                            p.push(r);
-                        }
-                    } else {
-                        p.push(part.as_os_str());
-                    }
-                }
-                let file = p.file_name()?.to_str()?.to_string();
-                let stem = [
-                    ".d.ts", ".d.mts", ".d.cts", ".js", ".mjs", ".cjs", ".jsx", ".ts", ".tsx",
-                ]
-                .iter()
-                .find_map(|e| file.strip_suffix(e))
-                .unwrap_or(&file)
-                .to_string();
-                for ext in EXTENSIONS {
-                    if let Some(id) = self.index.get(&p.with_file_name(format!("{stem}.{ext}"))) {
-                        return Some(*id);
-                    }
+            let build_dir: PathBuf = comps[..=i].iter().collect();
+            if self.dirs.contains(&build_dir) {
+                continue;
+            }
+            let mut j = i + 1;
+            while j + 1 < comps.len() && comps[j].to_str().is_some_and(|n| BUILD_SUBDIRS.contains(&n)) {
+                j += 1;
+            }
+            let parent: PathBuf = comps[..i].iter().collect();
+            let rest: PathBuf = comps[j..].iter().collect();
+            for base in [parent.join("src"), parent.clone()] {
+                if let Some(id) = self.source_file(&base.join(&rest)) {
+                    return Some(id);
                 }
             }
         }
         None
     }
 
-    fn classify(&self, abs: &Path, spec: &str, symbol: Option<String>) -> Resolution {
-        let Ok(rel) = abs.strip_prefix(&self.root) else {
-            return Resolution::External(package_name(spec).to_string());
+    /// The source module for an output file name (`a.d.ts`, `a.js` → `a.ts`, `a.tsx`, ...).
+    fn source_file(&self, p: &Path) -> Option<LocalId> {
+        let file = p.file_name()?.to_str()?;
+        let stem = OUTPUT_EXTENSIONS
+            .iter()
+            .find_map(|e| file.strip_suffix(e))
+            .unwrap_or(file);
+        EXTENSIONS
+            .iter()
+            .find_map(|ext| self.index.get(&p.with_file_name(format!("{stem}.{ext}"))).copied())
+    }
+
+    /// Classify a resolved path (absolute, or relative to the root).
+    fn classify(&self, path: &Path, spec: &str, symbol: Option<String>) -> Resolution {
+        let rel = if path.is_absolute() {
+            match path.strip_prefix(&self.root) {
+                Ok(r) => r,
+                // Outside the project: a package, or a symlinked file resolved to its real path.
+                Err(_) if is_bare(spec) => return Resolution::External(package_name(spec).to_string()),
+                Err(_) => return Resolution::Ignore,
+            }
+        } else {
+            path
         };
         if let Some(id) = self.index.get(rel) {
             return Resolution::Internal { module: *id, symbol };
         }
         if rel.components().any(|c| c.as_os_str() == "node_modules") {
-            return Resolution::External(package_name(spec).to_string());
+            return if is_bare(spec) {
+                Resolution::External(package_name(spec).to_string())
+            } else {
+                Resolution::Ignore
+            };
         }
         if let Some(id) = self.source_for(rel) {
             return Resolution::Internal { module: id, symbol };
         }
-        if is_bare(spec) && !self.workspace.contains_key(package_name(spec)) {
-            return Resolution::External(package_name(spec).to_string());
+        if is_bare(spec) && self.workspace.contains_key(package_name(spec)) {
+            return Resolution::Unresolved(format!(
+                "`{spec}` resolves to `{}`, which has no matching source file",
+                rel.display()
+            ));
         }
-        // An asset (`.css`, `.json`), or a file that is excluded or not part of the project.
+        // An asset (`./theme.css`, `@/logo.png`), or a file that is excluded from analysis.
         Resolution::Ignore
+    }
+
+    /// Resolve a workspace package specifier without `node_modules`.
+    fn workspace_resolve(&self, spec: &str, symbol: Option<String>) -> Resolution {
+        let name = package_name(spec);
+        let Some(dir) = self.workspace.get(name) else {
+            return Resolution::External(name.to_string());
+        };
+        let abs_dir = self.root.join(dir);
+        let sub = spec[name.len()..].trim_start_matches('/');
+        let internal = |r: Resolution| matches!(r, Resolution::Internal { .. });
+
+        // A self-reference from inside the package applies its `exports` to existing files.
+        if let Ok(r) = self.resolver.resolve_file(abs_dir.join("package.json"), spec) {
+            let res = self.classify(r.path(), spec, symbol.clone());
+            if internal(res.clone()) {
+                return res;
+            }
+        }
+        // Entry points named by package.json, which may be unbuilt output (`dist/index.js`).
+        if let Some(manifest) = self.manifests.get(dir) {
+            for target in package::entry_targets(manifest, sub) {
+                let rel = normalize(&dir.join(&target));
+                let res = self.classify(&rel, spec, symbol.clone());
+                if internal(res.clone()) {
+                    return res;
+                }
+                if let Ok(r) = self
+                    .resolver
+                    .resolve(&abs_dir, &format!("./{}", target.trim_start_matches("./")))
+                {
+                    let res = self.classify(r.path(), spec, symbol.clone());
+                    if internal(res.clone()) {
+                        return res;
+                    }
+                }
+            }
+        }
+        // The package directory itself, then the conventional `src/` entry.
+        let plain = if sub.is_empty() {
+            ".".to_string()
+        } else {
+            format!("./{sub}")
+        };
+        let src = if sub.is_empty() {
+            "./src/index".to_string()
+        } else {
+            format!("./src/{sub}")
+        };
+        for candidate in [plain, src] {
+            if let Ok(r) = self.resolver.resolve(&abs_dir, &candidate) {
+                let res = self.classify(r.path(), spec, symbol.clone());
+                if internal(res.clone()) {
+                    return res;
+                }
+            }
+        }
+        Resolution::Unresolved(format!("cannot resolve `{spec}` in workspace package `{name}`"))
     }
 }
 
@@ -225,8 +329,7 @@ impl LanguageSession for TsSession {
     fn extract(&self, project: &Project, module: LocalId) -> Result<FileFacts> {
         let path = &self.modules[module].path;
         let source = project.read(path)?;
-        let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("ts");
-        Ok(extract::extract(&source, Dialect::for_extension(ext)))
+        Ok(extract::extract(&source, Dialect::for_path(path, self.elision[module])))
     }
 
     fn resolve(&self, from: LocalId, import: &Import) -> Resolution {
@@ -240,18 +343,11 @@ impl LanguageSession for TsSession {
         match self.resolver.resolve_file(&file, spec) {
             Ok(r) => self.classify(r.path(), spec, symbol),
             Err(ResolveError::Builtin { .. }) => Resolution::External(spec.trim_start_matches("node:").to_string()),
-            Err(_) if is_bare(spec) => match self.workspace_resolve(spec) {
-                Some(path) => self.classify(&path, spec, symbol),
-                None if self.workspace.contains_key(package_name(spec)) => Resolution::Unresolved(format!(
-                    "cannot resolve `{spec}` in workspace package `{}`",
-                    package_name(spec)
-                )),
-                None => Resolution::External(package_name(spec).to_string()),
-            },
+            Err(_) if is_bare(spec) => self.workspace_resolve(spec, symbol),
             // A build-output path that is absent from a checkout (`../dist/x.js`) still names a source file.
             Err(_) => {
-                let target = normalize(&self.modules[from].path.parent().unwrap_or(Path::new("")).join(spec));
-                match self.source_for(&target) {
+                let dir = self.modules[from].path.parent().unwrap_or(Path::new(""));
+                match self.source_for(&normalize(&dir.join(spec))) {
                     Some(id) => Resolution::Internal { module: id, symbol },
                     None => Resolution::Unresolved(format!("cannot resolve `{spec}`")),
                 }

@@ -1,0 +1,57 @@
+name: Release
+
+# Pushing a tag like v0.1.0 builds tangle for each platform Qlty downloads and
+# attaches one `tangle-<target>.tar.gz` per platform (binary at the archive root).
+# No per-asset checksum files are uploaded: Qlty picks the first asset whose name
+# contains the OS and CPU, and a `*.sha256` file would match too.
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      matrix:
+        include:
+          # Linux builds are static (musl) so they run on any CI image's glibc.
+          - target: x86_64-unknown-linux-musl
+            os: ubuntu-latest
+          - target: aarch64-unknown-linux-musl
+            os: ubuntu-24.04-arm
+          # Both macOS targets build on an Apple-silicon runner (x86_64 cross-compiles).
+          - target: x86_64-apple-darwin
+            os: macos-14
+          - target: aarch64-apple-darwin
+            os: macos-14
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+      - name: Install musl tools
+        if: contains(matrix.target, 'musl')
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+      - run: cargo build --release --locked --bin tangle --target ${{ matrix.target }}
+      - name: Package
+        run: tar -C target/${{ matrix.target }}/release -czf tangle-${{ matrix.target }}.tar.gz tangle
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tangle-${{ matrix.target }}
+          path: tangle-${{ matrix.target }}.tar.gz
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+      - name: Create release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" tangle-*.tar.gz --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes

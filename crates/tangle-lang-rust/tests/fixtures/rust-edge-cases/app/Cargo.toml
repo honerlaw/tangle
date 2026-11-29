@@ -1,0 +1,12 @@
+[package]
+name = "app"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+dep-pkg = { path = "../dep" }
+xx = { workspace = true }
+
+[[test]]
+name = "it"
+path = "it/main.rs"

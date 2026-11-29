@@ -1,0 +1,2 @@
+# tangle's own configuration: test fixtures contain deliberate cycles.
+exclude = ["crates/*/tests/fixtures/**"]

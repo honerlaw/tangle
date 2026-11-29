@@ -1,0 +1,6 @@
+[workspace]
+members = ["app", "dep", "x"]
+resolver = "2"
+
+[workspace.dependencies]
+xx = { path = "x", package = "x" }

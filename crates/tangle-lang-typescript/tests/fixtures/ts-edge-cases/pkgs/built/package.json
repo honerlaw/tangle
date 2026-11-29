@@ -1,0 +1,4 @@
+{
+  "name": "@e/built",
+  "exports": { ".": { "types": "./dist/types/index.d.ts", "import": "./dist/esm/index.js" } }
+}

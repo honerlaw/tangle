@@ -56,7 +56,11 @@ enum Format {
 }
 
 fn languages() -> Vec<Box<dyn Language>> {
-    vec![Box::new(tangle_lang_rust::RustLanguage)]
+    vec![
+        Box::new(tangle_lang_rust::RustLanguage),
+        Box::new(tangle_lang_typescript::TypeScriptLanguage),
+        Box::new(tangle_lang_python::PythonLanguage),
+    ]
 }
 
 fn rules(strict: bool) -> Vec<Box<dyn Rule>> {

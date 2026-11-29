@@ -1,0 +1,90 @@
+//! Reading a workspace package's `package.json` entry points without `node_modules`.
+
+use serde_json::Value;
+
+/// Conditions tried, in order, when an `exports` target is a condition object.
+const CONDITIONS: &[&str] = &["source", "import", "module", "require", "node", "default", "types"];
+
+/// Candidate entry files (relative to the package directory) for `sub` (`""` for the
+/// package itself, else the subpath after the package name), from `exports`, then
+/// `module`/`main`/`types` for the package root.
+pub fn entry_targets(manifest: &Value, sub: &str) -> Vec<String> {
+    let key = if sub.is_empty() {
+        ".".to_string()
+    } else {
+        format!("./{sub}")
+    };
+    let mut out = Vec::new();
+    match manifest.get("exports") {
+        Some(Value::Object(map)) if map.keys().any(|k| k.starts_with('.')) => {
+            if let Some(v) = map.get(&key) {
+                collect(v, None, &mut out);
+            } else {
+                // Subpath patterns: `"./feat/*": "./dist/feat/*.js"`.
+                for (pattern, v) in map {
+                    if let Some((prefix, suffix)) = pattern.split_once('*')
+                        && let Some(rest) = key.strip_prefix(prefix).and_then(|r| r.strip_suffix(suffix))
+                    {
+                        collect(v, Some(rest), &mut out);
+                    }
+                }
+            }
+        }
+        // Condition object or string for the root only.
+        Some(v) if key == "." => collect(v, None, &mut out),
+        _ => {}
+    }
+    if key == "." {
+        for field in ["module", "main", "types", "typings"] {
+            if let Some(s) = manifest.get(field).and_then(Value::as_str) {
+                out.push(s.to_string());
+            }
+        }
+    }
+    out
+}
+
+fn collect(v: &Value, star: Option<&str>, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => out.push(match star {
+            Some(rest) => s.replace('*', rest),
+            None => s.clone(),
+        }),
+        Value::Array(items) => items.iter().for_each(|i| collect(i, star, out)),
+        Value::Object(map) => {
+            for c in CONDITIONS {
+                if let Some(inner) = map.get(*c) {
+                    collect(inner, star, out);
+                }
+            }
+            // Custom conditions (`browser`, `development`, ...) after the known ones.
+            for (k, inner) in map {
+                if !CONDITIONS.contains(&k.as_str()) {
+                    collect(inner, star, out);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::entry_targets;
+
+    #[test]
+    fn exports_conditions_patterns_and_main() {
+        let m: serde_json::Value = serde_json::from_str(
+            r#"{"exports": {".": {"types": "./dist/types/index.d.ts", "import": "./dist/esm/index.js"},
+                 "./feat/*": {"import": "./dist/esm/feat/*.js"}}, "main": "dist/index.js"}"#,
+        )
+        .unwrap();
+        assert_eq!(
+            entry_targets(&m, ""),
+            ["./dist/esm/index.js", "./dist/types/index.d.ts", "dist/index.js"]
+        );
+        assert_eq!(entry_targets(&m, "feat/a"), ["./dist/esm/feat/a.js"]);
+        let s: serde_json::Value = serde_json::from_str(r#"{"exports": "./src/index.ts"}"#).unwrap();
+        assert_eq!(entry_targets(&s, ""), ["./src/index.ts"]);
+    }
+}

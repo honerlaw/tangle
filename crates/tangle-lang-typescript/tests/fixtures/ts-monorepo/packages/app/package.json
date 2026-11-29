@@ -1,0 +1,4 @@
+{
+  "name": "@acme/app",
+  "dependencies": { "@acme/core": "workspace:*", "react": "^18.3.0" }
+}

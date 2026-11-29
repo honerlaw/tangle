@@ -95,6 +95,18 @@ const TYPE_CONTEXTS: &[&str] = &[
     "mapped_type_clause",
 ];
 
+/// Node kinds that count as branches for the complexity score.
+const BRANCHES: &[&str] = &[
+    "if_statement",
+    "for_statement",
+    "for_in_statement",
+    "while_statement",
+    "do_statement",
+    "switch_case",
+    "catch_clause",
+    "ternary_expression",
+];
+
 /// Expression kinds whose last named child is a type (`x as T`, `x satisfies T`, `<T>x`).
 const TYPE_TAIL: &[&str] = &["as_expression", "satisfies_expression"];
 
@@ -137,7 +149,9 @@ pub fn extract(source: &str, dialect: Dialect) -> FileFacts {
         x.statement(*stmt);
     }
     x.scan(root, false, false);
-    x.finish(dialect)
+    let mut facts = x.finish(dialect);
+    facts.complexity = tangle_core::complexity(root, BRANCHES);
+    facts
 }
 
 struct Extractor<'s> {
@@ -650,6 +664,7 @@ impl Extractor<'_> {
         FileFacts {
             imports,
             defined: self.defined,
+            complexity: 0,
         }
     }
 }

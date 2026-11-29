@@ -5,6 +5,8 @@
 //! [`Finding`]s, and [`output`] renders them as text, SARIF or JSON.
 
 pub mod analyze;
+pub mod baseline;
+pub mod complexity;
 pub mod config;
 pub mod finding;
 pub mod language;
@@ -13,6 +15,8 @@ pub mod output;
 pub mod project;
 
 pub use analyze::analyze;
+pub use baseline::Baseline;
+pub use complexity::complexity;
 pub use config::Config;
 pub use finding::{Finding, RelatedLocation, Rule, RuleContext, RuleInfo, Severity, fingerprint, run_rules};
 pub use language::{

@@ -89,6 +89,8 @@ pub struct Module {
     pub language: &'static str,
     /// Owning package / crate, when the language has one.
     pub package: Option<String>,
+    /// Branch-and-nesting complexity of the whole file (see `tangle_core::complexity`).
+    pub complexity: u32,
 }
 
 /// A dependency between two modules, merged across all import sites.

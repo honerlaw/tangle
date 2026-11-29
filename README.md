@@ -2,14 +2,14 @@
 
 Dependency and architecture analysis across languages. tangle builds a module
 dependency graph with [tree-sitter](https://tree-sitter.github.io/) and runs
-structural rules over it — starting with import cycles — and reports SARIF, so
-it runs standalone or as a [Qlty](https://qlty.sh) plugin next to your linters.
+structural rules over it — import cycles, coupling, layering, re-export fan-out
+and complexity × coupling hotspots — and reports SARIF, so it runs standalone or
+as a [Qlty](https://qlty.sh) plugin next to your linters. A baseline accepts
+today's findings so CI fails only on new or worsened ones.
 
 Languages: Rust, TypeScript/JavaScript and Python, in one graph per run.
 
-Status: phase 2 of 3 — cycle rules for all three languages. Coupling, layer and
-hotspot rules and baselines are planned
-(see `.minerva/work/2026-11-29-tangle-analyzer/proposal.md`).
+Design record: `.minerva/work/2026-11-29-tangle-analyzer/proposal.md`.
 
 ## Usage
 
@@ -19,6 +19,8 @@ cargo install --path crates/tangle-cli   # installs the `tangle` binary
 tangle check                 # analyze the current directory; exit 1 on error findings
 tangle check path/to/repo --format sarif -o tangle.sarif
 tangle check --strict        # also fail on imports tangle could not resolve
+tangle baseline              # accept the current findings (writes tangle-baseline.json)
+tangle metrics               # coupling metrics per module, directory and package (JSON)
 tangle graph                 # dump the dependency graph as JSON
 tangle rules                 # list rules
 ```
@@ -32,10 +34,23 @@ Exit codes: `0` no error-level findings, `1` error-level findings, `2` tool erro
 | `cycle-runtime` | error | Modules that import each other at runtime |
 | `cycle-deferred` | error | A cycle that only exists through a lazy/dynamic import |
 | `cycle-type-only` | error | A cycle that only exists through type-only imports |
+| `coupling` | error | A module importing more than `max-fan-out` (40) modules; a *god module* imported by ≥ `god-fan-in` (30) modules that itself imports ≥ `god-fan-out` (20) |
+| `barrel-fan-out` | error | A re-export facade through which importers reach more than `max` (30) modules |
+| `hotspots` | error | A file with complexity ≥ `min-complexity` (25) whose complexity × (fan-in + fan-out) exceeds `max-score` (2000) |
+| `layers` | error | An import from a lower layer into a higher one (only when layers are declared) |
+| `banned-edges` | error | An import matching a declared ban (only when bans are declared) |
 | `unresolved-import` | error (`--strict` only) | Imports tangle could not resolve |
 
 Each cycle is reported once per strongly connected component, with its
 shortest cycle path. A cycle is classified by the weakest edge kind it needs.
+
+Coupling counts distinct modules over every edge kind (a type-only import still
+couples). Complexity is one number per file from the syntax tree: each `if`,
+loop, `match`/`switch` arm, `catch`/`except` and conditional expression adds
+1 + its nesting depth. Per-function complexity is a linter's job. The default
+thresholds were calibrated on a 17k-module TypeScript + Python monorepo, where
+they sit above the 99.9th percentile and flag about 15 modules, every one a real
+outlier. `tangle metrics` prints the distributions for tuning your own.
 
 ## Configuration
 
@@ -48,7 +63,57 @@ exclude = ["crates/*/tests/fixtures/**"]   # globs relative to the root
 severity = "warning"                         # error | warning | note | off
 ```
 
-Files ignored by `.gitignore` are skipped.
+Thresholds, layers and bans:
+
+```toml
+[rules.coupling]
+max-fan-out = 40
+god-fan-in = 30
+god-fan-out = 20
+
+[rules.barrel-fan-out]
+max = 30
+
+[rules.hotspots]
+max-score = 2000
+min-complexity = 25
+
+# Layers from the top down: a module may import its own layer and the layers below it.
+# A module belongs to the first layer whose globs match; unmatched modules are unconstrained.
+[rules.layers]
+layers = [
+  { name = "app",    paths = ["packages/app/**"] },
+  { name = "domain", paths = ["packages/domain/**"] },
+  { name = "infra",  paths = ["packages/db/**", "packages/queue/**"] },
+]
+allow-type-only = false          # true: type-only imports may cross layers
+
+[rules.banned-edges]
+bans = [
+  { from = ["packages/frontend/**"], to = ["packages/api/src/**"], reason = "use the API client" },
+  { to = ["**/internal/**"], allow-type-only = true },   # `from` omitted: every module
+]
+```
+
+Unknown keys and invalid globs are errors. Files ignored by `.gitignore` are
+skipped.
+
+## Baselines
+
+`tangle baseline` writes `tangle-baseline.json` with every current finding.
+When that file exists at the project root (or with `--baseline FILE`),
+`tangle check` reports and fails only on:
+
+- **new** findings;
+- **worsened** findings: a cycle that gained a module (its fingerprint changes, so
+  it is matched by shared modules), or a metric finding whose value rose — a
+  fan-out that grew from 52 to 55 is reported again with "worsened from 52 to 55".
+
+A cycle that only lost modules stays accepted. Baselined findings that no longer
+occur are counted as fixed, with a reminder to rerun `tangle baseline`; a cycle
+absorbed into a bigger reported one is not counted as fixed. `--no-baseline`
+reports everything. Commit the baseline, and regenerate it when you pay debt
+down.
 
 Language settings live under `[languages.<name>]`:
 
@@ -102,6 +167,11 @@ When two `package.json` files share a name, the first in path order wins.
   immediately-invoked function runs at load, so it is not).
 - Barrels are seen through: `import { User } from '@acme/core'` depends on the
   file that defines `User`, through `export { … } from` and `export * from`.
+- A tsconfig that cannot be loaded — typically an `extends` of a package that is
+  not installed yet, such as `expo/tsconfig.base` before `npm install` — does not
+  break resolution: tangle applies that tsconfig's own `paths`/`baseUrl` and
+  resolves everything else without it, so the graph is the same before and after
+  install.
 - Assets (`./theme.css`, `@/logo.png`) are ignored; packages outside the
   workspace and Node built-ins are external.
 - Not handled: `export import X = require(...)`, and re-exporting a value
@@ -153,8 +223,11 @@ local build.
 **Diff mode caveat.** Plain `qlty check` (changed files only) drops findings whose
 primary location is not a changed file. A cycle is reported at one import site,
 so a cycle created by editing a *different* file of the cycle is hidden in diff mode
-(verified with `scripts/qlty-smoke.sh --diff`). Gate CI on `qlty check --all`, or on
-`tangle check` itself.
+(verified with `scripts/qlty-smoke.sh --diff`). The same applies to coupling and
+hotspot findings, reported at line 1 of the module they describe, when a different
+file's edit pushes them over a threshold. Gate CI on `qlty check --all`, or on
+`tangle check` itself. A committed `tangle-baseline.json` is honoured by the plugin
+too.
 
 ## Development
 
@@ -165,4 +238,5 @@ cargo run --bin tangle -- check .   # tangle checks itself in CI
 ```
 
 Workspace: `tangle-core` (graph model, `Language`/`Rule` traits, re-export
-see-through, outputs), `tangle-lang-rust`, `tangle-rules`, `tangle-cli`.
+see-through, baselines, outputs), `tangle-lang-rust`, `tangle-lang-typescript`,
+`tangle-lang-python`, `tangle-rules` (rules and coupling metrics), `tangle-cli`.

@@ -17,8 +17,9 @@ use oxc_resolver::{ResolveError, ResolveOptions, Resolver, TsconfigDiscovery};
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use tangle_core::{FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Project, Resolution};
-use tsconfig::{Elision, Tsconfigs, normalize};
+use tsconfig::{Elision, Paths, Tsconfigs, normalize};
 
 /// File extensions analyzed as TypeScript/JavaScript modules.
 pub const EXTENSIONS: &[&str] = &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"];
@@ -64,8 +65,13 @@ struct TsSession {
     modules: Vec<ModuleDecl>,
     /// Elision options from each module's nearest tsconfig.
     elision: Vec<Elision>,
+    /// tsconfig `paths` per module, applied by tangle when oxc cannot load the tsconfig.
+    paths: Vec<Option<Arc<Paths>>>,
     index: HashMap<PathBuf, LocalId>,
     resolver: Resolver,
+    /// The same resolver without tsconfig discovery, for files whose tsconfig cannot be loaded
+    /// (an `extends` of a package that is not installed, e.g. `expo/tsconfig.base`).
+    plain: Resolver,
     /// Workspace package name → its directory (relative to the root). When two packages
     /// share a name, the first directory in path order wins.
     workspace: BTreeMap<String, PathBuf>,
@@ -127,6 +133,7 @@ impl TsSession {
         let mut tsconfigs = Tsconfigs::new(project);
         let mut modules = Vec::new();
         let mut elision = Vec::new();
+        let mut paths = Vec::new();
         let mut index = HashMap::new();
         for f in project.files().iter().filter(|f| is_source(f)) {
             let package = f
@@ -136,6 +143,7 @@ impl TsSession {
                 .and_then(|m| m.get("name").and_then(|n| n.as_str()).map(str::to_string));
             index.insert(f.clone(), modules.len());
             elision.push(tsconfigs.for_dir(f.parent().unwrap_or(Path::new(""))));
+            paths.push(tsconfigs.paths_for_dir(f.parent().unwrap_or(Path::new(""))));
             modules.push(ModuleDecl {
                 path: f.clone(),
                 name: f.with_extension("").to_string_lossy().replace('\\', "/"),
@@ -146,7 +154,7 @@ impl TsSession {
         let layouts = tsconfigs.output_layouts();
         let ext = |e: &[&str]| e.iter().map(|s| s.to_string()).collect::<Vec<_>>();
         // Runtime files before declarations: `./a` with `a.js` and `a.d.ts` is the JavaScript.
-        let resolver = Resolver::new(ResolveOptions {
+        let options = ResolveOptions {
             tsconfig: Some(TsconfigDiscovery::Auto),
             extensions: ext(&[
                 ".ts", ".tsx", ".mts", ".cts", ".js", ".jsx", ".mjs", ".cjs", ".d.ts", ".d.mts", ".d.cts", ".json",
@@ -163,14 +171,21 @@ impl TsSession {
             main_fields: ext(&["module", "main"]),
             builtin_modules: true,
             ..ResolveOptions::default()
+        };
+        let plain = Resolver::new(ResolveOptions {
+            tsconfig: None,
+            ..options.clone()
         });
+        let resolver = Resolver::new(options);
         let manifests = manifests.into_iter().collect();
         TsSession {
             root,
             modules,
             elision,
+            paths,
             index,
             resolver,
+            plain,
             workspace,
             manifests,
             dirs,
@@ -227,6 +242,37 @@ impl TsSession {
             .find_map(|ext| self.index.get(&p.with_file_name(format!("{stem}.{ext}"))).copied())
     }
 
+    /// Resolve from module `from` with its tsconfig. When oxc cannot load that tsconfig (an
+    /// `extends` of a package that is not installed, e.g. `expo/tsconfig.base`), resolve without
+    /// it, applying the tsconfig's `paths` as read by tangle.
+    fn resolve_from(&self, from: LocalId, spec: &str) -> Result<oxc_resolver::Resolution, ResolveError> {
+        let file = self.root.join(&self.modules[from].path);
+        match self.resolver.resolve_file(&file, spec) {
+            Err(e) if tsconfig_error(&e) => {
+                let alias = || {
+                    self.paths[from].iter().flat_map(|p| p.candidates(spec)).find_map(|c| {
+                        let abs = self.root.join(c);
+                        let (dir, name) = (abs.parent()?, abs.file_name()?.to_str()?);
+                        self.plain.resolve(dir, &format!("./{name}")).ok()
+                    })
+                };
+                match is_bare(spec).then(alias).flatten() {
+                    Some(r) => Ok(r),
+                    None => self.plain.resolve_file(&file, spec),
+                }
+            }
+            other => other,
+        }
+    }
+
+    /// `resolve_file`, retried without tsconfig discovery when the tsconfig cannot be loaded.
+    fn resolve_file(&self, file: &Path, spec: &str) -> Result<oxc_resolver::Resolution, ResolveError> {
+        match self.resolver.resolve_file(file, spec) {
+            Err(e) if tsconfig_error(&e) => self.plain.resolve_file(file, spec),
+            other => other,
+        }
+    }
+
     /// Classify a resolved path (absolute, or relative to the root).
     fn classify(&self, path: &Path, spec: &str, symbol: Option<String>) -> Resolution {
         let rel = if path.is_absolute() {
@@ -273,7 +319,7 @@ impl TsSession {
         let internal = |r: Resolution| matches!(r, Resolution::Internal { .. });
 
         // A self-reference from inside the package applies its `exports` to existing files.
-        if let Ok(r) = self.resolver.resolve_file(abs_dir.join("package.json"), spec) {
+        if let Ok(r) = self.resolve_file(&abs_dir.join("package.json"), spec) {
             let res = self.classify(r.path(), spec, symbol.clone());
             if internal(res.clone()) {
                 return res;
@@ -339,8 +385,7 @@ impl LanguageSession for TsSession {
         let symbol = names.first().cloned();
         // Bundler query suffixes (`./icon.svg?raw`) are not part of the path.
         let spec = specifier.split('?').next().unwrap_or(specifier);
-        let file = self.root.join(&self.modules[from].path);
-        match self.resolver.resolve_file(&file, spec) {
+        match self.resolve_from(from, spec) {
             Ok(r) => self.classify(r.path(), spec, symbol),
             Err(ResolveError::Builtin { .. }) => Resolution::External(spec.trim_start_matches("node:").to_string()),
             Err(_) if is_bare(spec) => self.workspace_resolve(spec, symbol),
@@ -354,6 +399,17 @@ impl LanguageSession for TsSession {
             }
         }
     }
+}
+
+/// The resolver could not load the file's tsconfig (not: the import is missing).
+fn tsconfig_error(e: &ResolveError) -> bool {
+    matches!(
+        e,
+        ResolveError::TsconfigNotFound(_)
+            | ResolveError::TsconfigCircularExtend(_)
+            | ResolveError::TsconfigSelfReference(_)
+            | ResolveError::Json(_)
+    )
 }
 
 #[cfg(test)]

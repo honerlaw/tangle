@@ -21,10 +21,12 @@ pub struct Config {
 }
 
 #[derive(Debug, Default, Deserialize, Clone)]
-#[serde(deny_unknown_fields)]
 pub struct RuleConfig {
     /// Overrides the rule's default severity; `off` disables it.
     pub severity: Option<SeveritySetting>,
+    /// Rule-specific settings, validated by the rule (`RuleContext::options`).
+    #[serde(flatten)]
+    pub options: toml::Table,
 }
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]

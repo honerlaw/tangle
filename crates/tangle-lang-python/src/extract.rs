@@ -3,6 +3,19 @@
 use tangle_core::{Binding, EdgeKind, FileFacts, Import, ImportSpec, Span};
 use tree_sitter::{Node, Parser};
 
+/// Node kinds that count as branches for the complexity score.
+const BRANCHES: &[&str] = &[
+    "if_statement",
+    "elif_clause",
+    "for_statement",
+    "while_statement",
+    "except_clause",
+    "conditional_expression",
+    "case_clause",
+    "for_in_clause",
+    "if_clause",
+];
+
 #[derive(Clone, Copy)]
 struct Ctx {
     type_only: bool,
@@ -33,6 +46,7 @@ pub fn extract(source: &str, stub: bool) -> FileFacts {
             module_level: true,
         },
     );
+    facts.complexity = tangle_core::complexity(tree.root_node(), BRANCHES);
     facts
 }
 

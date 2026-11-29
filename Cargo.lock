@@ -901,7 +901,11 @@ dependencies = [
 name = "tangle-rules"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
+ "globset",
+ "serde",
  "tangle-core",
+ "toml",
 ]
 
 [[package]]

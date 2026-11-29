@@ -28,7 +28,7 @@ impl Rule for Cycles {
         vec![RUNTIME, DEFERRED, TYPE_ONLY]
     }
 
-    fn check(&self, graph: &Graph, ctx: &RuleContext<'_>) -> Vec<Finding> {
+    fn check(&self, graph: &Graph, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
         let mut findings = Vec::new();
         let mut previous: HashSet<BTreeSet<ModuleId>> = HashSet::new();
         for (info, kind) in [
@@ -49,7 +49,7 @@ impl Rule for Cycles {
             }
             previous.extend(sccs);
         }
-        findings
+        Ok(findings)
     }
 }
 
@@ -113,10 +113,11 @@ fn report(
             }
         })
         .collect();
-    let parts: Vec<String> = scc
+    let mut parts: Vec<String> = scc
         .iter()
         .map(|m| graph.modules[*m].path.to_string_lossy().into_owned())
         .collect();
+    parts.sort();
     Finding {
         rule_id: info.id,
         severity,
@@ -124,6 +125,8 @@ fn report(
         location: first.sites[0].clone(),
         related,
         fingerprint: fingerprint(info.id, &parts),
+        metric: Some(scc.len() as f64),
+        members: parts,
     }
 }
 
@@ -253,49 +256,12 @@ mod tests {
     }
 
     use super::Cycles;
-    use std::path::PathBuf;
-    use tangle_core::{Config, Edge, EdgeKind, Graph, Module, Rule, Site, Span, run_rules};
-
-    fn graph(names: &[&str], edges: &[(usize, usize, EdgeKind)]) -> Graph {
-        let modules = names
-            .iter()
-            .enumerate()
-            .map(|(id, n)| Module {
-                id,
-                path: PathBuf::from(format!("{n}.ts")),
-                name: n.to_string(),
-                language: "test",
-                package: None,
-            })
-            .collect();
-        let edges = edges
-            .iter()
-            .map(|(from, to, kind)| Edge {
-                from: *from,
-                to: *to,
-                kind: *kind,
-                sites: vec![Site {
-                    file: PathBuf::from(format!("{}.ts", names[*from])),
-                    span: Span {
-                        start_line: 1,
-                        start_column: 1,
-                        end_line: 1,
-                        end_column: 2,
-                    },
-                }],
-                via: Vec::new(),
-            })
-            .collect();
-        Graph {
-            modules,
-            edges,
-            ..Default::default()
-        }
-    }
+    use crate::testutil::graph;
+    use tangle_core::{Config, EdgeKind, Graph, Rule, run_rules};
 
     fn check(g: &Graph, config: &Config) -> Vec<tangle_core::Finding> {
         let rules: Vec<&dyn Rule> = vec![&Cycles];
-        run_rules(g, config, &rules)
+        run_rules(g, config, &rules).unwrap()
     }
 
     #[test]

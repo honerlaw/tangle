@@ -40,6 +40,7 @@ pub fn parse(source: &str) -> Parsed {
         dir: Vec::new(),
     };
     walker.items(tree.root_node(), false);
+    parsed.facts.complexity = tangle_core::complexity(tree.root_node(), BRANCHES);
     parsed
 }
 
@@ -53,6 +54,15 @@ struct Walker<'a> {
 fn is_comment(node: Node<'_>) -> bool {
     matches!(node.kind(), "line_comment" | "block_comment")
 }
+
+/// Node kinds that count as branches for the complexity score.
+const BRANCHES: &[&str] = &[
+    "if_expression",
+    "match_arm",
+    "for_expression",
+    "while_expression",
+    "loop_expression",
+];
 
 const ITEM_KINDS: &[&str] = &[
     "function_item",

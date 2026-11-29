@@ -22,6 +22,14 @@ pub struct Finding {
     pub related: Vec<RelatedLocation>,
     /// Stable identity for baselines: independent of line numbers and ordering.
     pub fingerprint: String,
+    /// Size of the problem (cycle size, fan-out, score): a baselined finding whose metric
+    /// grows is reported as worsened.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub metric: Option<f64>,
+    /// Modules that make up the finding (a cycle's component). A baselined finding is matched
+    /// by overlap when its fingerprint changed, and is worsened when it gained members.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub members: Vec<String>,
 }
 
 /// Compute a stable fingerprint from a rule id and identity parts (sorted first).
@@ -51,7 +59,7 @@ pub trait Rule: Send + Sync {
     fn rules(&self) -> Vec<RuleInfo>;
     /// Produce findings. `severity` returns the configured severity per rule id
     /// (or `None` when disabled); rules must skip disabled ids.
-    fn check(&self, graph: &Graph, ctx: &RuleContext<'_>) -> Vec<Finding>;
+    fn check(&self, graph: &Graph, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>>;
 }
 
 /// What a rule sees besides the graph.
@@ -63,14 +71,30 @@ impl RuleContext<'_> {
     pub fn severity(&self, info: &RuleInfo) -> Option<Severity> {
         self.config.severity(info.id, info.default_severity)
     }
+
+    /// The rule's own settings from `[rules.<id>]` (everything except `severity`).
+    pub fn options<T: serde::de::DeserializeOwned + Default>(&self, rule_id: &str) -> anyhow::Result<T> {
+        use anyhow::Context as _;
+        match self.config.rules.get(rule_id) {
+            Some(rule) if !rule.options.is_empty() => rule
+                .options
+                .clone()
+                .try_into()
+                .with_context(|| format!("invalid [rules.{rule_id}] config")),
+            _ => Ok(T::default()),
+        }
+    }
 }
 
 /// Run every rule and return findings sorted by location then rule id.
-pub fn run_rules(graph: &Graph, config: &Config, rules: &[&dyn Rule]) -> Vec<Finding> {
+pub fn run_rules(graph: &Graph, config: &Config, rules: &[&dyn Rule]) -> anyhow::Result<Vec<Finding>> {
     let ctx = RuleContext { config };
-    let mut findings: Vec<Finding> = rules.iter().flat_map(|r| r.check(graph, &ctx)).collect();
+    let mut findings: Vec<Finding> = Vec::new();
+    for rule in rules {
+        findings.extend(rule.check(graph, &ctx)?);
+    }
     findings.sort_by(|a, b| {
         (&a.location.file, a.location.span, a.rule_id).cmp(&(&b.location.file, b.location.span, b.rule_id))
     });
-    findings
+    Ok(findings)
 }

@@ -88,6 +88,12 @@ Qlty downloads the binary from this repository's GitHub releases
 `scripts/qlty-smoke.sh` runs the plugin end to end against a sample repo using a
 local build.
 
+**Diff mode caveat.** Plain `qlty check` (changed files only) drops findings whose
+primary location is not a changed file. A cycle is reported at one import site,
+so a cycle created by editing a *different* file of the cycle is hidden in diff mode
+(verified with `scripts/qlty-smoke.sh --diff`). Gate CI on `qlty check --all`, or on
+`tangle check` itself.
+
 ## Development
 
 ```sh

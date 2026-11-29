@@ -21,6 +21,13 @@ mkdir -p "$work/source/plugins/linters/tangle"
 grep -v '^releases = ' "$repo/qlty/plugins/linters/tangle/plugin.toml" \
   | sed '/^\[plugins.releases.tangle\]/,/^$/d' \
   > "$work/source/plugins/linters/tangle/plugin.toml"
+# Qlty does not pass the caller's PATH to plugins; expose the local build.
+cat >> "$work/source/plugins/linters/tangle/plugin.toml" <<'TOML'
+
+[[plugins.definitions.tangle.environment]]
+name = "PATH"
+list = ["${env.PATH}"]
+TOML
 
 # A sample crate with a runtime cycle a <-> b.
 sample="$work/sample"

@@ -5,16 +5,36 @@ on:
   push:
     branches: [main]
 
+permissions:
+  contents: read
+
 jobs:
+  # Formatting (rustfmt), workflow linting (actionlint, zizmor), shell scripts
+  # (shellcheck), dependency advisories (osv-scanner) and secrets (trufflehog).
+  # Configured in .qlty/qlty.toml.
+  qlty:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: qltysh/qlty-action/install@56bee2d751c94b7bd8de22f64c9b5f398048e13f # v2.8.1
+      - run: qlty check --all --no-progress --no-upgrade-check
+
+  # clippy, tests and tangle itself run directly rather than through Qlty:
+  # Qlty's clippy drops every issue in a workspace with crates under crates/,
+  # and Qlty's tangle plugin would run the last release, not this commit.
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          components: clippy, rustfmt
-      - uses: Swatinem/rust-cache@v2
-      - run: cargo fmt --check
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+        with:
+          toolchain: stable
+          components: clippy
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       - run: cargo clippy --all-targets -- -D warnings
       - run: cargo test --workspace
       - name: tangle checks itself

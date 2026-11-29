@@ -249,7 +249,13 @@ too.
 cargo test --workspace
 cargo clippy --all-targets -- -D warnings
 cargo run --bin tangle -- check .   # tangle checks itself in CI
+qlty check --all                    # rustfmt, actionlint, zizmor, shellcheck, osv-scanner, trufflehog
+qlty fmt --all
 ```
+
+CI runs all four. clippy and tangle run directly rather than as Qlty plugins
+(`.qlty/qlty.toml` explains why), so a PR is always checked by the tangle it
+contains, not by the last release.
 
 Workspace: `tangle-core` (graph model, `Language`/`Rule` traits, re-export
 see-through, baselines, outputs), `tangle-lang-rust`, `tangle-lang-typescript`,

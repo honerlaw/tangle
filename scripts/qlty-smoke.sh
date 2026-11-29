@@ -41,6 +41,13 @@ TOML
 printf 'pub mod a;\npub mod b;\n' > "$sample/src/lib.rs"
 printf 'use crate::b::B;\npub struct A(pub B);\n' > "$sample/src/a.rs"
 printf 'pub struct B;\npub fn f() { let _ = crate::a::A; }\n' > "$sample/src/b.rs"
+# A TypeScript cycle and a Python cycle beside it.
+mkdir -p "$sample/web" "$sample/py/pkg"
+printf "import { b } from './b';\nexport const a = () => b;\n" > "$sample/web/a.ts"
+printf "import { a } from './a';\nexport const b = () => a;\n" > "$sample/web/b.ts"
+: > "$sample/py/pkg/__init__.py"
+printf 'from .y import Y\nX = 1\n' > "$sample/py/pkg/x.py"
+printf 'from .x import X\nY = X\n' > "$sample/py/pkg/y.py"
 cat > "$sample/.qlty/qlty.toml" <<TOML
 config_version = "0"
 
@@ -56,7 +63,7 @@ TOML
 cd "$sample"
 git init -q && git add -A && git -c user.email=smoke@example.invalid -c user.name=smoke commit -qm init
 
-echo "== qlty check --all (expect a cycle-runtime issue)"
+echo "== qlty check --all (expect three cycle-runtime issues: Rust, TypeScript, Python)"
 qlty check --all --no-progress --filter tangle || true
 
 if [[ "${1:-}" == "--diff" ]]; then

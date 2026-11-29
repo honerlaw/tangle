@@ -15,7 +15,7 @@ strip_components = 0
 
 [plugins.definitions.tangle]
 releases = ["tangle"]
-file_types = ["rust"]
+file_types = ["rust", "typescript", "tsx", "javascript", "jsx", "python"]
 config_files = ["tangle.toml"]
 latest_version = "0.1.0"
 known_good_version = "0.1.0"

@@ -12,5 +12,7 @@ rust-version = "1.88"
 
 [workspace.dependencies]
 tangle-core = { path = "crates/tangle-core" }
+tangle-lang-python = { path = "crates/tangle-lang-python" }
 tangle-lang-rust = { path = "crates/tangle-lang-rust" }
+tangle-lang-typescript = { path = "crates/tangle-lang-typescript" }
 tangle-rules = { path = "crates/tangle-rules" }

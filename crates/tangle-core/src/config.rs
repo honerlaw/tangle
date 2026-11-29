@@ -15,6 +15,9 @@ pub struct Config {
     /// Per-rule settings keyed by rule id.
     #[serde(default)]
     pub rules: BTreeMap<String, RuleConfig>,
+    /// Per-language settings (`[languages.python]`), interpreted by that language plugin.
+    #[serde(default)]
+    pub languages: BTreeMap<String, toml::Table>,
 }
 
 #[derive(Debug, Default, Deserialize, Clone)]
@@ -37,6 +40,17 @@ impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path).with_context(|| format!("cannot read config {}", path.display()))?;
         toml::from_str(&text).with_context(|| format!("invalid config {}", path.display()))
+    }
+
+    /// The `[languages.<name>]` table deserialized into a plugin's settings type.
+    pub fn language<T: serde::de::DeserializeOwned + Default>(&self, name: &str) -> Result<T> {
+        match self.languages.get(name) {
+            Some(table) => table
+                .clone()
+                .try_into()
+                .with_context(|| format!("invalid [languages.{name}] config")),
+            None => Ok(T::default()),
+        }
     }
 
     /// Reject `[rules.<id>]` sections that name no known rule (typos would otherwise do nothing).

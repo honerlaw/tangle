@@ -18,6 +18,10 @@
 - [solo] phase-1 review triage: 20 FIX (#1-13, #15-21 incl. #6 via the same binding-walk fix as #9) / 1 SUGGEST (#14b private repo blocks Qlty release download — user decision) / 0 IGNORE; no replan (all defects within the approved approach) (tier: default-solo row — no finding had two defensible dispositions)
 - [solo] phase-1 Mode B promote partition: 3 PROMOTE (qlty diff-mode constraint, qlty plugin mechanics reference, Rust manifest decision); rest stays in scratchpad for the final Mode A pass (tier: default-solo row — each item had one dominant bucket)
 
+- [solo] phase-2 config surface: generic `[languages.<name>]` tables in `tangle.toml`, deserialized by each plugin (`Config::language::<T>()`), instead of a typed `[python]` section in core (tier: solo — additive, reversible, no knowledge tension; keeps core language-agnostic per the plugin design)
+- [solo] phase-2 TS: an untagged import whose name is never used counts as Runtime, not TypeOnly (tier: solo — conservative direction: may over-report a cycle, never hides one; `verbatimModuleSyntax` keeps such imports at runtime)
+- [solo] phase-2 Python: no edges to parent packages' `__init__` for `import a.b.c` (tier: solo — the alternative puts every subpackage in a cycle with its parent; documented in README)
+- [reviewed — pending Verifier] phase-2 "user's real TS/Python repo" = ~/Development/seekless (largest TS+Py repo found: 13.7k TS + 3.3k Py tracked files; doubles as the ~10k-file perf measurement); conditor-spark and plewtus run as extra smoke (tier: reviewer — interpretation of the user's words; the Verifier is asked to test it)
 ## Work notes
 
 - Rust plugin reads Cargo.toml directly instead of shelling out to `cargo metadata` (routine choice: no cargo needed where Qlty runs plugins; workspace/path/renamed deps resolved by package name). Proposal text says `cargo metadata` — promote should rewrite Approach.
@@ -33,6 +37,15 @@
 - Qlty diff-mode finding: with only src/lib.rs changed, `qlty check` reports nothing — Qlty filters issues to changed files by primary location. A cycle anchored on an unchanged file is hidden in diff mode. Documented in README; CI should use `--all` or tangle's own baseline (phase 3).
   → promoted to .minerva/knowledge/2026-11-29-constraint-qlty-diff-mode-hides-cross-file-findings.md
 - Qlty does not pass the caller's PATH to NullTool plugins; the smoke test adds `[[plugins.definitions.tangle.environment]] PATH = ${env.PATH}` (clippy plugin precedent). The published plugin downloads its binary, so it doesn't need this.
+
+### Phase 2 (TypeScript + Python)
+
+- TS resolution: `oxc_resolver` 11 with `TsconfigDiscovery::Auto` + `resolve_file` (nearest tsconfig per file; `resolve()` ignores Auto). Workspace packages without node_modules: resolve the specifier *from inside the package* (`resolve_file(<pkg>/package.json, spec)`) so oxc's package self-reference applies its `exports`; else `./<subpath>` from the package dir. Build-output paths (`dist/`, `lib/`, …) map back to `src/` both when resolution succeeds into an ignored file and when a relative import names a missing build file.
+- TS type-only inference: per-file usage scan — `type_identifier`, identifiers under type contexts (annotations, `typeof` queries, `ns.T`, the type side of `as`/`satisfies`) are type uses; anything else is a value use; re-exporting a local via `export { x }` is a value use. Name-based, not scope-aware (a shadowing local counts as a value use → errs toward Runtime).
+- Python: deepest valid root names a file (`src/shop/a.py` → `shop.a`); lookup prefers the importer's own root, then any (so `tests/` resolves into `src/`). `from pkg import name` → submodule `pkg.name` if it exists, else `pkg` with symbol `name` (see-through applies).
+- Real-repo run, seekless @ ff6fbd9cb: 16,889 modules (13,628 TS / 3,261 Py), 55,816 edges, release build **1.5 s** wall (6.2 s CPU). 52 findings, all triaged REAL: 2 runtime (index-management ↔ recreate-index re-export loop; pipeline config ↔ get_config, which the source comments as a known circular import worked around by statement order), 1 deferred (load_config's function-local import dodging the same cycle), 49 type-only (consumer defines a type its dependency imports back with `import type` / `TYPE_CHECKING` — every type-only edge on a reported cycle is explicitly tagged; 0 inferred). 1 unresolved (`await import("../dist/…")` of a build artifact) was a FALSE POSITIVE → fixed by the missing-build-path mapping; now 0 unresolved. Externals spot-checked: no `@seekless/*` or `@/` alias leaked as external; `typescript-api` is an `npm:` alias (correct).
+- Extra smoke: conditor-spark 618 modules / 9 Rust cycles (phase-1 strict parent↔child semantics) / 1 unresolved that is a genuinely broken path; plewtus 149 modules, clean.
+- Qlty smoke extended: TS and Python planted cycles surface alongside Rust (`file_types` now rust/typescript/tsx/javascript/jsx/python — all six names exist in qlty 0.674.0's defaults).
 
 ## Review triage 2026-11-29
 

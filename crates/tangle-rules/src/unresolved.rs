@@ -6,6 +6,7 @@ pub const UNRESOLVED: RuleInfo = RuleInfo {
     id: "unresolved-import",
     summary: "An import that tangle could not resolve to a module",
     default_severity: Severity::Error,
+    options: &[],
 };
 
 pub struct UnresolvedImports;

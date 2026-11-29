@@ -357,4 +357,10 @@ class C:
         let defined: Vec<&str> = facts.defined.iter().map(String::as_str).collect();
         assert_eq!(defined, ["A", "K", "b", "c", "d", "f"]);
     }
+
+    #[test]
+    fn elif_chains_score_flat() {
+        let chain = "if a:\n    pass\nelif b:\n    pass\nelif c:\n    pass\nelse:\n    pass\n";
+        assert_eq!(super::extract(chain, false).complexity, 3);
+    }
 }

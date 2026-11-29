@@ -114,6 +114,10 @@ fn uninstalled_tsconfig_base_does_not_break_resolution() {
         e("pkg/tests/a.test.ts", "pkg/tests/helpers/f.ts"),
         e("pkg/tests/b.test.ts", "pkg/tests/helpers/f.ts"),
         e("pkg/tests/b.test.ts", "pkg/tests/a.test.ts"),
+        // `paths` inherited from a sibling config resolve against the child's `baseUrl`, and a
+        // bare specifier resolves under `baseUrl` alone.
+        e("based/src/main.ts", "based/src/lib/x.ts"),
+        e("based/src/main.ts", "based/src/utils/y.ts"),
     ]
     .into();
     assert_eq!(edges(&g), expected);

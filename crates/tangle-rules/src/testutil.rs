@@ -15,6 +15,7 @@ pub fn graph(names: &[&str], edges: &[(usize, usize, EdgeKind)]) -> Graph {
             language: "test",
             package: None,
             complexity: 0,
+            test: false,
         })
         .collect();
     let edges = edges

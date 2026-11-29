@@ -248,7 +248,10 @@ fn baseline_accepts_existing_findings_and_fails_on_regressions() {
     );
     let (code, text) = check(&dir);
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains("grew since the baseline: now includes e.ts"), "{text}");
+    assert!(
+        text.contains("grew from 2 to 3 modules since the baseline: now includes e.ts"),
+        "{text}"
+    );
 
     // Fixed: exit 0, and the baseline is reported as stale.
     write(&dir, &[("b.ts", "export const b = 1;\n")]);
@@ -296,4 +299,20 @@ fn layer_and_ban_config_is_enforced() {
         .collect();
     rules.sort();
     assert_eq!(rules, ["banned-edges", "cycle-runtime", "layers"]);
+}
+
+#[test]
+fn unknown_rule_keys_are_errors_even_for_disabled_rules() {
+    for (name, toml) in [
+        ("typo-cycle", "[rules.cycle-runtime]\nseverty = \"off\"\n"),
+        ("typo-disabled", "[rules.layers]\nseverity = \"off\"\nlayrs = []\n"),
+    ] {
+        let dir = project(name, &[("tangle.toml", toml), ("a.ts", "export const a = 1;\n")]);
+        let out = tangle().arg("check").arg(&dir).output().unwrap();
+        assert_eq!(out.status.code(), Some(2), "{name}");
+        assert!(
+            String::from_utf8_lossy(&out.stderr).contains("unknown key(s)"),
+            "{name}"
+        );
+    }
 }

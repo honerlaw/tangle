@@ -60,12 +60,14 @@ pub fn strip_jsonc(text: &str) -> String {
     out
 }
 
-/// A tsconfig's `paths`: patterns (`@/*`) to targets (`./src/*`), resolved against `base`
-/// (relative to the project root).
+/// A tsconfig's module aliases: `paths` patterns (`@/*`) to targets (`./src/*`), resolved
+/// against `base`, and a `baseUrl` that bare specifiers resolve under (paths relative to the
+/// project root).
 #[derive(Debug, Default)]
 pub struct Paths {
     pub base: PathBuf,
-    pub patterns: Vec<(String, Vec<String>)>,
+    pub patterns: Patterns,
+    pub base_url: Option<PathBuf>,
 }
 
 impl Paths {
@@ -86,15 +88,23 @@ impl Paths {
                 best = Some((prefix.len(), targets, star));
             }
         }
-        best.map(|(_, targets, star)| {
-            targets
-                .iter()
-                .map(|t| normalize(&self.base.join(t.replace('*', star))))
-                .collect()
-        })
-        .unwrap_or_default()
+        let mut out: Vec<PathBuf> = best
+            .map(|(_, targets, star)| {
+                targets
+                    .iter()
+                    .map(|t| normalize(&self.base.join(t.replace('*', star))))
+                    .collect()
+            })
+            .unwrap_or_default();
+        if let Some(base_url) = &self.base_url {
+            out.push(normalize(&base_url.join(spec)));
+        }
+        out
     }
 }
+
+/// `paths` entries: a pattern and its targets.
+type Patterns = Vec<(String, Vec<String>)>;
 
 /// What tangle reads from one tsconfig (after `extends`).
 #[derive(Debug, Clone, Default)]
@@ -102,6 +112,9 @@ struct Loaded {
     elision: Elision,
     /// Effective `baseUrl`, relative to the project root.
     base_url: Option<PathBuf>,
+    /// Effective `paths` and the directory of the config that declared them.
+    declared_paths: Option<(PathBuf, Arc<Patterns>)>,
+    /// The aliases above, resolved after the whole `extends` chain is merged.
     paths: Option<Arc<Paths>>,
     /// `outDir` / `rootDir`, relative to the project root.
     out_dir: Option<PathBuf>,
@@ -255,11 +268,22 @@ impl<'p> Tsconfigs<'p> {
                         (k.clone(), targets)
                     })
                     .collect();
-                // Without `baseUrl`, targets are relative to the config that declares them.
-                let base = loaded.base_url.clone().unwrap_or_else(|| dir.clone());
-                loaded.paths = Some(Arc::new(Paths { base, patterns }));
+                loaded.declared_paths = Some((dir.clone(), Arc::new(patterns)));
             }
         }
+        // `paths` targets resolve against the effective `baseUrl` (a child's overrides an
+        // inherited one), else against the config that declares them.
+        loaded.paths = match (&loaded.declared_paths, &loaded.base_url) {
+            (None, None) => None,
+            (declared, base_url) => Some(Arc::new(Paths {
+                base: base_url
+                    .clone()
+                    .or_else(|| declared.as_ref().map(|(d, _)| d.clone()))
+                    .unwrap_or_default(),
+                patterns: declared.as_ref().map(|(_, p)| p.as_ref().clone()).unwrap_or_default(),
+                base_url: base_url.clone(),
+            })),
+        };
         self.by_file.insert(config.to_path_buf(), loaded.clone());
         loaded
     }
@@ -288,6 +312,7 @@ mod tests {
     #[test]
     fn paths_pick_exact_then_longest_prefix() {
         let p = Paths {
+            base_url: None,
             base: "app".into(),
             patterns: vec![
                 ("@/*".into(), vec!["./src/*".into(), "./gen/*".into()]),

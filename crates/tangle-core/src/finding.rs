@@ -52,6 +52,8 @@ pub struct RuleInfo {
     pub id: &'static str,
     pub summary: &'static str,
     pub default_severity: Severity,
+    /// The keys this rule accepts in `[rules.<id>]` besides `severity`.
+    pub options: &'static [&'static str],
 }
 
 /// A rule plugin. One plugin may report under several rule ids.

@@ -45,12 +45,15 @@ Each cycle is reported once per strongly connected component, with its
 shortest cycle path. A cycle is classified by the weakest edge kind it needs.
 
 Coupling counts distinct modules over every edge kind (a type-only import still
-couples). Complexity is one number per file from the syntax tree: each `if`,
+couples). Fan-in leaves out importers that are test files — by default
+`**/tests/**`, `**/test/**`, `**/__tests__/**`, `*.test.*`, `*.spec.*`,
+`test_*.py`, `*_test.py` and `conftest.py`; set `tests = [...]` at the top of
+`tangle.toml` to replace the list (`[]` counts every importer). Tests are still
+analyzed: a cycle through a test is reported. Complexity is one number per file from the syntax tree: each `if`,
 loop, `match`/`switch` arm, `catch`/`except` and conditional expression adds
 1 + its nesting depth. Per-function complexity is a linter's job. The default
 thresholds were calibrated on a 17k-module TypeScript + Python monorepo, where
-they sit above the 99.9th percentile and flag about 15 modules, every one a real
-outlier. `tangle metrics` prints the distributions for tuning your own.
+they sit above the 99.9th percentile and flag 12 modules. `tangle metrics` prints the distributions for tuning your own.
 
 ## Configuration
 
@@ -95,8 +98,13 @@ bans = [
 ]
 ```
 
-Unknown keys and invalid globs are errors. Files ignored by `.gitignore` are
-skipped.
+An import seen through a re-export facade is also an import of the facade, so
+`import { x } from '../api'` breaks a ban on `api/index.ts` even though the edge
+points at the module defining `x`. Globs match module paths relative to the
+root, as `exclude` does; `*` also
+matches across `/`, so prefer the explicit `dir/**`. Unknown rule ids and keys —
+even for a rule turned `off` — and invalid globs are errors. Files ignored by
+`.gitignore` are skipped.
 
 ## Baselines
 
@@ -105,11 +113,17 @@ When that file exists at the project root (or with `--baseline FILE`),
 `tangle check` reports and fails only on:
 
 - **new** findings;
-- **worsened** findings: a cycle that gained a module (its fingerprint changes, so
-  it is matched by shared modules), or a metric finding whose value rose — a
-  fan-out that grew from 52 to 55 is reported again with "worsened from 52 to 55".
+- **worsened** findings: a cycle that grew or fused two accepted cycles (its
+  fingerprint changes, so it is matched by shared modules), or a structural
+  finding whose module made it worse — a fan-out that grew from 52 to 55 is
+  reported again with "worsened from 52 to 55". Only the module's own
+  contribution counts: fan-out for `coupling`, its re-exports for
+  `barrel-fan-out`, its complexity for `hotspots`. A new importer elsewhere does
+  not fail CI.
 
-A cycle that only lost modules stays accepted. Baselined findings that no longer
+A cycle that lost or renamed modules, or weakened (runtime → type-only, say
+after an `import type` fix), stays accepted; one that strengthened (type-only →
+runtime) is new. Identical findings are accepted up to the number baselined. Baselined findings that no longer
 occur are counted as fixed, with a reminder to rerun `tangle baseline`; a cycle
 absorbed into a bigger reported one is not counted as fixed. `--no-baseline`
 reports everything. Commit the baseline, and regenerate it when you pay debt

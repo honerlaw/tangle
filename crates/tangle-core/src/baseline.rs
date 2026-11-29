@@ -20,6 +20,17 @@ pub struct Entry {
     pub metric: Option<f64>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<String>,
+    /// How many identical findings (same fingerprint) are accepted.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub count: usize,
+}
+
+fn one() -> usize {
+    1
+}
+
+fn is_one(n: &usize) -> bool {
+    *n == 1
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -61,10 +72,21 @@ impl Baseline {
                 message: f.message.clone(),
                 metric: f.metric,
                 members: f.members.clone(),
+                count: 1,
             })
             .collect();
         findings.sort_by(|a, b| (&a.rule_id, &a.file, &a.fingerprint).cmp(&(&b.rule_id, &b.file, &b.fingerprint)));
-        findings.dedup_by(|a, b| a.fingerprint == b.fingerprint);
+        // `dedup_by` passes (later, earlier): fold duplicates into the first entry's count.
+        findings.dedup_by(|later, first| {
+            let same = later.fingerprint == first.fingerprint;
+            if same {
+                first.count += 1;
+                if let (Some(a), Some(b)) = (first.metric, later.metric) {
+                    first.metric = Some(a.max(b));
+                }
+            }
+            same
+        });
         Baseline {
             version: VERSION,
             findings,
@@ -93,12 +115,13 @@ impl Baseline {
 
     /// Classify one finding. A finding matches the entry with its fingerprint, else (for
     /// findings with members, such as cycles, whose fingerprint changes when the member set
-    /// does) an entry of the same rule sharing a member. Strongly connected components are
-    /// maximal, so a cycle that overlaps a baselined one is that cycle, changed: it is
-    /// baselined while it only lost members, and worsened once it gains one.
+    /// does) the entries sharing a member. Strongly connected components are maximal, so a
+    /// cycle that overlaps a baselined one is that cycle, changed: it stays baselined while it
+    /// does not grow (lost or renamed members) or weakens (runtime → type-only), is worsened
+    /// once it grows or fuses two baselined cycles, and is new when it strengthens
+    /// (type-only → runtime).
     pub fn status(&self, finding: &Finding) -> (Status, Vec<usize>) {
-        let by_fp = self.findings.iter().position(|e| e.fingerprint == finding.fingerprint);
-        if let Some(i) = by_fp {
+        if let Some(i) = self.findings.iter().position(|e| e.fingerprint == finding.fingerprint) {
             let e = &self.findings[i];
             return match (e.metric, finding.metric) {
                 (Some(old), Some(new)) if new > old => (
@@ -112,55 +135,71 @@ impl Baseline {
             return (Status::New, Vec::new());
         }
         let current: BTreeSet<&str> = finding.members.iter().map(String::as_str).collect();
+        let kind = strength(finding.rule_id);
         let overlapping: Vec<usize> = self
             .findings
             .iter()
             .enumerate()
-            .filter(|(_, e)| e.rule_id == finding.rule_id && e.members.iter().any(|m| current.contains(m.as_str())))
+            .filter(|(_, e)| {
+                let comparable = match (kind, strength(&e.rule_id)) {
+                    // Cycle kinds: an entry of the same or a stronger kind covers this finding.
+                    (Some(now), Some(then)) => then >= now,
+                    _ => e.rule_id == finding.rule_id,
+                };
+                comparable && e.members.iter().any(|m| current.contains(m.as_str()))
+            })
             .map(|(i, _)| i)
             .collect();
-        if overlapping.is_empty() {
-            return (Status::New, Vec::new());
-        }
-        let known: BTreeSet<&str> = overlapping
-            .iter()
-            .flat_map(|i| self.findings[*i].members.iter().map(String::as_str))
-            .collect();
-        let gained: Vec<&str> = current.difference(&known).copied().collect();
-        if gained.is_empty() {
-            (Status::Baselined, overlapping)
-        } else {
-            let shown: Vec<&str> = gained.iter().take(5).copied().collect();
-            let more = if gained.len() > 5 {
-                format!(" and {} more", gained.len() - 5)
-            } else {
-                String::new()
-            };
-            (
-                Status::Worsened(format!(
-                    "grew since the baseline: now includes {}{more}",
-                    shown.join(", ")
-                )),
+        match overlapping.as_slice() {
+            [] => (Status::New, Vec::new()),
+            [i] => {
+                let known: BTreeSet<&str> = self.findings[*i].members.iter().map(String::as_str).collect();
+                // Worsened only when the cycle got bigger: a same-size change of members is
+                // a rename (or one module swapped for another), not growth.
+                if current.len() <= known.len() {
+                    (Status::Baselined, overlapping)
+                } else {
+                    let gained: Vec<&str> = current.difference(&known).copied().collect();
+                    let shown: Vec<&str> = gained.iter().take(5).copied().collect();
+                    let more = if gained.len() > 5 {
+                        format!(" and {} more", gained.len() - 5)
+                    } else {
+                        String::new()
+                    };
+                    (
+                        Status::Worsened(format!(
+                            "grew from {} to {} modules since the baseline: now includes {}{more}",
+                            known.len(),
+                            current.len(),
+                            shown.join(", ")
+                        )),
+                        overlapping,
+                    )
+                }
+            }
+            many => (
+                Status::Worsened(format!("merges {} cycles accepted by the baseline", many.len())),
                 overlapping,
-            )
+            ),
         }
     }
 
     pub fn compare(&self, findings: Vec<Finding>) -> Comparison {
         let mut matched = vec![false; self.findings.len()];
-        // A baselined cycle whose modules are now all inside a bigger finding (a type-only cycle
-        // absorbed into a deferred one) is not fixed, just reported under another finding.
-        let current: Vec<BTreeSet<String>> = findings
-            .iter()
-            .filter(|f| !f.members.is_empty())
-            .map(|f| f.members.iter().cloned().collect())
-            .collect();
-        for (i, e) in self.findings.iter().enumerate() {
-            matched[i] = !e.members.is_empty() && current.iter().any(|c| e.members.iter().all(|m| c.contains(m)));
-        }
+        // Identical findings (same fingerprint) are accepted up to the baselined count.
+        let mut remaining: Vec<usize> = self.findings.iter().map(|e| e.count).collect();
         let mut out = Comparison::default();
         for mut f in findings {
-            let (status, hits) = self.status(&f);
+            let (mut status, hits) = self.status(&f);
+            if let [i] = hits.as_slice()
+                && self.findings[*i].fingerprint == f.fingerprint
+            {
+                if remaining[*i] == 0 {
+                    status = Status::New;
+                } else {
+                    remaining[*i] -= 1;
+                }
+            }
             for i in hits {
                 matched[i] = true;
             }
@@ -173,6 +212,16 @@ impl Baseline {
                 }
             }
         }
+        // A baselined cycle whose modules are all inside a reported finding (a type-only cycle
+        // absorbed into a grown deferred one) is not fixed, just reported under that finding.
+        for (i, e) in self.findings.iter().enumerate() {
+            if !matched[i] && !e.members.is_empty() {
+                matched[i] = out
+                    .reported
+                    .iter()
+                    .any(|f| e.members.iter().all(|m| f.members.contains(m)));
+            }
+        }
         out.fixed = self
             .findings
             .iter()
@@ -182,6 +231,16 @@ impl Baseline {
             .collect();
         out
     }
+}
+
+/// Cycle rules, strongest first: a cycle that only changes kind is the same cycle.
+const CYCLE_RULES: [&str; 3] = ["cycle-runtime", "cycle-deferred", "cycle-type-only"];
+
+fn strength(rule_id: &str) -> Option<usize> {
+    CYCLE_RULES
+        .iter()
+        .position(|r| *r == rule_id)
+        .map(|p| CYCLE_RULES.len() - p)
 }
 
 fn fmt(v: f64) -> String {
@@ -234,21 +293,63 @@ mod tests {
         );
         assert!(matches!(
             b.status(&finding("cycle-runtime", "k3", 4.0, &["a", "b", "c", "d"])).0,
-            Status::Worsened(why) if why == "grew since the baseline: now includes d"
+            Status::Worsened(why) if why == "grew from 3 to 4 modules since the baseline: now includes d"
         ));
-        // Same modules under a stronger rule (type-only → runtime) is new.
+        // A runtime cycle that becomes type-only (an `import type` fix) is still accepted...
         assert_eq!(
             b.status(&finding("cycle-type-only", "k4", 3.0, &["a", "b", "c"])).0,
-            Status::New
+            Status::Baselined
         );
         let cmp = b.compare(vec![finding("cycle-runtime", "k1", 3.0, &["a", "b", "c"])]);
         assert_eq!((cmp.reported.len(), cmp.baselined, cmp.fixed.len()), (0, 1, 1));
         assert_eq!(cmp.fixed[0].fingerprint, "c1");
-        // The baselined runtime cycle absorbed into a bigger type-only finding is not fixed.
+        // ...as one inside a bigger reported finding is not fixed.
         let cmp = b.compare(vec![
             finding("coupling", "c1", 50.0, &[]),
             finding("cycle-type-only", "k5", 4.0, &["a", "b", "c", "d"]),
         ]);
         assert_eq!((cmp.reported.len(), cmp.baselined, cmp.fixed.len()), (1, 1, 0));
+    }
+
+    #[test]
+    fn kind_changes_merges_and_duplicates() {
+        let b = Baseline::from_findings(&[
+            finding("cycle-type-only", "t1", 2.0, &["a", "b"]),
+            finding("cycle-runtime", "r1", 2.0, &["c", "d"]),
+            finding("cycle-runtime", "r2", 2.0, &["e", "f"]),
+            finding("unresolved-import", "u1", 0.0, &[]),
+            finding("unresolved-import", "u1", 0.0, &[]),
+        ]);
+        assert_eq!(b.findings.iter().find(|e| e.fingerprint == "u1").unwrap().count, 2);
+        // A renamed member (same size) is the same cycle.
+        assert_eq!(
+            b.status(&finding("cycle-runtime", "r7", 2.0, &["c", "d2"])).0,
+            Status::Baselined
+        );
+        // type-only → runtime: the cycle got stronger, so it is new.
+        assert_eq!(
+            b.status(&finding("cycle-runtime", "r9", 2.0, &["a", "b"])).0,
+            Status::New
+        );
+        // Two baselined cycles fused by a new edge: worsened, though no module is new.
+        assert_eq!(
+            b.status(&finding("cycle-runtime", "r8", 4.0, &["c", "d", "e", "f"])).0,
+            Status::Worsened("merges 2 cycles accepted by the baseline".into())
+        );
+        // A third identical unresolved import is reported.
+        let cmp = b.compare(vec![
+            finding("unresolved-import", "u1", 0.0, &[]),
+            finding("unresolved-import", "u1", 0.0, &[]),
+            finding("unresolved-import", "u1", 0.0, &[]),
+        ]);
+        assert_eq!((cmp.reported.len(), cmp.baselined), (1, 2));
+        // A fixed runtime cycle inside a still-baselined (not reported) type-only one is fixed.
+        let b = Baseline::from_findings(&[
+            finding("cycle-runtime", "r1", 2.0, &["a", "b"]),
+            finding("cycle-type-only", "t1", 4.0, &["a", "b", "c", "d"]),
+        ]);
+        let cmp = b.compare(vec![finding("cycle-type-only", "t1", 4.0, &["a", "b", "c", "d"])]);
+        assert_eq!(cmp.fixed.len(), 1);
+        assert_eq!(cmp.fixed[0].fingerprint, "r1");
     }
 }

@@ -70,6 +70,7 @@ fn analyze_in_pool(project: &Project, languages: &[&dyn Language]) -> Result<Gra
                 language: lang,
                 package: decl.package.clone(),
                 complexity: 0,
+                test: project.is_test(&decl.path),
             });
         }
     }

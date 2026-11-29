@@ -8,16 +8,19 @@ pub const COUPLING: RuleInfo = RuleInfo {
     id: "coupling",
     summary: "Module imports too many modules, or is a god module (high fan-in and fan-out)",
     default_severity: Severity::Error,
+    options: &["max-fan-out", "god-fan-in", "god-fan-out"],
 };
 pub const BARREL_FAN_OUT: RuleInfo = RuleInfo {
     id: "barrel-fan-out",
     summary: "Re-export facade that importers see through to too many modules",
     default_severity: Severity::Error,
+    options: &["max"],
 };
 pub const HOTSPOTS: RuleInfo = RuleInfo {
     id: "hotspots",
     summary: "Complex and highly coupled file (complexity x (fan-in + fan-out))",
     default_severity: Severity::Error,
+    options: &["max-score", "min-complexity"],
 };
 
 /// `[rules.coupling]`.
@@ -89,6 +92,8 @@ pub fn file_site(module: &Module) -> Site {
     }
 }
 
+/// A whole-module finding. `metric` is the module's own contribution — what a change to this
+/// file moves — so a baselined finding is only "worsened" by edits to the module itself.
 fn finding(info: &RuleInfo, severity: Severity, module: &Module, kind: &str, message: String, metric: f64) -> Finding {
     let path = module.path.to_string_lossy().replace('\\', "/");
     Finding {
@@ -157,7 +162,8 @@ impl Rule for Structure {
                              (limits {} / {}); everything that uses it depends on all of its dependencies",
                             module.name, c.god_fan_in, c.god_fan_out
                         ),
-                        (fan_in * fan_out) as f64,
+                        // Worsened by its own imports, not by new importers.
+                        fan_out as f64,
                     ));
                 }
             }
@@ -174,7 +180,8 @@ impl Rule for Structure {
                          import from the defining modules or split the facade",
                         module.name, b.max
                     ),
-                    barrel_fan_out as f64,
+                    // Worsened by the facade re-exporting more, not by importers using more of it.
+                    fan_out as f64,
                 ));
             }
             if let Some(sev) = hotspot
@@ -193,7 +200,8 @@ impl Rule for Structure {
                         fan_in + fan_out,
                         h.max_score
                     ),
-                    score as f64,
+                    // Worsened by the file getting more complex, not by new importers.
+                    complexity as f64,
                 ));
             }
         }
@@ -228,6 +236,20 @@ mod tests {
         assert_ne!(f[0].fingerprint, f[1].fingerprint);
         // Below the defaults: nothing.
         assert!(run(&Structure, &g, &Default::default()).is_empty());
+    }
+
+    #[test]
+    fn test_importers_do_not_count_toward_fan_in() {
+        // hub is imported by d and e; e is a test.
+        let mut g = graph(
+            &["hub", "a", "b", "d", "e"],
+            &[(0, 1, R), (0, 2, R), (3, 0, R), (4, 0, R)],
+        );
+        g.modules[4].test = true;
+        let cfg = config("[rules.coupling]\ngod-fan-in = 2\ngod-fan-out = 2");
+        assert!(run(&Structure, &g, &cfg).is_empty());
+        g.modules[4].test = false;
+        assert_eq!(run(&Structure, &g, &cfg).len(), 1);
     }
 
     #[test]

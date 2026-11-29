@@ -813,4 +813,15 @@ function g(e: E.Thing): F { return null as unknown as F; }
         assert_eq!(got[0].2, Runtime);
         assert_eq!(got[1].2, Deferred);
     }
+
+    #[test]
+    fn else_if_chains_score_flat() {
+        let d = Dialect::for_extension("ts");
+        let chain = "if (a) {} else if (b) {} else if (c) {} else if (d) {} else {}";
+        let switch = "switch (x) { case 1: break; case 2: break; case 3: break; case 4: break; }";
+        assert_eq!(extract(chain, d).complexity, 4);
+        assert_eq!(extract(switch, d).complexity, 4);
+        // Real nesting still weighs more: 1 + 2 + 3.
+        assert_eq!(extract("if (a) { if (b) { if (c) {} } }", d).complexity, 6);
+    }
 }

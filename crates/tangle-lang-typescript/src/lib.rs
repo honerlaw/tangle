@@ -409,6 +409,8 @@ fn tsconfig_error(e: &ResolveError) -> bool {
             | ResolveError::TsconfigCircularExtend(_)
             | ResolveError::TsconfigSelfReference(_)
             | ResolveError::Json(_)
+            // `extends` of an installed package that does not export that file.
+            | ResolveError::PackagePathNotExported { .. }
     )
 }
 

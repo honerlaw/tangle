@@ -9,11 +9,13 @@ pub const LAYERS: RuleInfo = RuleInfo {
     id: "layers",
     summary: "Import from a lower layer into a higher one (declared in [rules.layers])",
     default_severity: Severity::Error,
+    options: &["layers", "allow-type-only"],
 };
 pub const BANNED_EDGES: RuleInfo = RuleInfo {
     id: "banned-edges",
     summary: "Import forbidden by a [rules.banned-edges] ban",
     default_severity: Severity::Error,
+    options: &["bans"],
 };
 
 /// One layer: the modules whose paths match any of `paths`.
@@ -70,7 +72,9 @@ fn path(graph: &Graph, id: ModuleId) -> String {
 }
 
 /// One finding per importing/imported pair, at its first import site. `violation` sees the
-/// pair's strongest edge kind.
+/// pair's strongest edge kind. An import seen through a re-export facade imports the facade
+/// too (`ui/page` → `api/index` → `api/internal/secret` checks both), so a barrel cannot launder a
+/// banned or layer-crossing dependency.
 fn edge_findings(
     graph: &Graph,
     info: &RuleInfo,
@@ -79,13 +83,15 @@ fn edge_findings(
 ) -> Vec<Finding> {
     let mut pairs: BTreeMap<(ModuleId, ModuleId), usize> = BTreeMap::new();
     for (i, e) in graph.edges.iter().enumerate() {
-        if e.from == e.to {
-            continue;
-        }
-        // The strongest edge for the pair decides (runtime beats type-only).
-        let slot = pairs.entry((e.from, e.to)).or_insert(i);
-        if e.kind < graph.edges[*slot].kind {
-            *slot = i;
+        for target in e.via.iter().copied().chain([e.to]) {
+            if e.from == target {
+                continue;
+            }
+            // The strongest edge for the pair decides (runtime beats type-only).
+            let slot = pairs.entry((e.from, target)).or_insert(i);
+            if e.kind < graph.edges[*slot].kind {
+                *slot = i;
+            }
         }
     }
     let mut out = Vec::new();
@@ -221,6 +227,30 @@ bans = [
             [
                 "`domain/user` may not import `infra/db`",
                 "`ui/page` may not import `infra/db`: go through the domain",
+            ]
+        );
+    }
+
+    #[test]
+    fn re_export_facades_do_not_launder_imports() {
+        // ui/page imports `secret`, defined in infra/db, through the domain/order facade.
+        let mut g = graph(NAMES, &[(0, 4, R)]);
+        g.edges[0].via = vec![2];
+        let cfg = config(
+            r#"[rules.banned-edges]
+bans = [{ from = ["ui/**"], to = ["domain/**"] }]
+
+[rules.layers]
+layers = [{ name = "domain", paths = ["domain/**"] }, { name = "ui", paths = ["ui/**"] }]
+"#,
+        );
+        let f = run(&Architecture, &g, &cfg);
+        let msgs: Vec<&str> = f.iter().map(|f| f.message.as_str()).collect();
+        assert_eq!(
+            msgs,
+            [
+                "`ui/page` may not import `domain/order`",
+                "`ui/page` (layer `ui`) imports `domain/order` (layer `domain`): `ui` is below `domain` and may not depend on it",
             ]
         );
     }

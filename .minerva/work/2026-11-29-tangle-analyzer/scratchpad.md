@@ -32,6 +32,10 @@
 - [solo] phase-3 baseline semantics: match by fingerprint; metric findings worsen when the metric rises; cycles (members) match by shared modules — SCCs are maximal, so overlap means the same cycle changed; baselined while only losing members, worsened once gaining one; an entry whose members sit inside a current finding is absorbed, not fixed (tier: solo — follows the proposal's "cycle that gained modules / fan-out that rose" wording directly)
 - [solo] phase-3: fix the phase-2 defect found during calibration (tsconfig `extends` of an uninstalled package broke all resolution under it) in this unit rather than filing it — promote's small-defect rule (tier: default-solo row)
 - [solo] phase-3: the seekless baseline is written to the session scratchpad, not committed into seekless (another repo; writing there was not asked for) (tier: solo — conservative, reversible)
+- [solo] phase-3 review triage: all 11 code-review findings FIX (1 merged cycles accepted, 2 runtime→type-only fix failed CI, 3 typos silent for option-less/disabled rules, 4–5 fallback paths/baseUrl, 6 else-if quadratic, 7 cycle paths not normalized, 8 export-error fallback, 9 duplicate fingerprints, 10 absorbed-only-into-reported); #11 (`*` crosses `/`) documented instead — layer/ban globs keep the same semantics as `exclude` (tier: default-solo triage row)
+- [reviewed — Verifier: yes-with-caveats on criteria 1, 3, 5; no on baseline semantics and ban enforcement] phase-3 completion: Verifier defects V1 (merged cycles), V5 (else-if), V7 (duplicates), V8 (config↔finding cycle) were already fixed from code review; V2 (bans/layers bypassed through barrels), V3 (new importer worsens a baselined hotspot/god module), V6 (rename reported as "grew") and caveat 2 (test files inflate fan-in: `upsert_job` god module = 29/32 test importers) FIXED; V4 documented. Each re-verified by repro on seekless / the copy (tier: reviewer floor — Verifier; one dispatch spent, fixes verified by the main model against the Verifier's own repros)
+- [solo] phase-3: test files excluded from fan-in by default (`tests` globs, configurable) — a module imported mostly by its tests is not a god module (tier: solo — directly answers a Verifier finding, configurable, documented)
+- [solo] phase-3: `shared/metrics.py` stays a hotspot (complexity 44 from module-level label-seeding loops × 206 production importers); the Verifier judged it low-actionability. Kept: the metric is doing what it says, and it is accepted by the baseline (tier: solo — triage of one finding)
 ## Work notes
 
 - Rust plugin reads Cargo.toml directly instead of shelling out to `cargo metadata` (routine choice: no cargo needed where Qlty runs plugins; workspace/path/renamed deps resolved by package name). Proposal text says `cargo metadata` — promote should rewrite Approach.
@@ -84,3 +88,37 @@ Local-diff mode (fresh-context subagent reviewer). Numbered as in the reviewer's
 - Planted regression on a `git archive HEAD` copy of seekless (no node_modules): baseline → exit 0; planted Python runtime cycle `_config_state` ↔ `_llm_client_kwargs` → exit 1, reporting the new runtime cycle and the deferred component it grew.
 - **Found while doing that:** the uninstalled copy had 21,423 unresolved imports and 5k fewer edges. Cause: root/frontend tsconfig `extends: "expo/tsconfig.base"` (not installed) → oxc returns `TsconfigNotFound` for every resolution under it. Fixed: retry without tsconfig discovery, applying that tsconfig's `paths`/`baseUrl` as read by tangle. Copy graph is now identical to the installed tree (diff = the 2 planted edges). Fixture `ts-uninstalled`.
 - Baseline "fixed" miscount: a type-only SCC absorbed into a grown deferred SCC was counted as fixed — fixed (absorbed entries are present).
+
+### Phase-3 review triage (code review)
+
+| # | Finding | Disposition |
+|---|---|---|
+| 1 | two baselined cycles fused → accepted | FIX — >1 overlapping entry = worsened ("merges N cycles") |
+| 2 | runtime → type-only (a fix) reported as new | FIX — cycle kinds ranked; an entry of equal/stronger kind covers the finding |
+| 3 | unknown keys silent for option-less / disabled rules | FIX — `RuleInfo::options`; `Config::validate` checks keys for every configured rule |
+| 4 | inherited `paths` not rebased on child `baseUrl` | FIX — paths resolved after the extends chain merges |
+| 5 | `baseUrl` alone ignored by fallback | FIX — bare specs tried under `baseUrl` |
+| 6 | else-if chains score quadratically | FIX — `else if` / `elif` stay at their `if`'s level |
+| 7 | cycle members/fingerprints not `/`-normalized | FIX |
+| 8 | fallback misses `PackagePathNotExported` | FIX (Json kept: harmless) |
+| 9 | duplicate fingerprints collapse | FIX — `count` per entry |
+| 10 | absorbed-not-fixed over-broad | FIX — only reported findings absorb |
+| 11 | `*` crosses `/` in layer globs | DOCUMENT — consistent with `exclude` |
+
+Dogfood note: adding `RuleInfo` to `Config::validate` created a `config ↔ finding` runtime cycle; tangle's self-check test caught it.
+
+### Phase-3 Verifier triage
+
+| # | Defect | Disposition |
+|---|---|---|
+| V1 | merged baselined cycles accepted | already fixed (review #1) |
+| V2 | bans/layers bypassed through re-export barrels | FIX — `via` modules are import targets for bans/layers |
+| V3 | any new importer "worsens" a hotspot/god module | FIX — finding metric = own contribution (fan-out / re-exports / complexity) |
+| V4 | `*` crosses `/` | documented (review #11) |
+| V5 | else-if quadratic | already fixed (review #6); baselines regenerated |
+| V6 | rename reported as "grew" | FIX — worsened only when the cycle gets bigger |
+| V7 | duplicate unresolved accepted | already fixed (review #9) |
+| V8 | uncommitted config↔finding cycle | already fixed |
+| caveat | test importers inflate fan-in | FIX — `tests` globs, default test layouts |
+
+Recalibrated on seekless after the fixes: 12 structural findings (6 coupling, 4 hotspots, 1 barrel — the `upsert_job` god module and the test-inflated `finalize` / `sources` / `eightfold` hotspots are gone); fan-in p99.9 108 (was 155); thresholds unchanged. Baseline 63 findings → `check` exit 0, 1.5 s warm. Copy: unchanged exit 0, planted cycle exit 1, a new test importing the `metrics.py` hotspot exit 0.

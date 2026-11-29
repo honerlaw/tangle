@@ -220,7 +220,11 @@ fn check(
     let rule_set = rules(strict);
     let rule_refs: Vec<&dyn Rule> = rule_set.iter().map(|r| r.as_ref()).collect();
     let infos: Vec<RuleInfo> = rule_refs.iter().flat_map(|r| r.rules()).collect();
-    let known: Vec<&str> = rules(true).iter().flat_map(|r| r.rules()).map(|i| i.id).collect();
+    let known: Vec<(&str, &[&str])> = rules(true)
+        .iter()
+        .flat_map(|r| r.rules())
+        .map(|i| (i.id, i.options))
+        .collect();
     project.config.validate(&known)?;
     let graph = analyze(&project, langs)?;
     let findings = run_rules(&graph, &project.config, &rule_refs)?;

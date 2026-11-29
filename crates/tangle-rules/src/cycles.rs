@@ -9,16 +9,19 @@ pub const RUNTIME: RuleInfo = RuleInfo {
     id: "cycle-runtime",
     summary: "Modules import each other at runtime (import-order bugs, tangled design)",
     default_severity: Severity::Error,
+    options: &[],
 };
 pub const DEFERRED: RuleInfo = RuleInfo {
     id: "cycle-deferred",
     summary: "An import cycle that exists only because of a lazy/dynamic import",
     default_severity: Severity::Error,
+    options: &[],
 };
 pub const TYPE_ONLY: RuleInfo = RuleInfo {
     id: "cycle-type-only",
     summary: "An import cycle that exists only through type-only imports",
     default_severity: Severity::Error,
+    options: &[],
 };
 
 pub struct Cycles;
@@ -115,7 +118,7 @@ fn report(
         .collect();
     let mut parts: Vec<String> = scc
         .iter()
-        .map(|m| graph.modules[*m].path.to_string_lossy().into_owned())
+        .map(|m| graph.modules[*m].path.to_string_lossy().replace('\\', "/"))
         .collect();
     parts.sort();
     Finding {

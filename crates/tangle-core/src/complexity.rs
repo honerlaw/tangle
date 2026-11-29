@@ -2,7 +2,8 @@
 //!
 //! Every branching node (`if`, a loop, a `match` arm, a `catch`, a conditional expression...)
 //! adds `1 + nesting`, where `nesting` is the number of branching nodes enclosing it, so deeply
-//! nested logic weighs more than flat logic. Per-function reporting is left to linters; this is
+//! nested logic weighs more than flat logic. An `else if` continues its chain rather than nesting
+//! (`else_clause` → `if`), as `elif` does. Per-function reporting is left to linters; this is
 //! one number per file, used by the `hotspots` rule.
 
 use tree_sitter::Node;
@@ -17,9 +18,13 @@ pub fn complexity(root: Node<'_>, branches: &[&str]) -> u32 {
             score = score.saturating_add(1 + nesting);
         }
         let inner = nesting + u32::from(branch);
+        let chain = node.kind() == "else_clause";
         let mut cursor = node.walk();
         for child in node.named_children(&mut cursor) {
-            stack.push((child, inner));
+            // `else if` (the `if` directly in an else clause) and `elif` sit at their `if`'s level.
+            let continues = (chain && branches.contains(&child.kind())) || child.kind() == "elif_clause";
+            let level = if continues { inner.saturating_sub(1) } else { inner };
+            stack.push((child, level));
         }
     }
     score

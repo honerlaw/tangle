@@ -10,8 +10,10 @@ use tangle_core::{Graph, ModuleId};
 pub struct ModuleMetrics {
     pub path: PathBuf,
     pub name: String,
-    /// Modules that import this one (afferent coupling, Ca).
+    /// Non-test modules that import this one (afferent coupling, Ca).
     pub fan_in: usize,
+    /// Test modules that import this one (not part of `fan_in`).
+    pub test_fan_in: usize,
     /// Modules this one imports (efferent coupling, Ce).
     pub fan_out: usize,
     /// Ce / (Ca + Ce): 0 = maximally stable, 1 = maximally unstable.
@@ -53,7 +55,9 @@ fn instability(fan_in: usize, fan_out: usize) -> f64 {
 
 /// Distinct neighbours of every module.
 pub struct Neighbours {
+    /// Non-test importers.
     pub incoming: Vec<BTreeSet<ModuleId>>,
+    pub test_incoming: Vec<BTreeSet<ModuleId>>,
     pub outgoing: Vec<BTreeSet<ModuleId>>,
     /// Final targets reached through each module by see-through.
     pub through: Vec<BTreeSet<ModuleId>>,
@@ -63,12 +67,17 @@ pub fn neighbours(graph: &Graph) -> Neighbours {
     let n = graph.modules.len();
     let mut nb = Neighbours {
         incoming: vec![BTreeSet::new(); n],
+        test_incoming: vec![BTreeSet::new(); n],
         outgoing: vec![BTreeSet::new(); n],
         through: vec![BTreeSet::new(); n],
     };
     for e in &graph.edges {
         nb.outgoing[e.from].insert(e.to);
-        nb.incoming[e.to].insert(e.from);
+        if graph.modules[e.from].test {
+            nb.test_incoming[e.to].insert(e.from);
+        } else {
+            nb.incoming[e.to].insert(e.from);
+        }
         for v in &e.via {
             nb.through[*v].insert(e.to);
         }
@@ -89,6 +98,9 @@ fn group_metrics(graph: &Graph, group_of: impl Fn(ModuleId) -> Option<String>) -
         let (Some(a), Some(b)) = (group_of(e.from), group_of(e.to)) else {
             continue;
         };
+        if graph.modules[e.from].test {
+            continue;
+        }
         if a != b {
             fan_out.entry(a.clone()).or_default().insert(b.clone());
             fan_in.entry(b).or_default().insert(a);
@@ -122,6 +134,7 @@ pub fn compute(graph: &Graph) -> Metrics {
                 path: m.path.clone(),
                 name: m.name.clone(),
                 fan_in,
+                test_fan_in: nb.test_incoming[m.id].len(),
                 fan_out,
                 instability: instability(fan_in, fan_out),
                 complexity: m.complexity,

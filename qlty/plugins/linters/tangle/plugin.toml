@@ -1,0 +1,34 @@
+config_version = "0"
+
+# tangle — dependency-cycle and architecture analysis (https://github.com/honerlaw/tangle).
+#
+# tangle needs the whole import graph in one pass, so it runs once over the project
+# root (literal "." target, no batching) like Qlty's checkov and trivy plugins.
+# Result caching is deliberately left off (`cache_results` defaults to false): a
+# cross-file finding such as a cycle can appear because a *different* file changed,
+# so a per-file cache could serve stale results.
+
+[plugins.releases.tangle]
+github = "honerlaw/tangle"
+download_type = "targz"
+strip_components = 0
+
+[plugins.definitions.tangle]
+releases = ["tangle"]
+file_types = ["rust"]
+config_files = ["tangle.toml"]
+latest_version = "0.1.0"
+known_good_version = "0.1.0"
+version_command = "tangle --version"
+description = "Dependency cycles and architecture analysis across languages"
+
+[plugins.definitions.tangle.drivers.lint]
+script = "tangle check ${target} --format sarif"
+target = { type = "literal", path = "." }
+runs_from = { type = "root" }
+batch = false
+success_codes = [0, 1]
+output = "stdout"
+output_format = "sarif"
+output_missing = "parse"
+suggested = "config"

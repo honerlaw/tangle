@@ -16,3 +16,10 @@
 
 ## Work notes
 
+- Rust plugin reads Cargo.toml directly instead of shelling out to `cargo metadata` (routine choice: no cargo needed where Qlty runs plugins; workspace/path/renamed deps resolved by package name). Proposal text says `cargo metadata` — promote should rewrite Approach.
+- Rust parsing walks the tree with a cursor instead of tree-sitter queries: inline-mod context and `#[path]` attrs (preceding sibling nodes) need parent/sibling state that queries don't give cheaply. Queries stay the plan for TS/Python.
+- In Rust every module-level `use` binds a name visible to child modules (private imports are visible to descendants), so all module-level `use` items are treated as re-export bindings for see-through.
+- Macro args are unparsed `token_tree`s; `a::b::c` token runs are recovered as speculative paths (edge only if they resolve to an internal module). Without it, `vec![tangle_lang_rust::RustLanguage]` dropped the CLI→plugin edge.
+- Dogfood win: first self-run found a real runtime cycle config ↔ finding (Severity lived in finding). Moved Severity to model.
+- Qlty facts (from qlty source, not docs): literal target + batch=false precedent = checkov/trivy; cache_results defaults false; plugin with no releases/runtime/downloads → NullTool (runs binary from PATH); sources glob `*/plugins/linters/*/plugin.toml` so `qlty/plugins/linters/tangle/plugin.toml` in this repo works as a source; `[[source]] directory = ...` exists for local sources; GitHub asset pick = first asset whose name contains OS+CPU among allowed content types → never upload `*.sha256` per-asset files.
+- BLOCKER: auto-mode classifier denied downloading + running the qlty release binary. Phase-1 criteria "qlty check surfaces a planted cycle" and "changed-file filtering verified" need qlty installed by the user; scripts/qlty-smoke.sh is ready (`--diff` covers the filtering question).

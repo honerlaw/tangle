@@ -1,0 +1,52 @@
+//! `tangle.toml` configuration.
+
+use crate::model::Severity;
+use anyhow::{Context, Result};
+use serde::Deserialize;
+use std::collections::BTreeMap;
+use std::path::Path;
+
+#[derive(Debug, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    /// Glob patterns (relative to the project root) excluded from analysis.
+    #[serde(default)]
+    pub exclude: Vec<String>,
+    /// Per-rule settings keyed by rule id.
+    #[serde(default)]
+    pub rules: BTreeMap<String, RuleConfig>,
+}
+
+#[derive(Debug, Default, Deserialize, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct RuleConfig {
+    /// Overrides the rule's default severity; `off` disables it.
+    pub severity: Option<SeveritySetting>,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum SeveritySetting {
+    Error,
+    Warning,
+    Note,
+    Off,
+}
+
+impl Config {
+    pub fn load(path: &Path) -> Result<Self> {
+        let text = std::fs::read_to_string(path).with_context(|| format!("cannot read config {}", path.display()))?;
+        toml::from_str(&text).with_context(|| format!("invalid config {}", path.display()))
+    }
+
+    /// The effective severity for a rule, or `None` when it is turned off.
+    pub fn severity(&self, rule_id: &str, default: Severity) -> Option<Severity> {
+        match self.rules.get(rule_id).and_then(|r| r.severity) {
+            None => Some(default),
+            Some(SeveritySetting::Error) => Some(Severity::Error),
+            Some(SeveritySetting::Warning) => Some(Severity::Warning),
+            Some(SeveritySetting::Note) => Some(Severity::Note),
+            Some(SeveritySetting::Off) => None,
+        }
+    }
+}

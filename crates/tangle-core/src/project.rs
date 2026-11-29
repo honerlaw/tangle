@@ -1,0 +1,85 @@
+//! Project root, file listing and configuration.
+
+use crate::config::Config;
+use anyhow::{Context, Result};
+use globset::{Glob, GlobSet, GlobSetBuilder};
+use std::path::{Path, PathBuf};
+
+/// A project being analyzed.
+pub struct Project {
+    root: PathBuf,
+    pub config: Config,
+    files: Vec<PathBuf>,
+}
+
+impl Project {
+    /// Open a project, loading `tangle.toml` from the root (or `config_path`).
+    pub fn open(root: &Path, config_path: Option<&Path>) -> Result<Self> {
+        let root = root
+            .canonicalize()
+            .with_context(|| format!("cannot open project root {}", root.display()))?;
+        let config = match config_path {
+            Some(p) => Config::load(p)?,
+            None => {
+                let default = root.join("tangle.toml");
+                if default.is_file() {
+                    Config::load(&default)?
+                } else {
+                    Config::default()
+                }
+            }
+        };
+        let excludes = build_globset(&config.exclude)?;
+        let mut files = Vec::new();
+        let walker = ignore::WalkBuilder::new(&root)
+            .hidden(true)
+            .git_ignore(true)
+            .git_global(false)
+            .git_exclude(true)
+            .require_git(false)
+            .build();
+        for entry in walker {
+            let entry = entry?;
+            if !entry.file_type().is_some_and(|t| t.is_file()) {
+                continue;
+            }
+            let rel = entry
+                .path()
+                .strip_prefix(&root)
+                .expect("walker yields paths under root")
+                .to_path_buf();
+            if excludes.is_match(&rel) {
+                continue;
+            }
+            files.push(rel);
+        }
+        files.sort();
+        Ok(Project { root, config, files })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    /// All non-ignored, non-excluded files, relative to the root, sorted.
+    pub fn files(&self) -> &[PathBuf] {
+        &self.files
+    }
+
+    /// Whether `rel` is a listed (non-ignored, non-excluded) file.
+    pub fn contains(&self, rel: &Path) -> bool {
+        self.files.binary_search_by(|f| f.as_path().cmp(rel)).is_ok()
+    }
+
+    pub fn read(&self, rel: &Path) -> Result<String> {
+        std::fs::read_to_string(self.root.join(rel)).with_context(|| format!("cannot read {}", rel.display()))
+    }
+}
+
+fn build_globset(patterns: &[String]) -> Result<GlobSet> {
+    let mut builder = GlobSetBuilder::new();
+    for p in patterns {
+        builder.add(Glob::new(p).with_context(|| format!("invalid exclude pattern {p:?}"))?);
+    }
+    Ok(builder.build()?)
+}

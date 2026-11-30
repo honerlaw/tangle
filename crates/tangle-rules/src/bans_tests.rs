@@ -207,11 +207,19 @@ fn deferred_imports_count_unless_allowed() {
     let mut g = graph(FRONT, &[]);
     external(&mut g, 2, "posthog-js", &[], D);
     let ban = r#"{ from = ["src/**"], to-external = ["posthog-js"], indirect = false }"#;
-    assert_eq!(run(&Bans, &g, &front_ban(ban)).len(), 1, "a lazy import still loads the module");
+    assert_eq!(
+        run(&Bans, &g, &front_ban(ban)).len(),
+        1,
+        "a lazy import still loads the module"
+    );
     let lazy = ban.replace(" }", ", allow-deferred = true }");
     assert!(run(&Bans, &g, &front_ban(&lazy)).is_empty());
     external(&mut g, 0, "posthog-js", &["default"], R);
-    assert_eq!(run(&Bans, &g, &front_ban(&lazy)).len(), 1, "a static import is still caught");
+    assert_eq!(
+        run(&Bans, &g, &front_ban(&lazy)).len(),
+        1,
+        "a static import is still caught"
+    );
 }
 
 #[test]

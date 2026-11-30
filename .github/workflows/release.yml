@@ -1,9 +1,18 @@
 name: Release
 
-# Pushing a tag like v0.1.0 builds tangle for each platform Qlty downloads and
-# attaches one `tangle-<target>.tar.gz` per platform (binary at the archive root).
-# No per-asset checksum files are uploaded: Qlty picks the first asset whose name
-# contains the OS and CPU, and a `*.sha256` file would match too.
+# Pushing a tag like v0.2.0 (or v0.2.0-rc.1) builds tangle for each platform and publishes it
+# through every channel a repository can pin it by version and checksum:
+#
+# - GitHub release: one `tangle-<target>.tar.gz` per platform (binary at the archive root)
+#   plus `SHA256SUMS`. No per-asset checksum files: Qlty picks the first asset whose name
+#   contains the OS and CPU, and a `*.sha256` file would match too. `SHA256SUMS` names
+#   neither.
+# - npm: `@onerlaw/tangle` plus one `@onerlaw/tangle-<os>-<cpu>` package per platform.
+# - PyPI: one `onerlaw-tangle` wheel per platform.
+#
+# npm and PyPI publish with OIDC trusted publishing: no registry token is stored. Each
+# registry must list this workflow (`release.yml`, environment `release`) as a trusted
+# publisher before the first tag. A pre-release tag publishes under npm's `next` dist-tag.
 
 on:
   push:
@@ -33,6 +42,13 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
+      - name: Tag matches the crate version
+        run: |
+          crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
+          if [ "v$crate" != "$GITHUB_REF_NAME" ]; then
+            echo "tag $GITHUB_REF_NAME does not match workspace version $crate" >&2
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           toolchain: stable
@@ -42,22 +58,88 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y musl-tools
       - run: cargo build --release --locked --bin tangle --target ${{ matrix.target }}
       - name: Package
-        run: tar -C target/${{ matrix.target }}/release -czf tangle-${{ matrix.target }}.tar.gz tangle
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          bin="target/$TARGET/release/tangle"
+          mkdir -p dist/github dist/npm dist/pypi
+          tar -C "target/$TARGET/release" -czf "dist/github/tangle-$TARGET.tar.gz" tangle
+          python3 scripts/package.py npm-platform "$bin" "$TARGET" "$GITHUB_REF_NAME" dist/npm
+          python3 scripts/package.py wheel "$bin" "$TARGET" "$GITHUB_REF_NAME" dist/pypi
+          (cd dist/npm && npm pack ./tangle-* && rm -rf ./tangle-*/)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
-          name: tangle-${{ matrix.target }}
-          path: tangle-${{ matrix.target }}.tar.gz
+          name: dist-${{ matrix.target }}
+          path: dist/
 
-  publish:
+  github:
     needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the release and upload its assets
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
+          pattern: dist-*
+          path: dist
           merge-multiple: true
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" tangle-*.tar.gz --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+        run: |
+          python3 scripts/package.py sums dist/github/*.tar.gz > dist/github/SHA256SUMS
+          cat dist/github/SHA256SUMS
+          prerelease=()
+          case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
+          gh release create "$GITHUB_REF_NAME" dist/github/* --repo "$GITHUB_REPOSITORY" \
+            --title "$GITHUB_REF_NAME" --generate-notes "${prerelease[@]}"
+
+  npm:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write # npm trusted publishing (OIDC) and provenance
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+          package-manager-cache: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        run: |
+          python3 scripts/package.py npm-root "$GITHUB_REF_NAME" dist/npm
+          (cd dist/npm && npm pack ./tangle)
+          tag=latest
+          case "$GITHUB_REF_NAME" in *-*) tag=next ;; esac
+          # Platform packages first: the root package's optional dependencies name them.
+          for pkg in dist/npm/onerlaw-tangle-{linux,darwin}-*.tgz dist/npm/onerlaw-tangle-[0-9]*.tgz; do
+            npm publish "$pkg" --access public --provenance --tag "$tag"
+          done
+
+  pypi:
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write # PyPI trusted publishing (OIDC)
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: dist-*
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+        with:
+          packages-dir: dist/pypi

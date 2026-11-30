@@ -1,0 +1,20 @@
+{
+  "name": "@onerlaw/tangle",
+  "version": "0.0.0",
+  "description": "One conventions engine for every repository: import graph rules, file shape, declarative checks and pinned linters.",
+  "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/honerlaw/tangle.git"
+  },
+  "bin": {
+    "tangle": "bin/tangle.js"
+  },
+  "files": [
+    "bin/"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {}
+}

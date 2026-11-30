@@ -2,7 +2,8 @@
 
 use crate::config::Config;
 pub use crate::model::Severity;
-use crate::model::{Graph, Site};
+use crate::model::Site;
+use crate::workspace::Workspace;
 use serde::Serialize;
 use sha2::{Digest, Sha256};
 
@@ -15,7 +16,8 @@ pub struct RelatedLocation {
 
 #[derive(Debug, Clone, Serialize)]
 pub struct Finding {
-    pub rule_id: &'static str,
+    /// The rule id: a built-in rule's id, or a user-defined check's id.
+    pub rule_id: String,
     pub severity: Severity,
     pub message: String,
     pub location: Site,
@@ -60,8 +62,9 @@ pub struct RuleInfo {
 pub trait Rule: Send + Sync {
     fn rules(&self) -> Vec<RuleInfo>;
     /// Produce findings. `severity` returns the configured severity per rule id
-    /// (or `None` when disabled); rules must skip disabled ids.
-    fn check(&self, graph: &Graph, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>>;
+    /// (or `None` when disabled); rules must skip disabled ids. Rules read what they need
+    /// from the workspace (files, config, the import graph), each view built on first use.
+    fn check(&self, ws: &Workspace<'_>, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>>;
 }
 
 /// What a rule sees besides the graph.
@@ -89,14 +92,14 @@ impl RuleContext<'_> {
 }
 
 /// Run every rule and return findings sorted by location then rule id.
-pub fn run_rules(graph: &Graph, config: &Config, rules: &[&dyn Rule]) -> anyhow::Result<Vec<Finding>> {
-    let ctx = RuleContext { config };
+pub fn run_rules(ws: &Workspace<'_>, rules: &[&dyn Rule]) -> anyhow::Result<Vec<Finding>> {
+    let ctx = RuleContext { config: ws.config() };
     let mut findings: Vec<Finding> = Vec::new();
     for rule in rules {
-        findings.extend(rule.check(graph, &ctx)?);
+        findings.extend(rule.check(ws, &ctx)?);
     }
     findings.sort_by(|a, b| {
-        (&a.location.file, a.location.span, a.rule_id).cmp(&(&b.location.file, b.location.span, b.rule_id))
+        (&a.location.file, a.location.span, &a.rule_id).cmp(&(&b.location.file, b.location.span, &b.rule_id))
     });
     Ok(findings)
 }

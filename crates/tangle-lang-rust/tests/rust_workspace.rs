@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 use std::path::Path;
-use tangle_core::{Graph, Language, Project, Rule, analyze, run_rules};
+use tangle_core::{Graph, Language, Project, Rule, Workspace, analyze, run_rules};
 use tangle_lang_rust::RustLanguage;
 
 fn fixture() -> (Project, Graph) {
@@ -116,7 +116,7 @@ fn reports_runtime_cycles_but_not_through_facades() {
     let (project, graph) = fixture();
     let cycles = tangle_rules::Cycles;
     let rules: Vec<&dyn Rule> = vec![&cycles];
-    let findings = run_rules(&graph, &project.config, &rules).unwrap();
+    let findings = run_rules(&Workspace::for_graph(graph, project.config.clone()).unwrap(), &rules).unwrap();
     let reported: BTreeSet<String> = findings
         .iter()
         .map(|f| {

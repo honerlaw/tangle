@@ -1,6 +1,6 @@
 //! `unresolved-import`: imports tangle could not resolve (enabled by `--strict`).
 
-use tangle_core::{Finding, Graph, Rule, RuleContext, RuleInfo, Severity, fingerprint};
+use tangle_core::{Finding, Rule, RuleContext, RuleInfo, Severity, Workspace, fingerprint};
 
 pub const UNRESOLVED: RuleInfo = RuleInfo {
     id: "unresolved-import",
@@ -16,7 +16,8 @@ impl Rule for UnresolvedImports {
         vec![UNRESOLVED]
     }
 
-    fn check(&self, graph: &Graph, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
+    fn check(&self, ws: &Workspace<'_>, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
+        let graph = ws.graph()?;
         let Some(severity) = ctx.severity(&UNRESOLVED) else {
             return Ok(Vec::new());
         };
@@ -24,7 +25,7 @@ impl Rule for UnresolvedImports {
             .unresolved
             .iter()
             .map(|d| Finding {
-                rule_id: UNRESOLVED.id,
+                rule_id: UNRESOLVED.id.into(),
                 severity,
                 message: d.message.clone(),
                 location: d.site.clone(),

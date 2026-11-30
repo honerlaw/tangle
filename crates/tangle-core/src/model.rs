@@ -106,6 +106,32 @@ pub struct Edge {
     pub sites: Vec<Site>,
     /// Re-exporting modules that were seen through to reach `to`.
     pub via: Vec<ModuleId>,
+    /// Names imported across the sites, as written at the import (before re-exports are
+    /// followed); `*` when a site takes the whole module (namespace, glob, side effect,
+    /// `require`, `import a.b`). Sorted, deduplicated.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub names: Vec<String>,
+}
+
+/// The name recorded when an import takes a whole module rather than named items.
+pub const WHOLE_MODULE: &str = "*";
+
+/// One import of something outside the project, or of something that could not be resolved.
+#[derive(Debug, Clone, Serialize)]
+pub struct ExternalImport {
+    pub from: ModuleId,
+    /// The full specifier as written: `lucide-react-native/icons`, `node:fs`,
+    /// `opensearchpy.helpers`, `serde::Deserialize`.
+    pub specifier: String,
+    /// The top-level package the specifier resolves to (`lucide-react-native`, `fs`,
+    /// `opensearchpy`), or the specifier itself when unresolved.
+    pub package: String,
+    /// Imported names, or [`WHOLE_MODULE`].
+    pub names: Vec<String>,
+    pub kind: EdgeKind,
+    pub site: Site,
+    /// False when the import could not be resolved at all (it is also in `unresolved`).
+    pub resolved: bool,
 }
 
 /// A problem tangle hit while building the graph (not a rule finding).
@@ -116,12 +142,15 @@ pub struct Diagnostic {
 }
 
 /// The whole-project dependency graph.
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Graph {
     pub modules: Vec<Module>,
     pub edges: Vec<Edge>,
-    /// External (non-project) dependencies by importing module.
+    /// External (non-project) dependencies by importing module (top-level package names).
     pub externals: BTreeMap<ModuleId, BTreeSet<String>>,
+    /// Every external or unresolved import, with its full specifier, in source order.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub external_imports: Vec<ExternalImport>,
     /// Imports that could not be resolved.
     pub unresolved: Vec<Diagnostic>,
 }

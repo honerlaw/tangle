@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use tangle_core::{Config, EdgeKind, Graph, Language, Project, Rule, analyze, run_rules};
+use tangle_core::{Config, EdgeKind, Graph, Language, Project, Rule, Workspace, analyze, run_rules};
 use tangle_lang_python::PythonLanguage;
 
 fn graph() -> Graph {
@@ -89,10 +89,10 @@ fn module_names_externals_and_unresolved() {
 fn cycle_classification() {
     let g = graph();
     let rules: Vec<&dyn Rule> = vec![&tangle_rules::Cycles];
-    let mut found: Vec<&str> = run_rules(&g, &Config::default(), &rules)
+    let mut found: Vec<String> = run_rules(&Workspace::for_graph(g.clone(), Config::default()).unwrap(), &rules)
         .unwrap()
         .iter()
-        .map(|f| f.rule_id)
+        .map(|f| f.rule_id.clone())
         .collect();
     found.sort();
     assert_eq!(found, ["cycle-deferred", "cycle-runtime", "cycle-type-only"]);

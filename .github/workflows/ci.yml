@@ -39,3 +39,6 @@ jobs:
       - run: cargo test --workspace
       - name: tangle checks itself
         run: cargo run --quiet --bin tangle -- check .
+      # The npm and PyPI packages release.yml publishes install and run.
+      - name: Packaging smoke
+        run: scripts/package-smoke.sh target/debug/tangle x86_64-unknown-linux-musl

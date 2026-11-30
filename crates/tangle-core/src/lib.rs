@@ -1,8 +1,9 @@
 //! tangle-core: the language-agnostic dependency graph, plugin interfaces and outputs.
 //!
 //! Language plugins implement [`Language`]; rule plugins implement [`Rule`].
-//! [`analyze`] builds a [`Graph`] from the languages, [`run_rules`] turns it into
-//! [`Finding`]s, and [`output`] renders them as text, SARIF or JSON.
+//! A [`Workspace`] holds the project and builds derived views on demand (the import
+//! [`Graph`], via [`analyze`]); [`run_rules`] turns it into [`Finding`]s, and [`output`]
+//! renders them as text, SARIF or JSON.
 
 pub mod analyze;
 pub mod baseline;
@@ -13,6 +14,7 @@ pub mod language;
 pub mod model;
 pub mod output;
 pub mod project;
+pub mod workspace;
 
 pub use analyze::analyze;
 pub use baseline::Baseline;
@@ -22,5 +24,6 @@ pub use finding::{Finding, RelatedLocation, Rule, RuleContext, RuleInfo, Severit
 pub use language::{
     Binding, FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Resolution,
 };
-pub use model::{Diagnostic, Edge, EdgeKind, Graph, Module, ModuleId, Site, Span};
+pub use model::{Diagnostic, Edge, EdgeKind, ExternalImport, Graph, Module, ModuleId, Site, Span, WHOLE_MODULE};
 pub use project::Project;
+pub use workspace::Workspace;

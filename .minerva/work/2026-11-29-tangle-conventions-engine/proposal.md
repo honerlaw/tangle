@@ -154,6 +154,7 @@ Declarative checks are written as `[[checks]]` with `id`, `kind` and the kind's 
 
 - GitHub release tarballs, plus a `SHA256SUMS` file whose name contains no OS or CPU string, so Qlty still picks the tarball.
 - npm platform packages (optional dependencies, as Biome ships) and a PyPI wheel (as Ruff ships). Each repo pins tangle in a lockfile it already trusts, with integrity hashes that seekless's `test_supply_chain_pins` can read: a TypeScript repo through npm, an infra/Python repo through uv. Both registries are reachable from the Claude cloud sandbox, where GitHub release downloads are blocked.
+- **Names and publishing (decided).** npm: `@onerlaw/tangle` with platform packages `@onerlaw/tangle-<os>-<cpu>`; PyPI: `onerlaw-tangle` (bare `tangle` is taken on both). `release.yml` publishes with OIDC trusted publishing and no stored tokens; the user registers the workflow as a trusted publisher on npmjs.com and pypi.org before the first publish.
 - tangle's own CI drops Qlty. It runs its own rules plus actionlint, zizmor, shellcheck, osv-scanner, trufflehog, rustfmt and clippy through tangle.
 
 ### Non-goals
@@ -206,7 +207,6 @@ Four phases, past the soft ceiling of three, because each one retires a separate
 
 ## Open Questions
 
-- **Package names and publishing.** Bare `tangle` is probably taken on both npm and PyPI. A scoped `@onerlaw/tangle` plus a PyPI name still has to be chosen, and trusted publishing (OIDC) or tokens need setting up by the user before phase 1 ships.
 - **Sandbox reachability.** Can a Claude cloud session reach npm, PyPI and proxy.golang.org? Verify once in phase 1 (npm and PyPI) and once in phase 4 (the Go proxy).
 - **Upstream checksums.** Which catalog tools publish per-platform release binaries with checksums? Where none are published, the catalog records sha256s computed by tangle's maintainers. Settle per tool in phase 4.
 - **Pattern engine.** Is `ast-grep-core` compatible with tree-sitter 0.27? If not, tangle runs its own matcher over tree-sitter queries. Decide in phase 3.

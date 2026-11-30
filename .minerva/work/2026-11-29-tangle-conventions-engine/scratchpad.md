@@ -32,3 +32,4 @@
   - Bump the workspace version, for example to `0.2.0-rc.1`; the release job checks that the tag matches.
   - Push the tag.
 - **Deferred to phase 3:** the `Documents` cache (YAML/JSON/TOML) in `Workspace`. Only declarative and external rules read it, and the YAML parser choice is a phase 3 open question.
+- **Sandbox reachability is still open.** A "remote" probe agent actually ran on the local Mac (`Darwin arm64`), so its results show only that the local network reaches npm, PyPI, the Go proxy and GitHub releases. They say nothing about the Claude cloud sandbox. To settle it, run the same curl probes from a real cloud session.

@@ -22,3 +22,13 @@
   - Real tree: 0 findings for the 6 import-linter contracts plus the 5 ESLint blocks. The graph has 17,133 modules and 58,232 edges; the check took 1.9 s.
   - Scratch clone: 18 of 18 planted violations caught (every contract, and every ESLint block's paths, names, namespace, subpath and builtin cases).
   - Compared with `lint-imports`, the clone gives the same broken-contract set on all 10 cases, including the clean tree and the ignored edge.
+- **Distribution:**
+  - `scripts/package.py` builds the npm platform packages, the root package and wheels from a binary, using the standard library only. It does not use maturin, so CI needs no extra tool pin.
+  - The wheel is scripts-only (`.data/scripts/tangle`) with fixed zip timestamps. Linux wheels carry `manylinux_2_17` and `musllinux_1_1` tags, because the binary is static musl.
+  - Verified locally (macOS arm64): `npm install` of the two tarballs records sha512 integrity, and `npx tangle` passes exit codes through. `uv sync` from the wheel records sha256 in uv.lock, and `twine check` passes.
+  - `scripts/package-smoke.sh` repeats this in CI.
+- **Still the user's to do before the phase 1 success criterion "a pre-release installs from npm and PyPI" can be met:**
+  - Register `honerlaw/tangle`, workflow `release.yml`, environment `release` as a trusted publisher on npmjs.com (for `@onerlaw/tangle` and the four `@onerlaw/tangle-<os>-<cpu>` packages) and on pypi.org (a pending publisher for `onerlaw-tangle`).
+  - Bump the workspace version, for example to `0.2.0-rc.1`; the release job checks that the tag matches.
+  - Push the tag.
+- **Deferred to phase 3:** the `Documents` cache (YAML/JSON/TOML) in `Workspace`. Only declarative and external rules read it, and the YAML parser choice is a phase 3 open question.

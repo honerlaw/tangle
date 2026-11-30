@@ -34,6 +34,7 @@ pub fn graph(names: &[&str], edges: &[(usize, usize, EdgeKind)]) -> Graph {
                 },
             }],
             via: Vec::new(),
+            names: Vec::new(),
         })
         .collect();
     Graph {
@@ -59,4 +60,43 @@ pub fn try_run(rule: &dyn Rule, g: &Graph, config: &Config) -> anyhow::Result<Ve
 
 pub fn run(rule: &dyn Rule, g: &Graph, config: &Config) -> Vec<Finding> {
     try_run(rule, g, config).unwrap()
+}
+
+/// Add an external import of `specifier` (taking `names`, or the whole module when empty)
+/// made by module `from`.
+pub fn external(g: &mut Graph, from: usize, specifier: &str, names: &[&str], kind: EdgeKind) {
+    let names: Vec<String> = if names.is_empty() {
+        vec![tangle_core::WHOLE_MODULE.to_string()]
+    } else {
+        names.iter().map(|n| n.to_string()).collect()
+    };
+    let line = g.external_imports.len() as u32 + 10;
+    g.external_imports.push(tangle_core::ExternalImport {
+        from,
+        specifier: specifier.to_string(),
+        package: specifier.split('/').next().unwrap_or(specifier).to_string(),
+        names,
+        kind,
+        site: Site {
+            file: g.modules[from].path.clone(),
+            span: Span {
+                start_line: line,
+                start_column: 1,
+                end_line: line,
+                end_column: 2,
+            },
+        },
+        resolved: true,
+    });
+}
+
+/// Set the names imported on every edge from `from` to `to`.
+pub fn edge_names(g: &mut Graph, from: usize, to: usize, names: &[&str]) {
+    for e in g.edges.iter_mut().filter(|e| e.from == from && e.to == to) {
+        e.names = names.iter().map(|n| n.to_string()).collect();
+    }
+}
+
+pub fn messages(findings: &[Finding]) -> Vec<String> {
+    findings.iter().map(|f| f.message.clone()).collect()
 }

@@ -34,6 +34,9 @@ enum Command {
         /// Treat unresolved imports as findings (`unresolved-import`).
         #[arg(long)]
         strict: bool,
+        /// Run only these rule ids (repeatable, or comma-separated).
+        #[arg(long, value_delimiter = ',')]
+        only: Vec<String>,
         /// Config file (defaults to `<path>/tangle.toml` when present).
         #[arg(long)]
         config: Option<PathBuf>,
@@ -118,11 +121,12 @@ fn run(cli: Cli) -> Result<ExitCode> {
             format,
             output: out_path,
             strict,
+            only,
             config,
             baseline: baseline_path,
             no_baseline,
         } => {
-            let (ws, findings, infos) = check(&path, config.as_deref(), strict, &lang_refs)?;
+            let (ws, findings, infos) = check(&path, config.as_deref(), strict, &only, &lang_refs)?;
             let baseline_path = match baseline_path {
                 Some(p) => Some(p),
                 None if no_baseline => None,
@@ -171,7 +175,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             strict,
             config,
         } => {
-            let (ws, findings, _) = check(&path, config.as_deref(), strict, &lang_refs)?;
+            let (ws, findings, _) = check(&path, config.as_deref(), strict, &[], &lang_refs)?;
             let out = out_path.unwrap_or_else(|| ws.root().join(baseline::DEFAULT_FILE));
             let b = Baseline::from_findings(&findings);
             b.save(&out)?;
@@ -214,12 +218,25 @@ fn check<'a>(
     path: &std::path::Path,
     config: Option<&std::path::Path>,
     strict: bool,
+    only: &[String],
     langs: &[&'a dyn Language],
 ) -> Result<(Workspace<'a>, Vec<Finding>, Vec<RuleInfo>)> {
     let project = Project::open(path, config)?;
-    let rule_set = rules(strict);
+    let all_ids: Vec<&str> = rules(true).iter().flat_map(|r| r.rules()).map(|i| i.id).collect();
+    if let Some(bad) = only.iter().find(|id| !all_ids.contains(&id.as_str())) {
+        anyhow::bail!("--only: unknown rule id `{bad}` (known: {})", all_ids.join(", "));
+    }
+    let selected = |id: &str| only.is_empty() || only.iter().any(|o| o == id);
+    let rule_set: Vec<Box<dyn Rule>> = rules(strict || only.iter().any(|o| o == "unresolved-import"))
+        .into_iter()
+        .filter(|r| r.rules().iter().any(|i| selected(i.id)))
+        .collect();
     let rule_refs: Vec<&dyn Rule> = rule_set.iter().map(|r| r.as_ref()).collect();
-    let infos: Vec<RuleInfo> = rule_refs.iter().flat_map(|r| r.rules()).collect();
+    let infos: Vec<RuleInfo> = rule_refs
+        .iter()
+        .flat_map(|r| r.rules())
+        .filter(|i| selected(i.id))
+        .collect();
     let known: Vec<(&str, &[&str])> = rules(true)
         .iter()
         .flat_map(|r| r.rules())
@@ -227,7 +244,8 @@ fn check<'a>(
         .collect();
     project.config.validate(&known)?;
     let ws = Workspace::new(project, langs.to_vec());
-    let findings = run_rules(&ws, &rule_refs)?;
+    let mut findings = run_rules(&ws, &rule_refs)?;
+    findings.retain(|f| selected(&f.rule_id));
     Ok((ws, findings, infos))
 }
 

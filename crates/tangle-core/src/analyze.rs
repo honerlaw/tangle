@@ -1,7 +1,7 @@
 //! Builds the dependency graph from language plugins, including re-export see-through.
 
-use crate::language::{Binding, FileFacts, Language, LanguageSession, Resolution};
-use crate::model::{Diagnostic, Edge, EdgeKind, Graph, Module, ModuleId, Site};
+use crate::language::{Binding, FileFacts, Import, ImportSpec, Language, LanguageSession, Resolution};
+use crate::model::{Diagnostic, Edge, EdgeKind, ExternalImport, Graph, Module, ModuleId, Site, WHOLE_MODULE};
 use crate::project::Project;
 use anyhow::Result;
 use rayon::prelude::*;
@@ -25,8 +25,8 @@ impl Exports<'_> {
 
 /// (from, to, kind) identity of a merged edge.
 type EdgeKey = (ModuleId, ModuleId, EdgeKind);
-/// Import sites and seen-through modules accumulated for one edge.
-type MergedEdge = (BTreeSet<Site>, BTreeSet<ModuleId>);
+/// Import sites, seen-through modules and imported names accumulated for one edge.
+type MergedEdge = (BTreeSet<Site>, BTreeSet<ModuleId>, BTreeSet<String>);
 
 struct Resolved {
     from: ModuleId,
@@ -34,6 +34,30 @@ struct Resolved {
     symbol: Option<String>,
     kind: EdgeKind,
     site: Site,
+    names: Vec<String>,
+}
+
+/// The specifier exactly as the source spells it.
+fn specifier_text(spec: &ImportSpec) -> String {
+    match spec {
+        ImportSpec::Specifier { specifier, .. } => specifier.clone(),
+        ImportSpec::Dotted { module, level, .. } => format!("{}{module}", ".".repeat(*level as usize)),
+        ImportSpec::Path { segments, .. } => segments.join("::"),
+    }
+}
+
+/// The names an import takes, or [`WHOLE_MODULE`] when it takes the module itself.
+fn imported_names(import: &Import) -> Vec<String> {
+    let names: Vec<String> = match &import.spec {
+        ImportSpec::Specifier { names, .. } => names.clone(),
+        ImportSpec::Dotted { name, .. } => name.iter().cloned().collect(),
+        ImportSpec::Path { .. } => Vec::new(),
+    };
+    if names.is_empty() || matches!(import.binding, Some(Binding::Glob)) {
+        vec![WHOLE_MODULE.to_string()]
+    } else {
+        names
+    }
 }
 
 /// Stack size for analysis threads. Plugins walk syntax trees recursively, and generated or
@@ -129,13 +153,33 @@ fn analyze_in_pool(project: &Project, languages: &[&dyn Language]) -> Result<Gra
                             symbol,
                             kind: imp.kind,
                             site,
+                            names: imported_names(imp),
                         });
                     }
                     Resolution::External(name) => {
+                        graph.external_imports.push(ExternalImport {
+                            from,
+                            specifier: specifier_text(&imp.spec),
+                            package: name.clone(),
+                            names: imported_names(imp),
+                            kind: imp.kind,
+                            site,
+                            resolved: true,
+                        });
                         graph.externals.entry(from).or_default().insert(name);
                     }
                     Resolution::Unresolved(reason) => {
                         if imp.report_unresolved {
+                            let specifier = specifier_text(&imp.spec);
+                            graph.external_imports.push(ExternalImport {
+                                from,
+                                package: specifier.clone(),
+                                specifier,
+                                names: imported_names(imp),
+                                kind: imp.kind,
+                                site: site.clone(),
+                                resolved: false,
+                            });
                             graph.unresolved.push(Diagnostic { site, message: reason });
                         }
                     }
@@ -155,15 +199,17 @@ fn analyze_in_pool(project: &Project, languages: &[&dyn Language]) -> Result<Gra
         let entry = merged.entry((r.from, to, r.kind)).or_default();
         entry.0.insert(r.site);
         entry.1.extend(via.into_iter().filter(|v| *v != r.from && *v != to));
+        entry.2.extend(r.names);
     }
     graph.edges = merged
         .into_iter()
-        .map(|((from, to, kind), (sites, via))| Edge {
+        .map(|((from, to, kind), (sites, via, names))| Edge {
             from,
             to,
             kind,
             sites: sites.into_iter().collect(),
             via: via.into_iter().collect(),
+            names: names.into_iter().collect(),
         })
         .collect();
     graph.unresolved.sort_by(|a, b| a.site.cmp(&b.site));

@@ -24,6 +24,6 @@ pub use finding::{Finding, RelatedLocation, Rule, RuleContext, RuleInfo, Severit
 pub use language::{
     Binding, FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Resolution,
 };
-pub use model::{Diagnostic, Edge, EdgeKind, Graph, Module, ModuleId, Site, Span};
+pub use model::{Diagnostic, Edge, EdgeKind, ExternalImport, Graph, Module, ModuleId, Site, Span, WHOLE_MODULE};
 pub use project::Project;
 pub use workspace::Workspace;

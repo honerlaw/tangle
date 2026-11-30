@@ -31,7 +31,8 @@ fn level(sev: Severity) -> &'static str {
 }
 
 /// Human-readable report.
-pub fn text(graph: &Graph, findings: &[Finding]) -> String {
+/// `graph` is the import graph when some rule built it; its size is then summarized.
+pub fn text(graph: Option<&Graph>, findings: &[Finding]) -> String {
     let mut out = String::new();
     for f in findings {
         let _ = writeln!(out, "{}[{}] {}", level(f.severity), f.rule_id, f.message);
@@ -55,15 +56,22 @@ pub fn text(graph: &Graph, findings: &[Finding]) -> String {
         out.push('\n');
     }
     let errors = findings.iter().filter(|f| f.severity == Severity::Error).count();
-    let _ = writeln!(
-        out,
-        "tangle: {} modules, {} edges, {} findings ({} errors), {} unresolved imports",
-        graph.modules.len(),
-        graph.edges.len(),
-        findings.len(),
-        errors,
-        graph.unresolved.len()
-    );
+    match graph {
+        Some(graph) => {
+            let _ = writeln!(
+                out,
+                "tangle: {} modules, {} edges, {} findings ({} errors), {} unresolved imports",
+                graph.modules.len(),
+                graph.edges.len(),
+                findings.len(),
+                errors,
+                graph.unresolved.len()
+            );
+        }
+        None => {
+            let _ = writeln!(out, "tangle: {} findings ({} errors)", findings.len(), errors);
+        }
+    }
     out
 }
 
@@ -105,7 +113,7 @@ pub fn sarif(findings: &[Finding], rules: &[RuleInfo]) -> Value {
                 "relatedLocations": related,
                 "partialFingerprints": { "tangle/v1": f.fingerprint },
             });
-            if let Some(idx) = rule_index(f.rule_id) {
+            if let Some(idx) = rule_index(&f.rule_id) {
                 result["ruleIndex"] = json!(idx);
             }
             result
@@ -139,7 +147,8 @@ pub fn sarif(findings: &[Finding], rules: &[RuleInfo]) -> Value {
 }
 
 /// Machine-readable dump of the graph and findings.
-pub fn json(graph: &Graph, findings: &[Finding]) -> Value {
+/// `graph` is `null` when no rule built it.
+pub fn json(graph: Option<&Graph>, findings: &[Finding]) -> Value {
     json!({
         "graph": graph,
         "findings": findings,

@@ -2,7 +2,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use tangle_core::{Config, EdgeKind, Graph, Language, Project, Rule, analyze, run_rules};
+use tangle_core::{Config, EdgeKind, Graph, Language, Project, Rule, Workspace, analyze, run_rules};
 use tangle_lang_typescript::TypeScriptLanguage;
 
 fn graph() -> Graph {
@@ -66,13 +66,14 @@ fn assets_through_aliases_are_not_packages_and_lib_dirs_are_not_build_output() {
 fn cycle_classification() {
     let g = graph();
     let rules: Vec<&dyn Rule> = vec![&tangle_rules::Cycles];
-    let mut found: Vec<(&str, String)> = run_rules(&g, &Config::default(), &rules)
-        .unwrap()
-        .into_iter()
-        .map(|f| (f.rule_id, f.location.file.to_string_lossy().into_owned()))
-        .collect();
+    let mut found: Vec<(String, String)> =
+        run_rules(&Workspace::for_graph(g.clone(), Config::default()).unwrap(), &rules)
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.rule_id.clone(), f.location.file.to_string_lossy().into_owned()))
+            .collect();
     found.sort();
-    let s = |r: &'static str, f: &str| (r, f.to_string());
+    let s = |r: &str, f: &str| (r.to_string(), f.to_string());
     assert_eq!(
         found,
         [

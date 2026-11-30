@@ -116,7 +116,7 @@ pub struct Diagnostic {
 }
 
 /// The whole-project dependency graph.
-#[derive(Debug, Default, Serialize)]
+#[derive(Debug, Clone, Default, Serialize)]
 pub struct Graph {
     pub modules: Vec<Module>,
     pub edges: Vec<Edge>,

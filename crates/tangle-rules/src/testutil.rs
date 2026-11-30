@@ -1,7 +1,7 @@
 //! Synthetic graphs for rule tests.
 
 use std::path::PathBuf;
-use tangle_core::{Config, Edge, EdgeKind, Finding, Graph, Module, Rule, Site, Span, run_rules};
+use tangle_core::{Config, Edge, EdgeKind, Finding, Graph, Module, Project, Rule, Site, Span, Workspace, run_rules};
 
 /// A graph of `names` (module `n` lives at `n.ts`) with the given edges.
 pub fn graph(names: &[&str], edges: &[(usize, usize, EdgeKind)]) -> Graph {
@@ -47,6 +47,16 @@ pub fn config(toml_text: &str) -> Config {
     toml::from_str(toml_text).unwrap()
 }
 
+/// A workspace over a synthetic graph: no files are read.
+pub fn workspace(g: &Graph, config: &Config) -> Workspace<'static> {
+    let files = g.modules.iter().map(|m| m.path.clone()).collect();
+    Workspace::with_graph(Project::in_memory(config.clone(), files).unwrap(), g.clone())
+}
+
+pub fn try_run(rule: &dyn Rule, g: &Graph, config: &Config) -> anyhow::Result<Vec<Finding>> {
+    run_rules(&workspace(g, config), &[rule])
+}
+
 pub fn run(rule: &dyn Rule, g: &Graph, config: &Config) -> Vec<Finding> {
-    run_rules(g, config, &[rule]).unwrap()
+    try_run(rule, g, config).unwrap()
 }

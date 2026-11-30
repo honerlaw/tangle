@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 use std::path::Path;
-use tangle_core::{Config, Graph, Language, Project, Rule, analyze, run_rules};
+use tangle_core::{Config, Graph, Language, Project, Rule, Workspace, analyze, run_rules};
 use tangle_lang_typescript::TypeScriptLanguage;
 
 fn graph() -> Graph {
@@ -89,17 +89,24 @@ fn packages_externals_and_unresolved() {
 fn cycle_classification() {
     let g = graph();
     let rules: Vec<&dyn Rule> = vec![&tangle_rules::Cycles];
-    let mut found: Vec<(&str, String)> = run_rules(&g, &Config::default(), &rules)
-        .unwrap()
-        .into_iter()
-        .map(|f| (f.rule_id, f.location.file.to_string_lossy().into_owned()))
-        .collect();
+    let mut found: Vec<(String, String)> =
+        run_rules(&Workspace::for_graph(g.clone(), Config::default()).unwrap(), &rules)
+            .unwrap()
+            .into_iter()
+            .map(|f| (f.rule_id.clone(), f.location.file.to_string_lossy().into_owned()))
+            .collect();
     found.sort();
     assert_eq!(
         found,
         [
-            ("cycle-deferred", "packages/app/src/pages/home.tsx".to_string()),
-            ("cycle-type-only", "packages/core/src/models/role.ts".to_string()),
+            (
+                "cycle-deferred".to_string(),
+                "packages/app/src/pages/home.tsx".to_string()
+            ),
+            (
+                "cycle-type-only".to_string(),
+                "packages/core/src/models/role.ts".to_string()
+            ),
         ]
     );
 }

@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeSet, HashSet, VecDeque};
 use tangle_core::{
-    EdgeKind, Finding, Graph, ModuleId, RelatedLocation, Rule, RuleContext, RuleInfo, Severity, fingerprint,
+    EdgeKind, Finding, Graph, ModuleId, RelatedLocation, Rule, RuleContext, RuleInfo, Severity, Workspace, fingerprint,
 };
 
 pub const RUNTIME: RuleInfo = RuleInfo {
@@ -31,7 +31,8 @@ impl Rule for Cycles {
         vec![RUNTIME, DEFERRED, TYPE_ONLY]
     }
 
-    fn check(&self, graph: &Graph, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
+    fn check(&self, ws: &Workspace<'_>, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
+        let graph = ws.graph()?;
         let mut findings = Vec::new();
         let mut previous: HashSet<BTreeSet<ModuleId>> = HashSet::new();
         for (info, kind) in [
@@ -122,7 +123,7 @@ fn report(
         .collect();
     parts.sort();
     Finding {
-        rule_id: info.id,
+        rule_id: info.id.into(),
         severity,
         message,
         location: first.sites[0].clone(),
@@ -259,12 +260,11 @@ mod tests {
     }
 
     use super::Cycles;
-    use crate::testutil::graph;
-    use tangle_core::{Config, EdgeKind, Graph, Rule, run_rules};
+    use crate::testutil::{graph, run};
+    use tangle_core::{Config, EdgeKind, Graph};
 
     fn check(g: &Graph, config: &Config) -> Vec<tangle_core::Finding> {
-        let rules: Vec<&dyn Rule> = vec![&Cycles];
-        run_rules(g, config, &rules).unwrap()
+        run(&Cycles, g, config)
     }
 
     #[test]
@@ -293,7 +293,7 @@ mod tests {
             &[(0, 1, R), (1, 0, R), (1, 2, R), (2, 0, D), (2, 3, R), (3, 2, T)],
         );
         let f = check(&g, &Config::default());
-        let ids: Vec<&str> = f.iter().map(|x| x.rule_id).collect();
+        let ids: Vec<&str> = f.iter().map(|x| x.rule_id.as_str()).collect();
         assert_eq!(f.len(), 3, "{ids:?}");
         let deferred = f.iter().find(|x| x.rule_id == "cycle-deferred").unwrap();
         assert!(

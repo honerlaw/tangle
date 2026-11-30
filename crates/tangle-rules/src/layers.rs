@@ -3,7 +3,7 @@
 use globset::{Glob, GlobSet, GlobSetBuilder};
 use serde::Deserialize;
 use std::collections::BTreeMap;
-use tangle_core::{EdgeKind, Finding, Graph, ModuleId, Rule, RuleContext, RuleInfo, Severity, fingerprint};
+use tangle_core::{EdgeKind, Finding, Graph, ModuleId, Rule, RuleContext, RuleInfo, Severity, Workspace, fingerprint};
 
 pub const LAYERS: RuleInfo = RuleInfo {
     id: "layers",
@@ -101,7 +101,7 @@ fn edge_findings(
             continue;
         };
         out.push(Finding {
-            rule_id: info.id,
+            rule_id: info.id.into(),
             severity,
             message,
             location: edge.sites[0].clone(),
@@ -122,7 +122,8 @@ impl Rule for Architecture {
         vec![LAYERS, BANNED_EDGES]
     }
 
-    fn check(&self, graph: &Graph, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
+    fn check(&self, ws: &Workspace<'_>, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
+        let graph = ws.graph()?;
         let mut out = Vec::new();
         if let Some(sev) = ctx.severity(&LAYERS) {
             let opts: LayerOptions = ctx.options(LAYERS.id)?;
@@ -259,7 +260,7 @@ layers = [{ name = "domain", paths = ["domain/**"] }, { name = "ui", paths = ["u
     fn invalid_globs_are_errors() {
         let g = graph(NAMES, &[]);
         let cfg = config("[rules.banned-edges]\nbans = [{ to = [\"a/[\"] }]");
-        let err = tangle_core::run_rules(&g, &cfg, &[&Architecture]).unwrap_err();
+        let err = crate::testutil::try_run(&Architecture, &g, &cfg).unwrap_err();
         assert!(format!("{err:#}").contains("invalid glob `a/[`"), "{err:#}");
     }
 }

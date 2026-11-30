@@ -6,7 +6,7 @@ use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
 use tangle_core::baseline::{self, Baseline};
-use tangle_core::{Finding, Graph, Language, Project, Rule, RuleInfo, Severity, analyze, output, run_rules};
+use tangle_core::{Finding, Language, Project, Rule, RuleInfo, Severity, Workspace, analyze, output, run_rules};
 
 #[derive(Parser)]
 #[command(
@@ -122,11 +122,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
             baseline: baseline_path,
             no_baseline,
         } => {
-            let (project, graph, findings, infos) = check(&path, config.as_deref(), strict, &lang_refs)?;
+            let (ws, findings, infos) = check(&path, config.as_deref(), strict, &lang_refs)?;
             let baseline_path = match baseline_path {
                 Some(p) => Some(p),
                 None if no_baseline => None,
-                None => Some(project.root().join(baseline::DEFAULT_FILE)).filter(|p| p.is_file()),
+                None => Some(ws.root().join(baseline::DEFAULT_FILE)).filter(|p| p.is_file()),
             };
             let (findings, summary) = match &baseline_path {
                 Some(p) => {
@@ -148,7 +148,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             };
             let rendered = match format {
                 Format::Text => {
-                    let mut t = output::text(&graph, &findings);
+                    let mut t = output::text(ws.built_graph(), &findings);
                     if let Some(s) = &summary {
                         t.push_str(s);
                         t.push('\n');
@@ -156,7 +156,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     t
                 }
                 Format::Sarif => serde_json::to_string_pretty(&output::sarif(&findings, &infos))?,
-                Format::Json => serde_json::to_string_pretty(&output::json(&graph, &findings))?,
+                Format::Json => serde_json::to_string_pretty(&output::json(ws.built_graph(), &findings))?,
             };
             emit(&rendered, out_path)?;
             if let (Some(s), Format::Sarif | Format::Json) = (&summary, format) {
@@ -171,8 +171,8 @@ fn run(cli: Cli) -> Result<ExitCode> {
             strict,
             config,
         } => {
-            let (project, _, findings, _) = check(&path, config.as_deref(), strict, &lang_refs)?;
-            let out = out_path.unwrap_or_else(|| project.root().join(baseline::DEFAULT_FILE));
+            let (ws, findings, _) = check(&path, config.as_deref(), strict, &lang_refs)?;
+            let out = out_path.unwrap_or_else(|| ws.root().join(baseline::DEFAULT_FILE));
             let b = Baseline::from_findings(&findings);
             b.save(&out)?;
             println!("tangle: wrote {} findings to {}", b.findings.len(), out.display());
@@ -209,13 +209,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
 }
 
-/// Analyze `path` and run the rules.
-fn check(
+/// Open the workspace at `path` and run the rules.
+fn check<'a>(
     path: &std::path::Path,
     config: Option<&std::path::Path>,
     strict: bool,
-    langs: &[&dyn Language],
-) -> Result<(Project, Graph, Vec<Finding>, Vec<RuleInfo>)> {
+    langs: &[&'a dyn Language],
+) -> Result<(Workspace<'a>, Vec<Finding>, Vec<RuleInfo>)> {
     let project = Project::open(path, config)?;
     let rule_set = rules(strict);
     let rule_refs: Vec<&dyn Rule> = rule_set.iter().map(|r| r.as_ref()).collect();
@@ -226,9 +226,9 @@ fn check(
         .map(|i| (i.id, i.options))
         .collect();
     project.config.validate(&known)?;
-    let graph = analyze(&project, langs)?;
-    let findings = run_rules(&graph, &project.config, &rule_refs)?;
-    Ok((project, graph, findings, infos))
+    let ws = Workspace::new(project, langs.to_vec());
+    let findings = run_rules(&ws, &rule_refs)?;
+    Ok((ws, findings, infos))
 }
 
 fn emit(text: &str, path: Option<PathBuf>) -> Result<()> {

@@ -2,7 +2,7 @@
 
 use crate::metrics::{self, ModuleMetrics};
 use serde::Deserialize;
-use tangle_core::{Finding, Graph, Module, Rule, RuleContext, RuleInfo, Severity, Site, Span, fingerprint};
+use tangle_core::{Finding, Module, Rule, RuleContext, RuleInfo, Severity, Site, Span, Workspace, fingerprint};
 
 pub const COUPLING: RuleInfo = RuleInfo {
     id: "coupling",
@@ -97,7 +97,7 @@ pub fn file_site(module: &Module) -> Site {
 fn finding(info: &RuleInfo, severity: Severity, module: &Module, kind: &str, message: String, metric: f64) -> Finding {
     let path = module.path.to_string_lossy().replace('\\', "/");
     Finding {
-        rule_id: info.id,
+        rule_id: info.id.into(),
         severity,
         message,
         location: file_site(module),
@@ -116,7 +116,8 @@ impl Rule for Structure {
         vec![COUPLING, BARREL_FAN_OUT, HOTSPOTS]
     }
 
-    fn check(&self, graph: &Graph, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
+    fn check(&self, ws: &Workspace<'_>, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
+        let graph = ws.graph()?;
         let coupling = ctx.severity(&COUPLING);
         let barrel = ctx.severity(&BARREL_FAN_OUT);
         let hotspot = ctx.severity(&HOTSPOTS);
@@ -291,7 +292,7 @@ mod tests {
     fn unknown_options_are_errors() {
         let g = graph(&["a"], &[]);
         let cfg = config("[rules.coupling]\nmax-fanout = 2");
-        let err = tangle_core::run_rules(&g, &cfg, &[&Structure]).unwrap_err();
+        let err = crate::testutil::try_run(&Structure, &g, &cfg).unwrap_err();
         assert!(format!("{err:#}").contains("unknown field `max-fanout`"), "{err:#}");
     }
 }

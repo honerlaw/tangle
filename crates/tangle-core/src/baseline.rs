@@ -135,7 +135,7 @@ impl Baseline {
             return (Status::New, Vec::new());
         }
         let current: BTreeSet<&str> = finding.members.iter().map(String::as_str).collect();
-        let kind = strength(finding.rule_id);
+        let kind = strength(&finding.rule_id);
         let overlapping: Vec<usize> = self
             .findings
             .iter()
@@ -259,7 +259,7 @@ mod tests {
 
     fn finding(rule: &'static str, fp: &str, metric: f64, members: &[&str]) -> Finding {
         Finding {
-            rule_id: rule,
+            rule_id: rule.into(),
             severity: Severity::Error,
             message: "m".into(),
             location: Site {

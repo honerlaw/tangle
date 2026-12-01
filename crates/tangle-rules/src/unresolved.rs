@@ -36,6 +36,7 @@ impl Rule for UnresolvedImports {
                 ),
                 metric: None,
                 members: Vec::new(),
+                quantity: None,
             })
             .collect())
     }

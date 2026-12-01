@@ -16,3 +16,4 @@ tangle-lang-python = { path = "crates/tangle-lang-python" }
 tangle-lang-rust = { path = "crates/tangle-lang-rust" }
 tangle-lang-typescript = { path = "crates/tangle-lang-typescript" }
 tangle-rules = { path = "crates/tangle-rules" }
+tangle-shape = { path = "crates/tangle-shape" }

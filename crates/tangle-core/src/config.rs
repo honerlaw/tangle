@@ -23,6 +23,53 @@ pub struct Config {
     /// [`DEFAULT_TESTS`]; `[]` counts every importer.
     #[serde(default)]
     pub tests: Option<Vec<String>>,
+    /// Path prefixes a permanent exemption must cite (an existing file or directory under
+    /// one of them). Defaults to [`DEFAULT_RECORDS`].
+    #[serde(default)]
+    pub records: Option<Vec<String>>,
+    /// Permanent exemptions: findings a cited reason accepts for good.
+    #[serde(default)]
+    pub exemptions: Vec<Exemption>,
+    #[serde(default)]
+    pub baseline: BaselineConfig,
+}
+
+/// Where permanent exemptions cite their records by default.
+pub const DEFAULT_RECORDS: &[&str] = &[".minerva/"];
+
+/// One `[[exemptions]]` entry: every finding of `rule` in a file `path` matches is accepted.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Exemption {
+    pub rule: String,
+    /// A file path or glob, relative to the project root.
+    pub path: String,
+    /// Why, in at least three words, citing a record: `... (.minerva/knowledge/x.md)`.
+    pub reason: String,
+}
+
+/// `[baseline]`: how pending findings are held.
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BaselineConfig {
+    #[serde(default)]
+    pub ratchet: Ratchet,
+    /// Per rule id, the total its baseline entries must add up to, so raising an entry also
+    /// takes an edit here.
+    #[serde(default)]
+    pub ceiling: BTreeMap<String, u64>,
+}
+
+/// How strictly the baseline holds pending findings.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Ratchet {
+    /// Every entry must equal what is measured: new and worsened fail, and so does an entry
+    /// above what is measured (stale), so headroom never accumulates.
+    #[default]
+    Exact,
+    /// New and worsened fail; an entry above what is measured is only reported as fixed.
+    Lenient,
 }
 
 /// Common test-file layouts across Rust, TypeScript/JavaScript and Python.
@@ -38,6 +85,14 @@ pub const DEFAULT_TESTS: &[&str] = &[
 ];
 
 impl Config {
+    /// The configured record prefixes, or the defaults.
+    pub fn record_prefixes(&self) -> Vec<String> {
+        match &self.records {
+            Some(r) => r.clone(),
+            None => DEFAULT_RECORDS.iter().map(|s| s.to_string()).collect(),
+        }
+    }
+
     /// The configured test globs, or the defaults.
     pub fn test_patterns(&self) -> Vec<String> {
         match &self.tests {

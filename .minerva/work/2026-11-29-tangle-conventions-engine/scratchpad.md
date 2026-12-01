@@ -33,3 +33,38 @@
   - Push the tag.
 - **Deferred to phase 3:** the `Documents` cache (YAML/JSON/TOML) in `Workspace`. Only declarative and external rules read it, and the YAML parser choice is a phase 3 open question.
 - **Sandbox reachability is still open.** A "remote" probe agent actually ran on the local Mac (`Darwin arm64`), so its results show only that the local network reaches npm, PyPI, the Go proxy and GitHub releases. They say nothing about the Claude cloud sandbox. To settle it, run the same curl probes from a real cloud session.
+
+## Phase 2 log
+
+- **Exemptions (core `exempt.rs`), design choices inside the approved approach:**
+  - An inline `tangle: allow <rule>[, <rule>] permanent: <reason> (<record>)` covers findings of its rules on its own line or the next.
+  - It counts only directly after a comment opener and outside a string or code span, judged by an odd count of unescaped `"` or backticks before it. Without that, tangle's own docs and tests (which spell out the syntax) read as directives.
+  - An uncited exemption exempts nothing and is reported as `suppression-uncited`.
+  - An exemption that exempts nothing is `suppression-unused`, reported only when all its rules ran (so `--only` never makes one look unused).
+  - Rule-native directives (`noqa`, `eslint-disable`, …) wait for phase 3/4, when tangle runs those tools.
+- **Baseline v2:**
+  - Entries are `{rule, key, count}`; `count` is the sum of `Finding.quantity` (copied tokens), or 1 per finding.
+  - Exact mode also holds the metric: higher fails as worsened, lower as stale.
+  - A cycle whose members changed but did not grow is stale, and `--lower` re-keys it to the live cycle. Without this, an improvement would need a hand edit that looks like growth.
+  - The `baseline` rule id carries both stale entries and ceiling mismatches.
+  - v1 files still load (serde aliases `rule_id` / `fingerprint`).
+  - Entries carry an optional hand-written `reason`, kept through `--lower` and through a full `tangle baseline` rewrite. Seekless's copied-code baseline gives every accepted pair a reason.
+  - `--lower` also lowers `[baseline.ceiling]` in place (toml_edit), never raising it.
+- **`file-length` findings have no metric.** A metric would let lenient mode flag growth, but every edit of a long file would move its exact entry. This matches seekless's allowlist, which pins presence, not line counts.
+- **Shape rules are opt-in** (off until `[rules.<id>]` exists): each one encodes one repo's convention.
+- **one-export TS, checked against the real rule** (`@onerlaw/agentic-eslint-plugin` 0.2.0, ESLint 9.39.4):
+  - A 29-case matrix is committed as `crates/tangle-shape/tests/fixtures/one-export-ts/` with ESLint's own counts. The counts were measured by appending a sentinel export, so 0 and 1 show.
+  - The one miss on the first pass: ESLint also counts exports inside a `namespace` body. Fixed.
+  - On seekless 60b70948c (the rule's files and ignores, with no allowlist), ESLint and tangle flag the same 20 files with identical counts: ESLint 10.2 s, tangle 1.7 s.
+- **one-export Python:** tangle and `test_one_export.py`'s regex give identical per-file counts on all 1,697 pipeline files that have one.
+- **file-length:**
+  - `count = "code"` agrees with ESLint `max-lines` (skipBlankLines, skipComments) on 10,858 seekless TS files.
+  - It differed in two ways first:
+    - `global.d.ts` is git-ignored, so tangle never reads it. This is by design.
+    - A file with NUL bytes. Tree-sitter's lexers treat NUL as end of input, which ended a comment early. NULs are now replaced with spaces before parsing (same width).
+  - `count = "all"` agrees with `str.splitlines()` on all 2,167 pipeline `.py` files.
+- **copied-code on seekless (jscpd's scanned paths and ignores, ts/tsx/py, 100 tokens):**
+  - 2.3 s at 169 MB RSS, against jscpd's ~25 s.
+  - It finds all 5 pairs in seekless's jscpd baseline, which settles the proposal's open question on copied-code coverage.
+  - Plus one real TS↔TSX copy (`use-recruiter-chat.ts` / `recruiter-chat-context.tsx`), which jscpd never compares across formats.
+  - The first run also paired `build-location-fields.ts` with `_us_states.py`: the same state-name list, but code cannot be shared across languages. Tokens now carry their language family (TS/TSX/JS together; Python; Rust), so windows never match across families.

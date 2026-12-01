@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 pub struct Project {
     root: PathBuf,
     pub config: Config,
+    /// The config file that was loaded, if any (findings about the config point at it).
+    config_file: Option<PathBuf>,
     files: Vec<PathBuf>,
     tests: GlobSet,
 }
@@ -19,17 +21,18 @@ impl Project {
         let root = root
             .canonicalize()
             .with_context(|| format!("cannot open project root {}", root.display()))?;
-        let config = match config_path {
-            Some(p) => Config::load(p)?,
-            None => {
-                let default = root.join("tangle.toml");
-                if default.is_file() {
-                    Config::load(&default)?
-                } else {
-                    Config::default()
-                }
-            }
+        let config_file = match config_path {
+            Some(p) => Some(p.to_path_buf()),
+            None => Some(root.join("tangle.toml")).filter(|p| p.is_file()),
         };
+        let config = match &config_file {
+            Some(p) => Config::load(p)?,
+            None => Config::default(),
+        };
+        let config_file = config_file.map(|p| {
+            let abs = p.canonicalize().unwrap_or(p);
+            abs.strip_prefix(&root).map(Path::to_path_buf).unwrap_or(abs)
+        });
         let excludes = build_globset(&config.exclude)?;
         let tests = build_globset(&config.test_patterns())?;
         let mut files: Vec<PathBuf> = match git_files(&root) {
@@ -42,6 +45,7 @@ impl Project {
         Ok(Project {
             root,
             config,
+            config_file,
             files,
             tests,
         })
@@ -55,6 +59,7 @@ impl Project {
         Ok(Project {
             root: PathBuf::from("."),
             config,
+            config_file: None,
             files,
             tests,
         })
@@ -67,6 +72,11 @@ impl Project {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// The loaded config file, relative to the root when it lies under it.
+    pub fn config_file(&self) -> Option<&Path> {
+        self.config_file.as_deref()
     }
 
     /// All non-ignored, non-excluded files, relative to the root, sorted.
@@ -152,7 +162,7 @@ fn walk_files(root: &Path) -> Vec<PathBuf> {
     files
 }
 
-fn build_globset(patterns: &[String]) -> Result<GlobSet> {
+pub fn build_globset(patterns: &[String]) -> Result<GlobSet> {
     let mut builder = GlobSetBuilder::new();
     for p in patterns {
         builder.add(Glob::new(p).with_context(|| format!("invalid glob {p:?} in tangle.toml"))?);

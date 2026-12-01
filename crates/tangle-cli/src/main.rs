@@ -1,12 +1,15 @@
-//! `tangle` — dependency and architecture analysis across languages.
+//! `tangle` — one conventions engine: import-graph rules, file shape, exemptions and baselines.
 
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand, ValueEnum};
 use std::io::Write;
 use std::path::PathBuf;
 use std::process::ExitCode;
-use tangle_core::baseline::{self, Baseline};
-use tangle_core::{Finding, Language, Project, Rule, RuleInfo, Severity, Workspace, analyze, output, run_rules};
+use tangle_core::baseline::{self, Baseline, Comparison};
+use tangle_core::config::Ratchet;
+use tangle_core::{
+    Finding, Language, Project, Rule, RuleInfo, Severity, Workspace, analyze, exempt, output, run_rules,
+};
 
 #[derive(Parser)]
 #[command(
@@ -34,7 +37,7 @@ enum Command {
         /// Treat unresolved imports as findings (`unresolved-import`).
         #[arg(long)]
         strict: bool,
-        /// Run only these rule ids (repeatable, or comma-separated).
+        /// Run only these rule ids or families (`graph`, `shape`), repeatable or comma-separated.
         #[arg(long, value_delimiter = ',')]
         only: Vec<String>,
         /// Config file (defaults to `<path>/tangle.toml` when present).
@@ -48,13 +51,17 @@ enum Command {
         #[arg(long)]
         no_baseline: bool,
     },
-    /// Accept the current findings: write them to a baseline file.
+    /// Accept the current findings: write them to a baseline file. With `--lower`, only lower
+    /// or drop the entries above what is measured (and the matching ceilings); never add one.
     Baseline {
         #[arg(default_value = ".")]
         path: PathBuf,
         /// Baseline file (defaults to `<path>/tangle-baseline.json`).
         #[arg(short, long)]
         output: Option<PathBuf>,
+        /// Lower or drop stale entries only; new and worsened findings stay failing.
+        #[arg(long)]
+        lower: bool,
         /// Include `unresolved-import` findings.
         #[arg(long)]
         strict: bool,
@@ -94,13 +101,21 @@ fn languages() -> Vec<Box<dyn Language>> {
     ]
 }
 
-fn rules(strict: bool) -> Vec<Box<dyn Rule>> {
-    let mut rules = tangle_rules::default_rules();
+/// Every rule plugin with the family `--only` selects it by.
+fn rules(strict: bool) -> Vec<(&'static str, Box<dyn Rule>)> {
+    let mut rules: Vec<(&'static str, Box<dyn Rule>)> = tangle_rules::default_rules()
+        .into_iter()
+        .map(|r| ("graph", r))
+        .collect();
     if strict {
-        rules.push(Box::new(tangle_rules::UnresolvedImports));
+        rules.push(("graph", Box::new(tangle_rules::UnresolvedImports)));
     }
+    rules.extend(tangle_shape::default_rules().into_iter().map(|r| ("shape", r)));
     rules
 }
+
+/// Rule ids that are not plugins: exemption and baseline findings.
+const META_RULES: [RuleInfo; 3] = [exempt::UNCITED, exempt::UNUSED, baseline::RULE];
 
 fn main() -> ExitCode {
     match run(Cli::parse()) {
@@ -126,30 +141,43 @@ fn run(cli: Cli) -> Result<ExitCode> {
             baseline: baseline_path,
             no_baseline,
         } => {
-            let (ws, findings, infos) = check(&path, config.as_deref(), strict, &only, &lang_refs)?;
+            let run = check(&path, config.as_deref(), strict, &only, &lang_refs)?;
             let baseline_path = match baseline_path {
                 Some(p) => Some(p),
                 None if no_baseline => None,
-                None => Some(ws.root().join(baseline::DEFAULT_FILE)).filter(|p| p.is_file()),
+                None => Some(run.ws.root().join(baseline::DEFAULT_FILE)).filter(|p| p.is_file()),
             };
-            let (findings, summary) = match &baseline_path {
+            let mut summary = Vec::new();
+            if run.exempted > 0 {
+                summary.push(format!("{} findings exempted permanently", run.exempted));
+            }
+            let findings = match &baseline_path {
                 Some(p) => {
-                    let cmp = Baseline::load(p)?.compare(findings);
-                    let mut summary = format!(
-                        "tangle: {} findings accepted by the baseline {}",
+                    let ratchet = run.ws.config().baseline.ratchet;
+                    let cmp = run.compare(&Baseline::load(p)?);
+                    summary.push(format!(
+                        "{} findings accepted by the baseline {}",
                         cmp.baselined,
                         p.display()
-                    );
-                    if !cmp.fixed.is_empty() {
-                        summary.push_str(&format!(
-                            "; {} baselined findings are fixed (run `tangle baseline` to refresh it)",
+                    ));
+                    if ratchet == Ratchet::Lenient && !cmp.fixed.is_empty() {
+                        summary.push(format!(
+                            "{} baselined findings are fixed (run `tangle baseline` to refresh it)",
                             cmp.fixed.len()
                         ));
                     }
-                    (cmp.reported, Some(summary))
+                    let mut reported = cmp.reported.clone();
+                    if run.selected(baseline::RULE.id) {
+                        reported.extend(cmp.stale_findings());
+                        reported.extend(run.ceiling_findings(&Baseline::load(p)?));
+                    }
+                    reported
                 }
-                None => (findings, None),
+                None => run.findings.clone(),
             };
+            let summary = (!summary.is_empty()).then(|| format!("tangle: {}", summary.join("; ")));
+            let ws = &run.ws;
+            let infos = &run.infos;
             let rendered = match format {
                 Format::Text => {
                     let mut t = output::text(ws.built_graph(), &findings);
@@ -159,7 +187,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
                     }
                     t
                 }
-                Format::Sarif => serde_json::to_string_pretty(&output::sarif(&findings, &infos))?,
+                Format::Sarif => serde_json::to_string_pretty(&output::sarif(&findings, infos))?,
                 Format::Json => serde_json::to_string_pretty(&output::json(ws.built_graph(), &findings))?,
             };
             emit(&rendered, out_path)?;
@@ -172,14 +200,43 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Baseline {
             path,
             output: out_path,
+            lower,
             strict,
             config,
         } => {
-            let (ws, findings, _) = check(&path, config.as_deref(), strict, &[], &lang_refs)?;
-            let out = out_path.unwrap_or_else(|| ws.root().join(baseline::DEFAULT_FILE));
-            let b = Baseline::from_findings(&findings);
+            let run = check(&path, config.as_deref(), strict, &[], &lang_refs)?;
+            let out = out_path.unwrap_or_else(|| run.ws.root().join(baseline::DEFAULT_FILE));
+            if !lower {
+                let mut b = Baseline::from_findings(&run.findings);
+                if out.is_file() {
+                    b = b.with_reasons_from(&Baseline::load(&out)?);
+                }
+                b.save(&out)?;
+                println!("tangle: wrote {} entries to {}", b.findings.len(), out.display());
+                print_totals(&b);
+                return Ok(ExitCode::SUCCESS);
+            }
+            let old = Baseline::load(&out)?;
+            let cmp = run.compare(&old);
+            let b = old.lowered(&cmp.stale);
             b.save(&out)?;
-            println!("tangle: wrote {} findings to {}", b.findings.len(), out.display());
+            println!(
+                "tangle: lowered {} entries in {} ({} left)",
+                cmp.stale.len(),
+                out.display(),
+                b.findings.len()
+            );
+            lower_ceilings(&run.ws, &b)?;
+            for f in &cmp.reported {
+                eprintln!("{}: {}: {}", f.location.file.display(), f.rule_id, f.message);
+            }
+            if !cmp.reported.is_empty() {
+                eprintln!(
+                    "tangle: {} findings are new or worsened: `--lower` never adds or raises an entry",
+                    cmp.reported.len()
+                );
+                return Ok(ExitCode::from(1));
+            }
             Ok(ExitCode::SUCCESS)
         }
         Command::Metrics { path, config } => {
@@ -198,8 +255,10 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Rules => {
-            for rule in rules(true) {
-                for info in rule.rules() {
+            let plugins = rules(true);
+            let infos = plugins.iter().flat_map(|(_, r)| r.rules()).chain(META_RULES);
+            {
+                for info in infos {
                     println!(
                         "{:<20} {:<8} {}",
                         info.id,
@@ -213,40 +272,153 @@ fn run(cli: Cli) -> Result<ExitCode> {
     }
 }
 
-/// Open the workspace at `path` and run the rules.
+/// One `tangle check` run: the workspace, the findings after permanent exemptions, and which
+/// rules ran.
+struct Run<'a> {
+    ws: Workspace<'a>,
+    findings: Vec<Finding>,
+    infos: Vec<RuleInfo>,
+    exempted: usize,
+}
+
+impl Run<'_> {
+    fn selected(&self, id: &str) -> bool {
+        self.infos.iter().any(|i| i.id == id)
+    }
+
+    /// Compare with a baseline, holding only the entries of rules that ran.
+    fn compare(&self, b: &Baseline) -> Comparison {
+        let mut held = b.clone();
+        held.findings.retain(|e| self.selected(&e.rule_id));
+        held.compare(self.findings.clone(), self.ws.config().baseline.ratchet)
+    }
+
+    fn ceiling_findings(&self, b: &Baseline) -> Vec<Finding> {
+        let ceilings = self
+            .ws
+            .config()
+            .baseline
+            .ceiling
+            .iter()
+            .filter(|(rule, _)| self.selected(rule))
+            .map(|(r, c)| (r.clone(), *c))
+            .collect();
+        let file = self
+            .ws
+            .project()
+            .config_file()
+            .unwrap_or(std::path::Path::new("tangle.toml"));
+        b.ceiling_findings(&ceilings, file)
+    }
+}
+
+/// Open the workspace at `path`, run the rules and apply permanent exemptions.
 fn check<'a>(
     path: &std::path::Path,
     config: Option<&std::path::Path>,
     strict: bool,
     only: &[String],
     langs: &[&'a dyn Language],
-) -> Result<(Workspace<'a>, Vec<Finding>, Vec<RuleInfo>)> {
+) -> Result<Run<'a>> {
     let project = Project::open(path, config)?;
-    let all_ids: Vec<&str> = rules(true).iter().flat_map(|r| r.rules()).map(|i| i.id).collect();
-    if let Some(bad) = only.iter().find(|id| !all_ids.contains(&id.as_str())) {
-        anyhow::bail!("--only: unknown rule id `{bad}` (known: {})", all_ids.join(", "));
+    let all = rules(true);
+    let all_infos: Vec<(&str, RuleInfo)> = all
+        .iter()
+        .flat_map(|(family, r)| r.rules().into_iter().map(move |i| (*family, i)))
+        .chain(META_RULES.iter().map(|i| ("meta", *i)))
+        .collect();
+    let all_ids: Vec<&str> = all_infos.iter().map(|(_, i)| i.id).collect();
+    for o in only {
+        if !all_ids.contains(&o.as_str()) && !["graph", "shape"].contains(&o.as_str()) {
+            anyhow::bail!(
+                "--only: unknown rule id or family `{o}` (families: graph, shape; rules: {})",
+                all_ids.join(", ")
+            );
+        }
     }
-    let selected = |id: &str| only.is_empty() || only.iter().any(|o| o == id);
-    let rule_set: Vec<Box<dyn Rule>> = rules(strict || only.iter().any(|o| o == "unresolved-import"))
+    // Exemption and baseline findings always run: they judge only the rules that ran.
+    let selected =
+        |family: &str, id: &str| family == "meta" || only.is_empty() || only.iter().any(|o| o == id || o == family);
+    let infos: Vec<RuleInfo> = all_infos
+        .iter()
+        .filter(|(family, i)| selected(family, i.id))
+        .map(|(_, i)| *i)
+        .collect();
+    let rule_set: Vec<(&str, Box<dyn Rule>)> = rules(strict || only.iter().any(|o| o == "unresolved-import"))
         .into_iter()
-        .filter(|r| r.rules().iter().any(|i| selected(i.id)))
+        .filter(|(family, r)| r.rules().iter().any(|i| selected(family, i.id)))
         .collect();
-    let rule_refs: Vec<&dyn Rule> = rule_set.iter().map(|r| r.as_ref()).collect();
-    let infos: Vec<RuleInfo> = rule_refs
+    let rule_refs: Vec<&dyn Rule> = rule_set.iter().map(|(_, r)| r.as_ref()).collect();
+    let known: Vec<(&str, &[&str])> = all_infos
         .iter()
-        .flat_map(|r| r.rules())
-        .filter(|i| selected(i.id))
-        .collect();
-    let known: Vec<(&str, &[&str])> = rules(true)
-        .iter()
-        .flat_map(|r| r.rules())
-        .map(|i| (i.id, i.options))
+        .filter(|(f, _)| *f != "meta")
+        .map(|(_, i)| (i.id, i.options))
         .collect();
     project.config.validate(&known)?;
     let ws = Workspace::new(project, langs.to_vec());
     let mut findings = run_rules(&ws, &rule_refs)?;
-    findings.retain(|f| selected(&f.rule_id));
-    Ok((ws, findings, infos))
+    let is_selected = |id: &str| infos.iter().any(|i| i.id == id);
+    findings.retain(|f| is_selected(&f.rule_id));
+    let outcome = exempt::apply(ws.project(), findings, &all_ids, &is_selected)?;
+    let mut findings = outcome.kept;
+    findings.extend(outcome.problems.into_iter().filter(|f| is_selected(&f.rule_id)));
+    findings.sort_by(|a, b| {
+        (&a.location.file, a.location.span, &a.rule_id).cmp(&(&b.location.file, b.location.span, &b.rule_id))
+    });
+    Ok(Run {
+        ws,
+        findings,
+        infos,
+        exempted: outcome.exempted,
+    })
+}
+
+/// Print each rule's entry total, for `[baseline.ceiling]`.
+fn print_totals(b: &Baseline) {
+    for (rule, total) in b.totals() {
+        println!("  {rule}: {total}");
+    }
+}
+
+/// Lower each `[baseline.ceiling]` value in the config file to its rule's new total, keeping
+/// the file's formatting. A ceiling is never raised.
+fn lower_ceilings(ws: &Workspace<'_>, b: &Baseline) -> Result<()> {
+    let ceilings = &ws.config().baseline.ceiling;
+    if ceilings.is_empty() {
+        return Ok(());
+    }
+    let Some(rel) = ws.project().config_file() else {
+        return Ok(());
+    };
+    let path = ws.root().join(rel);
+    let text = std::fs::read_to_string(&path).with_context(|| format!("cannot read {}", path.display()))?;
+    let mut doc: toml_edit::DocumentMut = text.parse().with_context(|| format!("invalid {}", path.display()))?;
+    let totals = b.totals();
+    let mut changed = false;
+    if let Some(table) = doc
+        .get_mut("baseline")
+        .and_then(|t| t.get_mut("ceiling"))
+        .and_then(|t| t.as_table_like_mut())
+    {
+        for (rule, &ceiling) in ceilings {
+            let total = totals.get(rule).copied().unwrap_or(0);
+            if total < ceiling
+                && let Some(item) = table.get_mut(rule)
+            {
+                let decor = item.as_value().map(|v| v.decor().clone());
+                *item = toml_edit::value(total as i64);
+                if let (Some(d), Some(v)) = (decor, item.as_value_mut()) {
+                    *v.decor_mut() = d;
+                }
+                println!("tangle: lowered [baseline.ceiling] {rule} from {ceiling} to {total}");
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        std::fs::write(&path, doc.to_string()).with_context(|| format!("cannot write {}", path.display()))?;
+    }
+    Ok(())
 }
 
 fn emit(text: &str, path: Option<PathBuf>) -> Result<()> {

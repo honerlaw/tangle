@@ -253,11 +253,24 @@ fn baseline_accepts_existing_findings_and_fails_on_regressions() {
         "{text}"
     );
 
-    // Fixed: exit 0, and the baseline is reported as stale.
+    // Fixed: the exact ratchet fails on the stale entry, so its headroom cannot be reused.
     write(&dir, &[("b.ts", "export const b = 1;\n")]);
+    let (code, text) = check(&dir);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("baseline stale: it holds `cycle-runtime` at 2"), "{text}");
+
+    // The lenient ratchet only reports it as fixed.
+    write(&dir, &[("tangle.toml", "[baseline]\nratchet = \"lenient\"\n")]);
     let (code, text) = check(&dir);
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("1 baselined findings are fixed"), "{text}");
+
+    // `baseline --lower` drops the stale entry, and the exact check passes again.
+    std::fs::remove_file(dir.join("tangle.toml")).unwrap();
+    let out = tangle().args(["baseline", "--lower"]).arg(&dir).output().unwrap();
+    assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
+    let (code, text) = check(&dir);
+    assert_eq!(code, Some(0), "{text}");
 
     // --no-baseline reports everything again.
     let out = tangle().args(["check", "--no-baseline"]).arg(&dir).output().unwrap();

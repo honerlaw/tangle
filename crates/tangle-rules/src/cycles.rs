@@ -131,6 +131,7 @@ fn report(
         fingerprint: fingerprint(info.id, &parts),
         metric: Some(scc.len() as f64),
         members: parts,
+        quantity: None,
     }
 }
 

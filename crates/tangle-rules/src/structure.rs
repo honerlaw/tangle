@@ -105,6 +105,7 @@ fn finding(info: &RuleInfo, severity: Severity, module: &Module, kind: &str, mes
         fingerprint: fingerprint(info.id, &[kind.to_string(), path]),
         metric: Some(metric),
         members: Vec::new(),
+        quantity: None,
     }
 }
 

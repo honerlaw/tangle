@@ -59,6 +59,8 @@ const PLACEHOLDERS: &[&str] = &[
 ];
 /// What may sit between a comment opener and the marker: `//`, `#`, `/*`, `*`, `<!--`, `--`, `;`.
 const COMMENT_OPENERS: &[&str] = &["//", "#", "/*", "*", "<!--", "--", ";"];
+/// Extensions read as Markdown, where only `<!--` opens a comment.
+const MARKDOWN: &[&str] = &["md", "mdx", "markdown"];
 
 /// One inline `tangle: allow`.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -250,8 +252,19 @@ fn scan_inline(project: &Project) -> Vec<Inline> {
                 return here;
             }
             let text = String::from_utf8_lossy(&bytes);
+            let markdown = rel
+                .extension()
+                .and_then(|e| e.to_str())
+                .is_some_and(|e| MARKDOWN.contains(&e));
             for (i, line) in text.lines().enumerate() {
-                if let Some(directive) = parse_directive(line) {
+                // In Markdown only an HTML comment is a comment: a fenced code example that
+                // shows the syntax is documentation.
+                let parsed = if markdown {
+                    parse_directive_after(line, &["<!--"])
+                } else {
+                    parse_directive(line)
+                };
+                if let Some(directive) = parsed {
                     here.push(Inline {
                         file: rel.clone(),
                         line: i as u32 + 1,
@@ -270,10 +283,15 @@ fn scan_inline(project: &Project) -> Vec<Inline> {
 /// follow a comment opener (`//`, `#`, `/*`, `*`, `<!--`, `--`, `;`) outside any string or
 /// code span, so prose and string literals that mention the syntax are not directives.
 pub fn parse_directive(line: &str) -> Option<Directive> {
+    parse_directive_after(line, COMMENT_OPENERS)
+}
+
+/// [`parse_directive`] with the comment openers a file type allows.
+fn parse_directive_after(line: &str, openers: &[&str]) -> Option<Directive> {
     let marker = std::str::from_utf8(MARKER).expect("ascii marker");
     let at = line.find(marker)?;
     let before = line[..at].trim();
-    if !COMMENT_OPENERS.iter().any(|o| before.ends_with(o)) {
+    if !openers.iter().any(|o| before.ends_with(o)) {
         return None;
     }
     // Inside a string literal or a code span (an odd number of quotes or backticks before
@@ -460,6 +478,12 @@ mod tests {
         assert_eq!(parse_directive("let s = \"# tangle: allow x\";"), None);
         assert_eq!(parse_directive("//!   `// tangle: allow <rule>`"), None);
         assert!(parse_directive("x = \"a\"  # tangle: allow file-length permanent: a b c").is_some());
+        // Markdown: an HTML comment is a directive, a code example is not.
+        assert!(parse_directive_after("<!-- tangle: allow x permanent: a b c -->", &["<!--"]).is_some());
+        assert_eq!(
+            parse_directive_after("// tangle: allow x permanent: a b c", &["<!--"]),
+            None
+        );
     }
 
     #[test]

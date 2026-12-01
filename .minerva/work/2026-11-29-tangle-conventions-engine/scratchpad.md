@@ -38,7 +38,7 @@
 
 - **Exemptions (core `exempt.rs`), design choices inside the approved approach:**
   - An inline `tangle: allow <rule>[, <rule>] permanent: <reason> (<record>)` covers findings of its rules on its own line or the next.
-  - It counts only directly after a comment opener and outside a string or code span, judged by an odd count of unescaped `"` or backticks before it. Without that, tangle's own docs and tests (which spell out the syntax) read as directives.
+  - It counts only directly after a comment opener and outside a string or code span, judged by an odd count of unescaped `"` or backticks before it. Without that, tangle's own docs and tests (which spell out the syntax) read as directives. → promoted to .minerva/knowledge/2026-12-01-decision-permanent-exemptions-cite-a-record-and-must-exempt-something.md
   - An uncited exemption exempts nothing and is reported as `suppression-uncited`.
   - An exemption that exempts nothing is `suppression-unused`, reported only when all its rules ran (so `--only` never makes one look unused).
   - Rule-native directives (`noqa`, `eslint-disable`, …) wait for phase 3/4, when tangle runs those tools.
@@ -49,22 +49,44 @@
   - The `baseline` rule id carries both stale entries and ceiling mismatches.
   - v1 files still load (serde aliases `rule_id` / `fingerprint`).
   - Entries carry an optional hand-written `reason`, kept through `--lower` and through a full `tangle baseline` rewrite. Seekless's copied-code baseline gives every accepted pair a reason.
-  - `--lower` also lowers `[baseline.ceiling]` in place (toml_edit), never raising it.
+  - `--lower` also lowers `[baseline.ceiling]` in place (toml_edit), never raising it. → promoted to .minerva/knowledge/2026-12-01-decision-pending-findings-are-held-by-an-exact-ratchet.md
 - **`file-length` findings have no metric.** A metric would let lenient mode flag growth, but every edit of a long file would move its exact entry. This matches seekless's allowlist, which pins presence, not line counts.
 - **Shape rules are opt-in** (off until `[rules.<id>]` exists): each one encodes one repo's convention.
 - **one-export TS, checked against the real rule** (`@onerlaw/agentic-eslint-plugin` 0.2.0, ESLint 9.39.4):
   - A 29-case matrix is committed as `crates/tangle-shape/tests/fixtures/one-export-ts/` with ESLint's own counts. The counts were measured by appending a sentinel export, so 0 and 1 show.
   - The one miss on the first pass: ESLint also counts exports inside a `namespace` body. Fixed.
-  - On seekless 60b70948c (the rule's files and ignores, with no allowlist), ESLint and tangle flag the same 20 files with identical counts: ESLint 10.2 s, tangle 1.7 s.
+  - On seekless 60b70948c (the rule's files and ignores, with no allowlist), ESLint and tangle flag the same 20 files with identical counts: ESLint 10.2 s, tangle 1.7 s. → promoted to .minerva/knowledge/2026-12-01-pattern-read-a-lint-rules-exact-count-with-a-sentinel.md
 - **one-export Python:** tangle and `test_one_export.py`'s regex give identical per-file counts on all 1,697 pipeline files that have one.
 - **file-length:**
   - `count = "code"` agrees with ESLint `max-lines` (skipBlankLines, skipComments) on 10,858 seekless TS files.
   - It differed in two ways first:
     - `global.d.ts` is git-ignored, so tangle never reads it. This is by design.
-    - A file with NUL bytes. Tree-sitter's lexers treat NUL as end of input, which ended a comment early. NULs are now replaced with spaces before parsing (same width).
+    - A file with NUL bytes. Tree-sitter's lexers treat NUL as end of input, which ended a comment early. NULs are now replaced with spaces before parsing (same width). → promoted to .minerva/knowledge/2026-12-01-constraint-tree-sitter-ends-a-comment-at-a-nul-byte.md
   - `count = "all"` agrees with `str.splitlines()` on all 2,167 pipeline `.py` files.
 - **copied-code on seekless (jscpd's scanned paths and ignores, ts/tsx/py, 100 tokens):**
   - 2.3 s at 169 MB RSS, against jscpd's ~25 s.
   - It finds all 5 pairs in seekless's jscpd baseline, which settles the proposal's open question on copied-code coverage.
   - Plus one real TS↔TSX copy (`use-recruiter-chat.ts` / `recruiter-chat-context.tsx`), which jscpd never compares across formats.
-  - The first run also paired `build-location-fields.ts` with `_us_states.py`: the same state-name list, but code cannot be shared across languages. Tokens now carry their language family (TS/TSX/JS together; Python; Rust), so windows never match across families.
+  - The first run also paired `build-location-fields.ts` with `_us_states.py`: the same state-name list, but code cannot be shared across languages. Tokens now carry their language family (TS/TSX/JS together; Python; Rust), so windows never match across families. → promoted to .minerva/knowledge/2026-12-01-decision-copied-code-anchors-to-the-first-copy-within-a-language-family.md
+- **`tangle: allow-file`** was added after the first CLI test: `one-export` points at the extra export, so a header comment could not reach it.
+- **Meta findings run under every `--only`.** `suppression-*` and `baseline` once dropped out under `--only shape`, and an uncited directive passed.
+- **`paths = ["."]`** expanded to `./**`, which matches nothing, so the lorestrom run errored. `.` now means the whole project and a leading `./` is dropped.
+- **Seekless phase 2 check, 2026-12-01, at seekless 60b70948c.** The config is the scratchpad's `seekless-phase2.toml`, and the mutation script `mutate-phase2.sh`.
+  - The ported config agrees with today's gates:
+    - TypeScript file-length: 0 findings (ESLint passes).
+    - Python file-length: 21 findings, all on the test's allowlist. 4 allowlist entries no longer violate.
+    - one-export: 20 findings, all on ESLint's `allow`. 6 `allow` entries no longer violate.
+    - copied-code: 6 pairs.
+  - The three shape rules took 3.0 s. A full check with the phase 1 bans plus the phase 2 shape rules took 4.4 s on 8 cores (criterion: 15 s or less).
+  - Scratch clone with a freshly measured baseline: clean, then 15 of 15 cases right.
+    - Caught: second exported arrow; local export list; a baselined file gaining a third export (worsened); second public Python def; a TS file growing past 200 code lines; a Python file growing past 200 lines; a new copied pair (an untracked file); a baselined pair growing; a baselined pair shrinking (stale); an uncited inline allow.
+    - Clean: data and type exports; a re-export; a private def and a class; comments and blank lines in TS; growth of a file still under the cap.
+- **Lorestrom phase 2 check, 2026-12-01, at lorestrom 0cf6261.**
+  - one-export and max-lines agree with ESLint (`allow: ["/index.ts"]`, same ignores): 0 findings each. ESLint also linted the git-ignored `.lorestrom/worktrees/`, which tangle never reads.
+  - copied-code at 50 tokens finds one copy jscpd misses: a 51-token session setup shared by `apps/server/test/e2e.test.ts` and `webhooks.test.ts`. It is real, and tangle's template-string tokens are finer than Prism's.
+  - The full check against a fresh baseline is clean in 0.38 s, with only `git` on `PATH` (no sh, Python, uv, Go or Node).
+  - A clone with 3 planted violations (second export, a file past 200 code lines, a new copied file): 3 of 3 caught, and clean after reverting.
+- **For the seekless adoption unit:**
+  - The 10 stale allowlist entries drop out with a fresh baseline.
+  - The copied-code ceiling is re-measured: 843 tangle tokens over 6 pairs, against jscpd's 1031.
+  - Decide per allowlist entry: an `[[exemptions]]` entry with a cited record, or a pending baseline entry.

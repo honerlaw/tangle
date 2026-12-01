@@ -58,8 +58,13 @@ impl FileSet {
     }
 }
 
-/// A plain directory (no glob characters) means the files under it.
+/// A plain directory (no glob characters) means the files under it; `.` is the whole project.
+/// Paths are project-relative, so a leading `./` is dropped.
 fn expand(p: &str) -> Vec<String> {
+    let p = p.strip_prefix("./").unwrap_or(p);
+    if p.is_empty() || p == "." {
+        return vec!["**".to_string()];
+    }
     if p.contains(['*', '?', '[', '{']) {
         vec![p.to_string()]
     } else {
@@ -74,4 +79,17 @@ fn globs(rule: &str, patterns: &[String]) -> Result<GlobSet> {
         b.add(Glob::new(p).with_context(|| format!("invalid glob {p:?} in [rules.{rule}]"))?);
     }
     Ok(b.build()?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn plain_paths_mean_directories() {
+        let set = FileSet::new("t", &[".".into()], &[]).unwrap();
+        assert!(set.matches(Path::new("a/b.ts")));
+        let set = FileSet::new("t", &["./src".into()], &[]).unwrap();
+        assert!(set.matches(Path::new("src/a.ts")) && !set.matches(Path::new("srcx/a.ts")));
+    }
 }

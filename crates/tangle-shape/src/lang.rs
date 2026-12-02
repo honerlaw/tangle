@@ -38,13 +38,18 @@ impl Lang {
         matches!(self, Lang::TypeScript | Lang::Tsx)
     }
 
-    pub fn parse(self, source: &str) -> Option<Tree> {
-        let language: tree_sitter::Language = match self {
+    /// The tree-sitter grammar.
+    pub fn grammar(self) -> tree_sitter::Language {
+        match self {
             Lang::TypeScript => tree_sitter_typescript::LANGUAGE_TYPESCRIPT.into(),
             Lang::Tsx => tree_sitter_typescript::LANGUAGE_TSX.into(),
             Lang::Python => tree_sitter_python::LANGUAGE.into(),
             Lang::Rust => tree_sitter_rust::LANGUAGE.into(),
-        };
+        }
+    }
+
+    pub fn parse(self, source: &str) -> Option<Tree> {
+        let language = self.grammar();
         let mut parser = Parser::new();
         parser.set_language(&language).ok()?;
         // Tree-sitter's lexers read a NUL byte as the end of input, which would end a comment

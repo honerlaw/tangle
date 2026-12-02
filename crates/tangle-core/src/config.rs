@@ -32,6 +32,12 @@ pub struct Config {
     pub exemptions: Vec<Exemption>,
     #[serde(default)]
     pub baseline: BaselineConfig,
+    /// Declarative checks (`[[checks]]`), each read by the kind it names.
+    #[serde(default)]
+    pub checks: Vec<toml::Table>,
+    /// Outside and native tools (`[external.<tool>]`), read by the external runner.
+    #[serde(default)]
+    pub external: BTreeMap<String, toml::Table>,
 }
 
 /// Where permanent exemptions cite their records by default.

@@ -72,9 +72,9 @@ impl Rule for OneExport {
         let o: Options = ctx.options(ONE_EXPORT.id)?;
         let mut exclude = o.exclude.clone();
         exclude.extend(ALWAYS_SKIPPED.iter().map(|s| s.to_string()));
-        let set = FileSet::new(ONE_EXPORT.id, &o.paths, &exclude)?;
+        let set = FileSet::new(&format!("[rules.{}]", ONE_EXPORT.id), &o.paths, &exclude)?;
         let project = ws.project();
-        let files = set.select(ONE_EXPORT.id, ws.files(), |f| {
+        let files = set.select(ws.files(), |f| {
             Lang::for_path(f).is_some_and(|l| l != Lang::Rust) && !project.is_test(f)
         })?;
         let findings: Vec<Option<Finding>> = files

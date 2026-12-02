@@ -2,7 +2,7 @@
 //! everything under it) minus `exclude` globs, each `paths` entry required to match a file.
 
 use anyhow::{Context, Result};
-use globset::{Glob, GlobSet, GlobSetBuilder};
+use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use std::path::{Path, PathBuf};
 use tangle_core::{RuleContext, RuleInfo, Severity};
 
@@ -14,12 +14,26 @@ pub fn opted_in(ctx: &RuleContext<'_>, info: &RuleInfo) -> Option<Severity> {
 
 /// A `paths`/`exclude` pair over the workspace's files.
 pub struct FileSet {
+    /// Who configured it, for errors: `[rules.file-length]`, `check \`x\``.
+    owner: String,
     paths: Vec<(String, GlobSet)>,
     exclude: GlobSet,
 }
 
 impl FileSet {
-    pub fn new(rule: &str, paths: &[String], exclude: &[String]) -> Result<Self> {
+    /// `owner` names where the globs are configured, for error messages. `*` matches across
+    /// `/`, as everywhere else in the shape and graph rules.
+    pub fn new(owner: &str, paths: &[String], exclude: &[String]) -> Result<Self> {
+        Self::build(owner, paths, exclude, false)
+    }
+
+    /// Like [`FileSet::new`], but `*` and `?` stay within one path component, as in
+    /// `.gitignore`: declarative checks name exact places (`migrations/*.sql`).
+    pub fn per_component(owner: &str, paths: &[String], exclude: &[String]) -> Result<Self> {
+        Self::build(owner, paths, exclude, true)
+    }
+
+    fn build(owner: &str, paths: &[String], exclude: &[String], literal_separator: bool) -> Result<Self> {
         let paths = if paths.is_empty() {
             vec!["**".to_string()]
         } else {
@@ -27,10 +41,11 @@ impl FileSet {
         };
         let compiled = paths
             .iter()
-            .map(|p| Ok((p.clone(), globs(rule, &expand(p))?)))
+            .map(|p| Ok((p.clone(), globs(owner, &expand(p), literal_separator)?)))
             .collect::<Result<Vec<_>>>()?;
-        let exclude = globs(rule, exclude)?;
+        let exclude = globs(owner, exclude, literal_separator)?;
         Ok(FileSet {
+            owner: owner.to_string(),
             paths: compiled,
             exclude,
         })
@@ -42,16 +57,11 @@ impl FileSet {
 
     /// The selected files among `files`, failing when a `paths` entry selects none (a moved
     /// directory would otherwise pass on what is left).
-    pub fn select<'f>(
-        &self,
-        rule: &str,
-        files: &'f [PathBuf],
-        keep: impl Fn(&Path) -> bool,
-    ) -> Result<Vec<&'f PathBuf>> {
+    pub fn select<'f>(&self, files: &'f [PathBuf], keep: impl Fn(&Path) -> bool) -> Result<Vec<&'f PathBuf>> {
         let picked: Vec<&PathBuf> = files.iter().filter(|f| keep(f) && self.matches(f)).collect();
         for (raw, g) in &self.paths {
             if !picked.iter().any(|f| g.is_match(f)) {
-                anyhow::bail!("[rules.{rule}] paths entry {raw:?} matches no file it checks");
+                anyhow::bail!("{} paths entry {raw:?} matches no file it checks", self.owner);
             }
         }
         Ok(picked)
@@ -73,10 +83,15 @@ fn expand(p: &str) -> Vec<String> {
     }
 }
 
-fn globs(rule: &str, patterns: &[String]) -> Result<GlobSet> {
+fn globs(owner: &str, patterns: &[String], literal_separator: bool) -> Result<GlobSet> {
     let mut b = GlobSetBuilder::new();
     for p in patterns {
-        b.add(Glob::new(p).with_context(|| format!("invalid glob {p:?} in [rules.{rule}]"))?);
+        b.add(
+            GlobBuilder::new(p)
+                .literal_separator(literal_separator)
+                .build()
+                .with_context(|| format!("invalid glob {p:?} in {owner}"))?,
+        );
     }
     Ok(b.build()?)
 }
@@ -87,9 +102,9 @@ mod tests {
 
     #[test]
     fn plain_paths_mean_directories() {
-        let set = FileSet::new("t", &[".".into()], &[]).unwrap();
+        let set = FileSet::new("[rules.t]", &[".".into()], &[]).unwrap();
         assert!(set.matches(Path::new("a/b.ts")));
-        let set = FileSet::new("t", &["./src".into()], &[]).unwrap();
+        let set = FileSet::new("[rules.t]", &["./src".into()], &[]).unwrap();
         assert!(set.matches(Path::new("src/a.ts")) && !set.matches(Path::new("srcx/a.ts")));
     }
 }

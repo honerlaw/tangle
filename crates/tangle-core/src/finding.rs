@@ -69,6 +69,26 @@ pub struct RuleInfo {
     pub options: &'static [&'static str],
 }
 
+impl RuleInfo {
+    /// Whether findings with `rule_id` belong to this rule. An id ending in `/` names a
+    /// family whose checks are only known at run time (an outside tool's: `eslint/` covers
+    /// `eslint/no-console`); any other id covers itself.
+    pub fn covers(&self, rule_id: &str) -> bool {
+        match self.id.strip_suffix('/') {
+            Some(family) => rule_id
+                .strip_prefix(family)
+                .and_then(|rest| rest.strip_prefix('/'))
+                .is_some_and(|check| !check.is_empty()),
+            None => self.id == rule_id,
+        }
+    }
+}
+
+/// Whether some rule in `infos` covers `rule_id`.
+pub fn covered(infos: &[RuleInfo], rule_id: &str) -> bool {
+    infos.iter().any(|i| i.covers(rule_id))
+}
+
 /// A rule plugin. One plugin may report under several rule ids.
 pub trait Rule: Send + Sync {
     fn rules(&self) -> Vec<RuleInfo>;

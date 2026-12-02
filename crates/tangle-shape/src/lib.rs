@@ -8,7 +8,7 @@ mod copied_code;
 mod file_length;
 mod lang;
 mod one_export;
-mod select;
+pub mod select;
 
 pub use copied_code::{CopiedCode, Duplicate, detect as detect_copies};
 pub use file_length::FileLength;

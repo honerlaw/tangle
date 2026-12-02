@@ -64,8 +64,8 @@ impl Rule for FileLength {
         let mut jobs: Vec<(&PathBuf, &Limit)> = Vec::new();
         let mut taken = std::collections::BTreeSet::new();
         for limit in &o.limits {
-            let set = FileSet::new(FILE_LENGTH.id, &limit.paths, &limit.exclude)?;
-            for f in set.select(FILE_LENGTH.id, ws.files(), |_| true)? {
+            let set = FileSet::new(&format!("[rules.{}]", FILE_LENGTH.id), &limit.paths, &limit.exclude)?;
+            for f in set.select(ws.files(), |_| true)? {
                 if taken.insert(f) {
                     jobs.push((f, limit));
                 }

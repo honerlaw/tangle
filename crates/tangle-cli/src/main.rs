@@ -8,7 +8,7 @@ use std::process::ExitCode;
 use tangle_core::baseline::{self, Baseline, Comparison};
 use tangle_core::config::Ratchet;
 use tangle_core::{
-    Finding, Language, Project, Rule, RuleInfo, Severity, Workspace, analyze, exempt, output, run_rules,
+    Finding, Language, Project, Rule, RuleInfo, Severity, Workspace, analyze, covered, exempt, output, run_rules,
 };
 
 #[derive(Parser)]
@@ -37,7 +37,7 @@ enum Command {
         /// Treat unresolved imports as findings (`unresolved-import`).
         #[arg(long)]
         strict: bool,
-        /// Run only these rule ids or families (`graph`, `shape`), repeatable or comma-separated.
+        /// Run only these rule ids, tools or families (`graph`, `shape`, `declarative`, `external`), repeatable or comma-separated.
         #[arg(long, value_delimiter = ',')]
         only: Vec<String>,
         /// Config file (defaults to `<path>/tangle.toml` when present).
@@ -50,6 +50,9 @@ enum Command {
         /// Ignore any baseline and report every finding.
         #[arg(long)]
         no_baseline: bool,
+        /// How many outside tools run at once (default: one per core).
+        #[arg(long)]
+        jobs: Option<usize>,
     },
     /// Accept the current findings: write them to a baseline file. With `--lower`, only lower
     /// or drop the entries above what is measured (and the matching ceilings); never add one.
@@ -65,6 +68,9 @@ enum Command {
         /// Include `unresolved-import` findings.
         #[arg(long)]
         strict: bool,
+        /// How many outside tools run at once (default: one per core).
+        #[arg(long)]
+        jobs: Option<usize>,
         #[arg(long)]
         config: Option<PathBuf>,
     },
@@ -101,8 +107,16 @@ fn languages() -> Vec<Box<dyn Language>> {
     ]
 }
 
-/// Every rule plugin with the family `--only` selects it by.
-fn rules(strict: bool) -> Vec<(&'static str, Box<dyn Rule>)> {
+/// The `--only` families, besides rule ids.
+const FAMILIES: [&str; 4] = ["graph", "shape", "declarative", "external"];
+
+/// Every rule plugin with the family `--only` selects it by. Declarative checks come from the
+/// config, so they exist only when one is given.
+fn rules(
+    strict: bool,
+    config: Option<&tangle_core::Config>,
+    jobs: usize,
+) -> Result<Vec<(&'static str, Box<dyn Rule>)>> {
     let mut rules: Vec<(&'static str, Box<dyn Rule>)> = tangle_rules::default_rules()
         .into_iter()
         .map(|r| ("graph", r))
@@ -111,7 +125,16 @@ fn rules(strict: bool) -> Vec<(&'static str, Box<dyn Rule>)> {
         rules.push(("graph", Box::new(tangle_rules::UnresolvedImports)));
     }
     rules.extend(tangle_shape::default_rules().into_iter().map(|r| ("shape", r)));
-    rules
+    if let Some(config) = config {
+        let mut builtin: Vec<&str> = rules.iter().flat_map(|(_, r)| r.rules()).map(|i| i.id).collect();
+        builtin.extend(META_RULES.iter().map(|i| i.id));
+        if !strict {
+            builtin.push(tangle_rules::unresolved::UNRESOLVED.id);
+        }
+        rules.push(("declarative", Box::new(tangle_declare::from_config(config, &builtin)?)));
+        rules.push(("external", Box::new(tangle_external::from_config(config, jobs)?)));
+    }
+    Ok(rules)
 }
 
 /// Rule ids that are not plugins: exemption and baseline findings.
@@ -140,8 +163,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
             config,
             baseline: baseline_path,
             no_baseline,
+            jobs,
         } => {
-            let run = check(&path, config.as_deref(), strict, &only, &lang_refs)?;
+            let run = check(
+                &path,
+                config.as_deref(),
+                strict,
+                &only,
+                jobs.unwrap_or_else(default_jobs),
+                &lang_refs,
+            )?;
             let baseline_path = match baseline_path {
                 Some(p) => Some(p),
                 None if no_baseline => None,
@@ -203,8 +234,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
             lower,
             strict,
             config,
+            jobs,
         } => {
-            let run = check(&path, config.as_deref(), strict, &[], &lang_refs)?;
+            let run = check(
+                &path,
+                config.as_deref(),
+                strict,
+                &[],
+                jobs.unwrap_or_else(default_jobs),
+                &lang_refs,
+            )?;
             let out = out_path.unwrap_or_else(|| run.ws.root().join(baseline::DEFAULT_FILE));
             if !lower {
                 let mut b = Baseline::from_findings(&run.findings);
@@ -255,7 +294,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Rules => {
-            let plugins = rules(true);
+            let plugins = rules(true, None, 1)?;
             let infos = plugins.iter().flat_map(|(_, r)| r.rules()).chain(META_RULES);
             {
                 for info in infos {
@@ -283,7 +322,7 @@ struct Run<'a> {
 
 impl Run<'_> {
     fn selected(&self, id: &str) -> bool {
-        self.infos.iter().any(|i| i.id == id)
+        covered(&self.infos, id)
     }
 
     /// Compare with a baseline, holding only the entries of rules that ran.
@@ -318,48 +357,59 @@ fn check<'a>(
     config: Option<&std::path::Path>,
     strict: bool,
     only: &[String],
+    jobs: usize,
     langs: &[&'a dyn Language],
 ) -> Result<Run<'a>> {
     let project = Project::open(path, config)?;
-    let all = rules(true);
+    let all = rules(true, Some(&project.config), jobs)?;
     let all_infos: Vec<(&str, RuleInfo)> = all
         .iter()
         .flat_map(|(family, r)| r.rules().into_iter().map(move |i| (*family, i)))
         .chain(META_RULES.iter().map(|i| ("meta", *i)))
         .collect();
-    let all_ids: Vec<&str> = all_infos.iter().map(|(_, i)| i.id).collect();
+    // `--only` names a family, a rule id, or a tool (`eslint` for its `eslint/` checks).
+    let names = |i: &RuleInfo, o: &str| o == i.id || o == i.id.trim_end_matches('/');
     for o in only {
-        if !all_ids.contains(&o.as_str()) && !["graph", "shape"].contains(&o.as_str()) {
+        if !FAMILIES.contains(&o.as_str()) && !all_infos.iter().any(|(_, i)| names(i, o)) {
+            let ids: Vec<&str> = all_infos.iter().map(|(_, i)| i.id).collect();
             anyhow::bail!(
-                "--only: unknown rule id or family `{o}` (families: graph, shape; rules: {})",
-                all_ids.join(", ")
+                "--only: unknown rule id or family `{o}` (families: {}; rules: {})",
+                FAMILIES.join(", "),
+                ids.join(", ")
             );
         }
     }
     // Exemption and baseline findings always run: they judge only the rules that ran.
-    let selected =
-        |family: &str, id: &str| family == "meta" || only.is_empty() || only.iter().any(|o| o == id || o == family);
+    let selected = |family: &str, i: &RuleInfo| {
+        family == "meta" || only.is_empty() || only.iter().any(|o| o == family || names(i, o))
+    };
     let infos: Vec<RuleInfo> = all_infos
         .iter()
-        .filter(|(family, i)| selected(family, i.id))
+        .filter(|(family, i)| selected(family, i))
         .map(|(_, i)| *i)
         .collect();
-    let rule_set: Vec<(&str, Box<dyn Rule>)> = rules(strict || only.iter().any(|o| o == "unresolved-import"))
-        .into_iter()
-        .filter(|(family, r)| r.rules().iter().any(|i| selected(family, i.id)))
-        .collect();
+    let rule_set: Vec<(&str, Box<dyn Rule>)> = rules(
+        strict || only.iter().any(|o| o == "unresolved-import"),
+        Some(&project.config),
+        jobs,
+    )?
+    .into_iter()
+    .filter(|(family, r)| r.rules().iter().any(|i| selected(family, i)))
+    .collect();
     let rule_refs: Vec<&dyn Rule> = rule_set.iter().map(|(_, r)| r.as_ref()).collect();
+    // Only the built-in rules take a `[rules.<id>]` section.
     let known: Vec<(&str, &[&str])> = all_infos
         .iter()
-        .filter(|(f, _)| *f != "meta")
+        .filter(|(f, _)| matches!(*f, "graph" | "shape"))
         .map(|(_, i)| (i.id, i.options))
         .collect();
     project.config.validate(&known)?;
     let ws = Workspace::new(project, langs.to_vec());
     let mut findings = run_rules(&ws, &rule_refs)?;
-    let is_selected = |id: &str| infos.iter().any(|i| i.id == id);
+    let is_selected = |id: &str| covered(&infos, id);
     findings.retain(|f| is_selected(&f.rule_id));
-    let outcome = exempt::apply(ws.project(), findings, &all_ids, &is_selected)?;
+    let every: Vec<RuleInfo> = all_infos.iter().map(|(_, i)| *i).collect();
+    let outcome = exempt::apply(ws.project(), findings, &|id| covered(&every, id), &is_selected)?;
     let mut findings = outcome.kept;
     findings.extend(outcome.problems.into_iter().filter(|f| is_selected(&f.rule_id)));
     findings.sort_by(|a, b| {
@@ -419,6 +469,11 @@ fn lower_ceilings(ws: &Workspace<'_>, b: &Baseline) -> Result<()> {
         std::fs::write(&path, doc.to_string()).with_context(|| format!("cannot write {}", path.display()))?;
     }
     Ok(())
+}
+
+/// One job per core by default.
+fn default_jobs() -> usize {
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
 }
 
 fn emit(text: &str, path: Option<PathBuf>) -> Result<()> {

@@ -1,0 +1,19 @@
+[package]
+name = "tangle-declare"
+description = "tangle's declarative checks: parity, pattern, coverage and files"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+anyhow = "1.0.105"
+globset = "0.4.22"
+rayon = "1.12.0"
+regex = "1.13.2"
+serde = { version = "1.0.229", features = ["derive"] }
+tangle-core.workspace = true
+tangle-select.workspace = true
+tangle-shape.workspace = true
+toml = "1.2.3"

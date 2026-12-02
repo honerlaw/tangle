@@ -90,3 +90,36 @@
   - The 10 stale allowlist entries drop out with a fresh baseline.
   - The copied-code ceiling is re-measured: 843 tangle tokens over 6 pairs, against jscpd's 1031.
   - Decide per allowlist entry: an `[[exemptions]]` entry with a cited record, or a pending baseline entry.
+
+## Phase 3 log
+
+- **Engines (the proposal's open questions):**
+  - YAML/JSON: saphyr 0.4.1 (`MarkedYamlOwned`, YAML 1.2). JSON parses as YAML 1.2; TOML uses toml_edit spans. Every node carries a 1-based line.
+    - A block scalar's (`run: |`) span starts at its indicator, so its first content line is the indicator's line + 1.
+  - Code patterns: ast-grep-core 0.51.3 builds against tree-sitter 0.27 with tangle's own grammars (`impl Language` for a `Grammar(Lang)` wrapper). Python and Rust need the `µ` expando char.
+  - Python cannot spell an argument after a keyword argument, so `f($$$A, host=$V, $$$B)` never matches. "Passes `host=` anywhere" is `f($$$ARGS)` with `where = { ARGS = '(?:^|,\s*)host\s*=' }`. → promoted to .minerva/knowledge/2026-12-01-constraint-a-python-pattern-cannot-follow-a-keyword-argument.md
+- **Selector design:**
+  - Declarative globs are per component (`*` stays in one directory); shape and graph globs keep `*` crossing `/`. Without this, `packages/*` matched `packages/a/src`.
+  - `~` takes the keys of the node it follows (`$.mapping~`); the classification report's `.*~` notation was wrong for that.
+  - A subtree's value is its flow form (`{name: api}`), which made "compare a YAML object to a pinned one" (the report's [OBJ]) free.
+  - Filters gained `&&`/`||`, `!path`, and paths through arrays. Sides, `items`, `in`, `forbid` and `require` take a list of selectors (concatenated). Parity gained `multiset`; pattern checks gained `matches` for testing each value.
+- **Native linters on seekless 60b70948c** (8 cores; config is `[external.*]` in `seekless/tangle.toml` here):
+  - `--concurrency=auto` on ESLint oversubscribes the pool: root ESLint takes 52 s alone with it and 58 s without, but 130 s beside the other jobs. Dropped. → promoted to .minerva/knowledge/2026-12-01-constraint-a-linters-own-workers-oversubscribe-a-shared-pool.md
+  - `expo lint` caches ESLint results (`.expo/cache/eslint/`); that is why it took 3.4 s, against 61 s uncached. tangle now passes `--cache --cache-strategy content` (keyed on content and config, so CI's fresh checkout reuses it if cached).
+  - `expo lint` lints only `src`, `app` and `components` and fails on warnings, so ESLint roots take `{ dir, paths, warnings }`. Plain `eslint .` and `biome check` pass with warnings, so only errors are findings by default.
+  - Root `eslint .` walked the nested `.claude/worktrees` and `.minerva/worktrees` (git-ignored), linting other checkouts. tangle passes `--ignore-pattern` for every directory git ignores and drops reports outside the workspace.
+  - **Result: biome, ESLint ×2, ruff, ruff format, tsc ×6 and ty**:
+    - tangle, cold: 82 s, against about 140 s today cold (the sequential parts, with `expo lint --no-cache`);
+    - tangle, warm: 28 s, against 82 s today warm.
+    - ESLint and Biome give 0 findings, matching today's clean exits.
+  - tsc's 422 findings all come from stale `dist/` builds (`common/dist` Nov 25, `contract/dist` Apr 15). A repo builds its deps first, as seekless's `typecheck` script does; tangle never builds.
+  - Two tsconfigs over the same `src/` reported each error twice; identical reports are deduped.
+  - 318 `suppression-uncited` directives on seekless today: the adoption unit baselines them.
+  - `buf lint` and `db:manifest:check` are not native linters; they stay as scripts.
+- **Directives:** a Rust attribute counts only where the line's code begins; a JS directive only after a comment opener. Without that, tangle's own doc comment and a test's string literal read as `#[allow(` directives. Run on tangle itself with `[external.rustfmt]` and `[external.clippy]`, two real uncited allows remain (`large_enum_variant` in tangle-declare, `too_many_arguments` in bans.rs). tangle's own `tangle.toml` does not enable those tools, because CI already runs clippy.
+- **Seekless declarative ports** (`seekless/tangle.toml` and `seekless/mutate.py` in this unit, run at seekless 60b70948c on a `git clone --depth 1`):
+  - 57 checks replace about 41 pytest functions across 25 convention test files.
+  - All 58 historical mutations are caught (`mutate.py`: clean, each mutation fails with its check's id, restored clean).
+  - Graph + shape + declarative together: 5.1–5.5 s on 8 cores (criterion: 15 s or less). The secret scan over every file is the largest share.
+  - Plants the classification report got wrong: `"aerospace"` was already in the JEV vocabulary. Also, emptying a coverage `in` side trips its floor (exit 2), so the playwright digest check's `in` takes `min = 0` and reports a finding instead.
+  - `no-committed-secrets` excludes `test_no_committed_secrets.py`, whose fixtures are example credentials; the adoption unit deletes that file.

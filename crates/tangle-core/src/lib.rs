@@ -21,7 +21,7 @@ pub use analyze::analyze;
 pub use baseline::Baseline;
 pub use complexity::complexity;
 pub use config::Config;
-pub use finding::{Finding, RelatedLocation, Rule, RuleContext, RuleInfo, Severity, fingerprint, run_rules};
+pub use finding::{Finding, RelatedLocation, Rule, RuleContext, RuleInfo, Severity, covered, fingerprint, run_rules};
 pub use language::{
     Binding, FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Resolution,
 };

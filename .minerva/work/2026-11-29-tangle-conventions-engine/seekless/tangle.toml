@@ -1,0 +1,707 @@
+# Phase 1 port of seekless's import-linter contracts (packages/pipeline/pyproject.toml) and
+# ESLint no-restricted-imports blocks (eslint.config.mjs) to tangle.
+
+[rules.banned-edges]
+bans = [
+  # import-linter 1: untrusted execution tiers must not import the trusted coordinator.
+  { from-modules = [
+      "seekless_pipeline.crawl.box",
+      "seekless_pipeline.crawl.orchestrator",
+      "seekless_pipeline.crawl.crawlers",
+      "seekless_pipeline.crawl.enricher",
+      "seekless_pipeline.crawl.posting_reader",
+    ], to-modules = ["seekless_pipeline.crawl.coordinator"] },
+  # import-linter 2: the link reader must not reach anything holding credentials.
+  { from-modules = ["seekless_pipeline.link_reader", "seekless_pipeline.cli_link_reader", "seekless_pipeline.cli_link_reader_browser"], to-modules = [
+      "seekless_pipeline.crawl.coordinator",
+      "seekless_pipeline.crawl.db",
+      "seekless_pipeline.crawl.orchestrator",
+      "seekless_pipeline.shared.db",
+      "seekless_pipeline.index",
+    ] },
+  # import-linter 3: the coordinator must not import the render / execution tiers.
+  { from-modules = ["seekless_pipeline.crawl.coordinator"], to-modules = [
+      "seekless_pipeline.crawl.box",
+      "seekless_pipeline.crawl.orchestrator",
+      "seekless_pipeline.crawl.crawlers",
+      "seekless_pipeline.crawl.enricher",
+      "seekless_pipeline.crawl.posting_reader",
+    ] },
+  # import-linter 5: fleet tiers must not import the discovery service.
+  { from-modules = [
+      "seekless_pipeline.crawl.box",
+      "seekless_pipeline.crawl.coordinator",
+      "seekless_pipeline.crawl.orchestrator",
+      "seekless_pipeline.crawl.crawlers",
+      "seekless_pipeline.crawl.enricher",
+      "seekless_pipeline.crawl.posting_reader",
+    ], to-modules = ["seekless_pipeline.discover"], ignore = [
+      "seekless_pipeline.crawl.db.finish_posting_join -> seekless_pipeline.discover.insert_discovered_company",
+    ] },
+  # import-linter 6: credential-less workers hold no session, engine or OpenSearch client.
+  { from-modules = [
+      "seekless_pipeline.crawl.box",
+      "seekless_pipeline.crawl.enricher",
+      "seekless_pipeline.crawl.posting_reader",
+      "seekless_pipeline.cli_posting_reader",
+    ], to-modules = [
+      "seekless_pipeline.shared.db.session",
+      "seekless_pipeline.shared.db.get_session",
+      "seekless_pipeline.shared.db.get_async_session_local",
+      "seekless_pipeline.shared.db.get_engine",
+      "seekless_pipeline.shared.db.get_lane_engine",
+      "seekless_pipeline.shared.db.make_engine",
+      "seekless_pipeline.shared.db._session_state",
+      "seekless_pipeline.shared.db._async_url",
+      "seekless_pipeline.shared.db.configure_db_lanes",
+      "seekless_pipeline.shared.db.use_db_lane",
+      "seekless_pipeline.shared.db.run_in_db_lane",
+      "seekless_pipeline.index",
+    ], to-external = ["opensearchpy/**", "asyncpg/**"] },
+
+  # ESLint 1: smoke specs take the suite's `test`, never Playwright's own.
+  { from = ["packages/e2e/tests/**/*.{spec,test}.ts", "packages/e2e/tests/auth.setup.ts"], to-external = ["@playwright/test", "playwright/test"], names = ["test", "default"], allow-deferred = true, indirect = false, reason = "import `test` from the smoke fixture, which carries the challenge header" },
+  # ESLint 2: the font-owning primitives, the icon barrels and posthog-js.
+  { from = ["packages/frontend/src/**/*.{ts,tsx}"], except = ["packages/frontend/src/components/ui/text.tsx", "packages/frontend/src/components/ui/text-input.tsx"], to-external = ["react-native"], names = ["Text", "TextInput"], allow-type-only = true, allow-deferred = true, indirect = false, reason = "use the ui/text and ui/text-input primitives, which set the font" },
+  { from = ["packages/frontend/src/**/*.{ts,tsx}"], except = ["packages/frontend/src/components/ui/text.tsx", "packages/frontend/src/components/ui/text-input.tsx"], to-external = ["lucide-react-native", "lucide-react-native/icons"], allow-type-only = true, allow-deferred = true, indirect = false, reason = "import each icon from its own subpath" },
+  { from = ["packages/frontend/src/**/*.{ts,tsx}"], except = ["packages/frontend/src/components/ui/text.tsx", "packages/frontend/src/components/ui/text-input.tsx"], to-external = ["posthog-js"], allow-type-only = true, allow-deferred = true, indirect = false, reason = "posthog-js throws at module load on native" },
+  # ESLint 3: posthog-js/react only through the wrapper.
+  { from = ["packages/frontend/src/**/*.{ts,tsx}"], except = ["packages/frontend/src/hooks/use-post-hog.ts", "packages/frontend/src/components/providers/posthog-provider.tsx", "**/*.test.*"], to-external = ["posthog-js/react"], allow-deferred = true, indirect = false, reason = "use @/hooks/use-post-hog" },
+  # ESLint 4: @seekless/common imports only its own files.
+  { from = ["packages/common/src/**/*.ts"], only = ["packages/common/src/**"], reason = "common is shared by the API and the browser bundle" },
+  # ESLint 5: the career-profile write door.
+  { from = ["packages/api/src/**/*.ts"], except = ["packages/api/src/services/career-profile/write/commit-career-ops.ts"], to = ["**/persist-merge-ops.ts", "**/persist-absorb-ops.ts", "**/persist-split-ops.ts"], allow-type-only = true, allow-deferred = true, indirect = false, reason = "commit through commitCareerOps" },
+]
+
+# import-linter 4: top-level fleet services are independent of each other.
+[rules.independence]
+groups = [{ modules = [
+  "seekless_pipeline.crawl.box",
+  "seekless_pipeline.crawl.coordinator",
+  "seekless_pipeline.crawl.enricher",
+] }]
+# Phase 2 port of seekless's shape guards: agentic/one-export-per-file (eslint.config.mjs),
+# test_one_export.py, ESLint max-lines, test_file_length.py and the jscpd copied-code gate.
+# Every allowlist starts as the freshly measured pending baseline.
+
+[rules.one-export]
+paths = [
+  "packages/api/src/**/*.{ts,tsx}",
+  "packages/frontend/src/**/*.{ts,tsx}",
+  "packages/common/src/**/*.ts",
+  "packages/pipeline/src/seekless_pipeline/**/*.py",
+]
+exclude = ["**/app/**", "**/index.ts", "**/index.tsx"]
+
+[rules.file-length]
+limits = [
+  { paths = [
+      "packages/api/src/**/*.ts",
+      "packages/config/src/**/*.ts",
+      "packages/common/src/**/*.ts",
+      "packages/database/src/**/*.ts",
+      "packages/frontend/src/**/*.{ts,tsx}",
+    ], exclude = [
+      "packages/database/src/schema.ts",
+      "**/*.test.ts",
+      "**/*.spec.ts",
+      "**/*.test.tsx",
+      "packages/api/src/services/recruiter-chat/edit-proposals/edit-builders.ts",
+      "packages/database/src/index.ts",
+    ], max = 200, count = "code" },
+  { paths = ["packages/pipeline/src/seekless_pipeline/**/*.py"], max = 200 },
+]
+
+[rules.copied-code]
+paths = ["packages/api/src", "packages/frontend/src", "packages/database/src", "packages/config/src", "packages/common/src", "packages/pipeline/src", "packages/e2e"]
+extensions = ["ts", "tsx", "py"]
+exclude = ["**/node_modules/**", "**/dist/**", "**/gen/**", "**/migrations/**", "**/__pycache__/**", "**/tests/**", "**/__tests__/**", "**/*.test.*", "**/*.spec.*", "**/*.d.ts"]
+min-tokens = 100
+min-files = 5000
+
+# seekless conventions ported from packages/pipeline/conventions (tangle phase 3).
+# Each [[checks]] names the pytest function it replaces.
+
+# ---- fixtures and constants ------------------------------------------------
+
+# test_api_crawler_types_fixture::test_fixture_equals_the_api_crawler_registry
+[[checks]]
+id = "api-crawler-types-fixture"
+kind = "parity"
+message = "the API crawler fixture lists every registered API crawler but the excluded ones"
+mode = "multiset"
+sides = [
+  [
+    { files = "fixtures/api-crawler-types.json", query = "$.apiCrawlerTypes[*]" },
+    { values = ["avature", "nas_recruitment", "paradox", "radancy"] },
+  ],
+  { files = "packages/pipeline/src/seekless_pipeline/crawl/crawlers/registry.py", const = "API_CRAWLERS" },
+]
+
+# test_supported_route_vendors_fixture::test_the_fixture_is_every_api_crawler_plus_oracle
+[[checks]]
+id = "supported-route-vendors-fixture"
+kind = "parity"
+message = "the supported route vendors are the API crawlers plus Oracle HCM"
+mode = "set-equal"
+sides = [
+  { files = "fixtures/supported-route-vendors.json", query = "$.supportedRouteVendors[*]" },
+  [
+    { files = "packages/pipeline/src/seekless_pipeline/crawl/crawlers/registry.py", const = "API_CRAWLERS" },
+    { files = "packages/pipeline/src/seekless_pipeline/crawl/crawlers/oracle_hcm/constants.py", const = "ORACLE_HCM_VENDOR" },
+  ],
+]
+
+# test_supported_route_vendors_fixture::test_oracle_is_not_an_api_crawler_type
+[[checks]]
+id = "oracle-is-not-an-api-crawler"
+kind = "pattern"
+message = "Oracle HCM is read by its fast path, never as an API crawler type"
+forbid = { files = "fixtures/api-crawler-types.json", query = "$.apiCrawlerTypes[*]" }
+matches = "^oracle_hcm$"
+
+# test_cluster_pod_cidr_parity::test_config_json_carries_terraforms_pod_cidr
+[[checks]]
+id = "cluster-pod-cidr"
+kind = "parity"
+message = "config.json describes the pod range terraform gives the cluster"
+mode = "equal"
+sides = [
+  { files = "infra/terraform/main.tf", regex = 'pod_cidr\s*=\s*"([^"]+)"' },
+  { files = "config.json", query = "$.digitalOcean.clusterPodCidr" },
+]
+
+# test_coverage_industry_mapping_covers_the_vocabulary
+[[checks]]
+id = "industry-mapping-covers-the-vocabulary"
+kind = "coverage"
+message = "every JEV industry maps to a JOLTS sector and every mapping names a JEV industry"
+both-ways = true
+items = { files = "packages/pipeline/src/seekless_pipeline/crawl/enrichment/jev/industry_vocabulary.py", const = "JEV_INDUSTRY_VOCABULARY" }
+in = { files = "packages/api/src/services/coverage-scorecard/data/industry-to-jolts.json", query = "$.mapping~" }
+
+# test_fleet_pace_max_boxes
+[[checks]]
+id = "fleet-pace-max-boxes"
+kind = "parity"
+message = "the box ScaledJob ceiling is the fleet pace's box count"
+mode = "equal"
+sides = [
+  { files = "infra/k8s/crawl-deploy/box/box.yaml", query = "$[?kind=='ScaledJob'].spec.maxReplicaCount" },
+  { files = "packages/pipeline/src/seekless_pipeline/shared/fleet_pace/constants.py", const = "FLEET_PACE_MAX_BOXES" },
+]
+
+# test_index_version_chunking_is_pinned::test_every_configured_version_is_pinned
+[[checks]]
+id = "index-versions-are-pinned"
+kind = "coverage"
+message = "every configured index version has its chunking pinned here"
+items = { files = "config.json", query = "$.indexing.versions~" }
+in = { values = ["v11"] }
+
+# test_index_version_chunking_is_pinned::test_no_version_changes_its_chunking_in_place
+[[checks]]
+id = "index-v11-chunking"
+kind = "parity"
+message = "index version v11 keeps the chunking it was built with"
+mode = "equal"
+sides = [
+  { files = "config.json", query = "$.indexing.versions.v11" },
+  { values = ["{embedModel: bge-m3, maxChunks: 8, maxChunkChars: 8000, chunkOverlapChars: 400}"] },
+]
+
+# test_index_version_chunking_is_pinned::test_the_chunk_zero_preview_width_is_pinned
+[[checks]]
+id = "description-preview-width"
+kind = "parity"
+message = "chunk zero keeps its pinned description preview width"
+mode = "equal"
+sides = [
+  { files = "packages/pipeline/src/seekless_pipeline/index/build_embedding_input.py", const = "DESCRIPTION_PREVIEW_CHARS" },
+  { values = ["1500"] },
+]
+
+# test_posting_reader_probes
+[[checks]]
+id = "posting-reader-probes"
+kind = "parity"
+message = "the posting reader's probes hit the paths the reader serves"
+mode = "equal"
+sides = [
+  { files = "infra/k8s/crawl-deploy/posting-reader/posting-reader.yaml", query = "$[?kind=='Deployment'].spec.template.spec.containers[?name=='posting-reader'].livenessProbe.httpGet.path" },
+  { files = "packages/pipeline/src/seekless_pipeline/crawl/posting_reader/constants.py", const = "LIVEZ_PATH" },
+]
+
+[[checks]]
+id = "posting-reader-readiness-probe"
+kind = "parity"
+message = "the posting reader's readiness probe hits the health path the reader serves"
+mode = "equal"
+sides = [
+  { files = "infra/k8s/crawl-deploy/posting-reader/posting-reader.yaml", query = "$[?kind=='Deployment'].spec.template.spec.containers[?name=='posting-reader'].readinessProbe.httpGet.path" },
+  { files = "packages/pipeline/src/seekless_pipeline/crawl/posting_reader/constants.py", const = "HEALTHZ_PATH" },
+]
+
+# test_every_migration_is_journaled::test_every_migration_file_has_a_journal_entry_and_every_entry_a_file
+# and ::test_no_journal_tag_is_listed_twice
+[[checks]]
+id = "migrations-are-journaled"
+kind = "parity"
+message = "every migration file has exactly one journal entry and every entry a file"
+mode = "multiset"
+sides = [
+  { files = "packages/database/migrations/*.sql", path = "stem" },
+  { files = "packages/database/migrations/meta/_journal.json", query = "$.entries[*].tag" },
+]
+
+# test_eval_records_replay::test_the_replay_holds_a_placeholder_for_every_secret_the_pipeline_boots_on
+[[checks]]
+id = "replay-holds-every-pipeline-secret"
+kind = "coverage"
+message = "the eval replay holds a placeholder for every secret the pipeline boots on"
+items = { files = ["packages/pipeline/src/seekless_pipeline/shared/load_config.py", "packages/pipeline/src/seekless_pipeline/shared/build_trusted_secrets.py"], regex = '\b_require\w*\(\s*\w+\s*,\s*"([A-Z0-9_]+)"' }
+in = { files = "packages/api/src/eval/record/replay/replay-constants.ts", const = "PIPELINE_SECRETS" }
+
+# ---- code patterns ---------------------------------------------------------
+
+# test_crawl_clients_take_the_tiered_proxy::test_no_crawl_client_passes_its_own_proxy
+[[checks]]
+id = "crawl-clients-take-the-tiered-proxy"
+kind = "pattern"
+message = "a crawl HTTP client takes the tiered proxy, never one passed in"
+forbid = { files = "packages/pipeline/src/seekless_pipeline/**/*.py", pattern = "$F($$$ARGS)", where = { F = '^(?:.*\.)?make_crawl_http_client$', ARGS = '(?:^|,\s*)proxy\s*=' } }
+
+# test_crawl_clients_take_the_tiered_proxy::test_no_crawl_call_is_handed_the_residential_proxy_directly
+[[checks]]
+id = "no-direct-residential-proxy"
+kind = "pattern"
+message = "no crawl call is handed the residential proxy directly"
+forbid = { files = "packages/pipeline/src/seekless_pipeline/crawl/**/*.py", exclude = "packages/pipeline/src/seekless_pipeline/crawl/crawlers/make_crawl_http_client.py", pattern = "$F($$$ARGS)", where = { ARGS = '(?:^|,\s*)proxy\s*=\s*(?:\w+\.)?get_proxy_httpx_url\(' } }
+
+# test_crawl_clients_take_the_tiered_proxy::test_the_corpus_resolves
+[[checks]]
+id = "crawl-client-factory-is-used"
+kind = "pattern"
+message = "the crawl client factory the proxy rules police is still in use"
+require = { files = "packages/pipeline/src/seekless_pipeline/**/*.py", pattern = "$F($$$ARGS)", where = { F = '^(?:.*\.)?make_crawl_http_client$' } }
+
+# test_log_calls_do_not_pass_host::test_no_log_call_passes_host
+[[checks]]
+id = "log-calls-do-not-pass-host"
+kind = "pattern"
+message = "a log call never passes `host`, which the log pipeline reserves"
+forbid = { files = "packages/pipeline/src/seekless_pipeline/**/*.py", pattern = "$R.$M($$$ARGS)", where = { M = '^(debug|info|warning|warn|error|exception|critical|bind)$', R = '^(?i:(?:.*\.)?\w*log\w*|(?:.*\.)?\w*logger\w*\(.*\))$', ARGS = '(?:^|,\s*)host\s*=' } }
+
+# test_untrusted_prompt_wrapping::test_the_prompt_module_fences_its_third_party_text (wrap half)
+[[checks]]
+id = "prompt-modules-fence-third-party-text"
+kind = "pattern"
+message = "every prompt module that reads third-party text fences it with wrap_untrusted_block"
+each-file = true
+require = { regex = 'import wrap_untrusted_block| wrap_untrusted_block,|\(wrap_untrusted_block', files = [
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/shared/call_llm_for_enrichment.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/enrichment/label_description_sections.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/html/utils/llm_extraction/extract_jobs_with_llm.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/shared/extract_description_with_llm.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/html/utils/validate_job_content.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/quality/validate_description_with_llm.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/html/utils/llm_navigation/identify_listing_link.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/html/utils/llm_navigation/identify_pagination_element.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/shared/extract_questions_with_llm.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/probe/classify_probe_page.py",
+  "packages/pipeline/src/seekless_pipeline/discover/brassring_audience/build_site_class_prompt.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/avature/build_label_map_prompt.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/orchestrator/analyze_failure.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/orchestrator/suggest_corrected_slug.py",
+  "packages/pipeline/src/seekless_pipeline/shared/classify_page.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/posting_reader/classify_page_as_posting.py",
+] }
+
+# test_untrusted_prompt_wrapping::test_the_prompt_module_fences_its_third_party_text (rule half)
+[[checks]]
+id = "prompt-modules-state-the-untrusted-rule"
+kind = "pattern"
+message = "every prompt module that reads third-party text states UNTRUSTED_DATA_RULE"
+each-file = true
+require = { regex = 'import UNTRUSTED_DATA_RULE| UNTRUSTED_DATA_RULE,|\(UNTRUSTED_DATA_RULE', files = [
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/shared/call_llm_for_enrichment.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/enrichment/label_description_sections.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/html/utils/llm_extraction/extract_jobs_with_llm.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/shared/extract_description_with_llm.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/html/utils/validate_job_content.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/quality/validate_description_with_llm.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/html/utils/llm_navigation/identify_listing_link.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/html/utils/llm_navigation/identify_pagination_element.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/shared/extract_questions_with_llm.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/probe/classify_probe_page.py",
+  "packages/pipeline/src/seekless_pipeline/discover/brassring_audience/build_site_class_prompt.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/crawlers/avature/build_label_map_prompt.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/orchestrator/analyze_failure.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/orchestrator/suggest_corrected_slug.py",
+  "packages/pipeline/src/seekless_pipeline/shared/classify_page.py",
+  "packages/pipeline/src/seekless_pipeline/crawl/posting_reader/classify_page_as_posting.py",
+] }
+
+# ---- repository-wide scans -------------------------------------------------
+
+# test_no_committed_secrets::test_no_tracked_file_contains_a_credential (the pattern half)
+[[checks]]
+id = "no-committed-secrets"
+kind = "pattern"
+message = "no file in the repository holds a credential"
+forbid = { files = "**/*", exclude = [
+  "tangle.toml", "packages/pipeline/conventions/test_no_committed_secrets.py", "**/*.png", "**/*.jpg", "**/*.jpeg", "**/*.gif", "**/*.webp", "**/*.ico", "**/*.pdf",
+  "**/*.woff", "**/*.woff2", "**/*.ttf", "**/*.otf", "**/*.eot", "**/*.zip", "**/*.gz", "**/*.tar",
+  "**/*.mp4", "**/*.webm", "**/*.lock",
+], regex = '(\bgh[pousr]_[A-Za-z0-9]{16,}|\bgithub_pat_[A-Za-z0-9_]{20,}|\bAKIA[0-9A-Z]{16}\b|\bxox[baprs]-[A-Za-z0-9-]{10,}|\bsk-[A-Za-z0-9]{32,}|\bdop_v1_[a-f0-9]{64}\b|\bdp\.(?:pt|st|sa)\.[A-Za-z0-9]{20,}|-----BEGIN (?:[A-Z ]+ )?PRIVATE KEY-----)' }
+
+# test_scripts_run_without_an_env_file::test_no_script_or_eval_command_needs_an_env_file
+[[checks]]
+id = "scripts-need-no-env-file"
+kind = "pattern"
+message = "no npm script or eval command needs a .env file to run"
+forbid = [
+  { files = ["package.json", "packages/*/package.json"], query = "$.scripts.*" },
+  { files = "evals/registry.json", query = "$.evals[*].command[*]" },
+]
+matches = '--env-file(?:$|[^-\w])'
+
+# test_scripts_run_without_an_env_file::test_the_scan_reaches_every_workspace_manifest
+[[checks]]
+id = "env-file-scan-reaches-the-workspaces"
+kind = "coverage"
+message = "the env-file scan reads the api, database and frontend manifests"
+items = { values = ["packages/api", "packages/database", "packages/frontend"] }
+in = { files = "packages/*/package.json", path = "dir" }
+
+# test_node_pool_budget::test_seekless_declares_no_platform_pool_and_no_cluster (the cluster half)
+[[checks]]
+id = "no-cluster-in-seekless-terraform"
+kind = "pattern"
+message = "seekless reads the shared cluster and never declares one"
+forbid = { files = "infra/terraform/*.tf", regex = 'resource "digitalocean_kubernetes_cluster"' }
+
+# ---- the TypeScript split (test_typescript_split) --------------------------
+
+[[checks]]
+id = "workspaces-compile-with-ts7"
+kind = "pattern"
+message = "every workspace compiles with TypeScript 7"
+require = { files = "package-lock.json", regex = '"packages/([^/"]+)/node_modules/typescript": \{\s*"version": "([^"]+)"', capture = 2 }
+matches = '^7\.'
+
+[[checks]]
+id = "ts7-workspaces-are-the-pinned-ones"
+kind = "coverage"
+message = "the api, config and frontend workspaces lock their own TypeScript"
+items = { values = ["api", "config", "frontend"] }
+in = { files = "package-lock.json", regex = '"packages/([^/"]+)/node_modules/typescript": \{\s*"version": "([^"]+)"', capture = 1 }
+
+[[checks]]
+id = "root-keeps-ts6"
+kind = "pattern"
+message = "the root keeps TypeScript 6 for the tools that parse with it"
+require = { files = "package-lock.json", query = "$.packages['node_modules/typescript'].version" }
+matches = '^6\.'
+
+[[checks]]
+id = "parser-alias-is-ts6"
+kind = "parity"
+message = "the typescript-api alias is exactly TypeScript 6.0.3"
+mode = "equal"
+sides = [
+  [
+    { files = "package-lock.json", query = "$.packages['node_modules/typescript-api'].version" },
+    { files = "package-lock.json", query = "$.packages['node_modules/typescript-api'].name" },
+  ],
+  { values = ["6.0.3", "typescript"] },
+]
+
+[[checks]]
+id = "linux-compilers-are-locked"
+kind = "parity"
+message = "the linux native compilers are locked at the workspace TypeScript version"
+mode = "equal"
+sides = [
+  { files = "package-lock.json", query = "$.packages['packages/config/node_modules/typescript'].version" },
+  { files = "package-lock.json", query = "$.packages['node_modules/@typescript/typescript-linux-x64'].version" },
+  { files = "package-lock.json", query = "$.packages['node_modules/@typescript/typescript-linux-arm64'].version" },
+]
+
+[[checks]]
+id = "nothing-imports-ts7-only-export"
+kind = "pattern"
+message = "code imports typescript-api, never the TypeScript 7 package"
+forbid = { files = ["packages/*/src/**", "packages/*/tests/**"], regex = '(?:from|require\(|import\() *[\x27"]typescript[\x27"]' }
+
+[[checks]]
+id = "parser-importers-are-seen"
+kind = "pattern"
+message = "the TypeScript import scan still sees the typescript-api importers"
+require = { files = ["packages/*/src/**", "packages/*/tests/**"], regex = '(?:from|require\(|import\() *[\x27"]typescript-api[\x27"]' }
+
+# ---- images and pins -------------------------------------------------------
+
+# test_opensearch_mcp_image::test_the_tag_version_is_the_locked_server_version
+[[checks]]
+id = "opensearch-mcp-version"
+kind = "parity"
+message = "the opensearch MCP image tags the server version it locks"
+mode = "equal"
+sides = [
+  { files = "infra/opensearch-mcp/Dockerfile", regex = '(?m)^ARG OPENSEARCH_MCP_VERSION=([0-9A-Za-z.]+)$' },
+  { files = "infra/opensearch-mcp/requirements.txt", regex = '(?m)^opensearch-mcp-server-py==(\S+)' },
+]
+
+# test_opensearch_mcp_image::test_the_revision_is_a_positive_integer
+[[checks]]
+id = "opensearch-mcp-revision"
+kind = "pattern"
+message = "the opensearch MCP image revision is a positive integer"
+require = { files = "infra/opensearch-mcp/Dockerfile", regex = '(?m)^ARG IMAGE_REVISION=[1-9][0-9]*$' }
+
+# test_opensearch_mcp_image::test_serve_py_keeps_both_replacements
+[[checks]]
+id = "opensearch-mcp-reads-the-vendored-spec"
+kind = "pattern"
+message = "serve.py replaces the GitHub spec fetch with the vendored spec"
+require = { files = "infra/opensearch-mcp/serve.py", pattern = "tool_generator.fetch_github_spec = _read_vendored_spec" }
+
+[[checks]]
+id = "opensearch-mcp-drops-credential-headers"
+kind = "pattern"
+message = "serve.py replaces the generic API tool with one that drops credential headers"
+require = { files = "infra/opensearch-mcp/serve.py", pattern = "TOOL_REGISTRY[\"GenericOpenSearchApiTool\"][\"function\"] = _generic_api_without_credential_headers" }
+
+[[checks]]
+id = "opensearch-mcp-content-headers"
+kind = "parity"
+message = "the generic API tool forwards only the content headers"
+mode = "set-equal"
+sides = [
+  { files = "infra/opensearch-mcp/serve.py", const = "CONTENT_HEADERS" },
+  { values = ["accept", "content-type"] },
+]
+
+# test_playwright_image_matches_lockfile::test_every_playwright_image_is_digest_pinned
+[[checks]]
+id = "playwright-images-are-digest-pinned"
+kind = "coverage"
+message = "every Playwright image is pinned by version and digest"
+items = { files = ".github/**/*.y*ml", regex = 'mcr\.microsoft\.com/playwright:(\S+)' }
+in = { files = ".github/**/*.y*ml", regex = 'mcr\.microsoft\.com/playwright:(v\d+\.\d+\.\d+-[a-z]+@sha256:[0-9a-f]{64})(?:\s|$)', min = 0 }
+
+# test_playwright_image_matches_lockfile::test_the_image_is_the_locked_playwright
+[[checks]]
+id = "playwright-image-is-the-locked-version"
+kind = "parity"
+message = "the CI Playwright image is the Playwright the lockfile installs"
+mode = "set-equal"
+sides = [
+  { files = ".github/**/*.y*ml", regex = 'mcr\.microsoft\.com/playwright:v(\d+\.\d+\.\d+)-' },
+  { files = "package-lock.json", query = "$.packages['node_modules/@playwright/test'].version" },
+  { files = "package-lock.json", query = "$.packages['node_modules/playwright'].version" },
+  { files = "package-lock.json", query = "$.packages['node_modules/playwright-core'].version" },
+  { files = "packages/e2e/package.json", query = "$.devDependencies['@playwright/test']" },
+]
+
+# test_deploy_placeholder_only_in_images
+[[checks]]
+id = "deploy-placeholder-only-in-images"
+kind = "coverage"
+message = "the CI-pinned placeholder appears only on image and newTag lines"
+items = { files = "infra/k8s/*-deploy/**/*.yaml", regex = '(?m)^(.*PINNED-BY-CI.*)$', min = 5 }
+in = { files = "infra/k8s/*-deploy/**/*.yaml", regex = '(?m)^([ \t]*(?:#|[- ]*(?:image:|newTag:)).*PINNED-BY-CI.*)$' }
+
+# ---- observability ---------------------------------------------------------
+
+# test_observability_dashboards::test_the_configmap_carries_exactly_the_dashboards_directory
+[[checks]]
+id = "dashboards-configmap-is-the-directory"
+kind = "parity"
+message = "the dashboards ConfigMap carries exactly the dashboards directory"
+mode = "set-equal"
+sides = [
+  { files = "infra/k8s/grafana-app/kustomization.yaml", query = "$.configMapGenerator[?name=='seekless-grafana-dashboards'].files[*]" },
+  { files = "infra/k8s/grafana-app/dashboards/*.json", path = "path", relative-to = "infra/k8s/grafana-app" },
+]
+
+# test_observability_dashboards::test_every_dashboard_has_a_valid_unique_uid_named_by_its_file_and_no_id
+[[checks]]
+id = "dashboard-uids-are-their-file-names"
+kind = "parity"
+message = "every dashboard's uid is its file name"
+mode = "multiset"
+sides = [
+  { files = "infra/k8s/grafana-app/dashboards/*.json", query = "$.uid" },
+  { files = "infra/k8s/grafana-app/dashboards/*.json", path = "stem" },
+]
+
+[[checks]]
+id = "dashboard-uids-are-valid"
+kind = "pattern"
+message = "every dashboard uid is a valid Grafana uid"
+require = { files = "infra/k8s/grafana-app/dashboards/*.json", query = "$.uid" }
+matches = '^[A-Za-z0-9_-]{1,40}$'
+
+[[checks]]
+id = "dashboards-carry-no-id"
+kind = "pattern"
+message = "no dashboard carries a numeric id or version Grafana assigns"
+forbid = { files = "infra/k8s/grafana-app/dashboards/*.json", query = "$~" }
+matches = '^(id|version)$'
+
+# ---- the egress proxy (test_egress_proxy_parity) ---------------------------
+
+[[checks]]
+id = "squid-denies-private-ranges"
+kind = "parity"
+message = "the box proxy denies every private IPv4 range"
+mode = "set-equal"
+sides = [
+  { files = "infra/k8s/crawl/box-squid.conf", regex = '(?m)^[ \t]*acl to_private dst (.+?)[ \t]*$' },
+  { values = ["10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8", "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "198.18.0.0/15", "0.0.0.0/8"] },
+]
+
+[[checks]]
+id = "squid-denies-private-v6-ranges"
+kind = "parity"
+message = "the box proxy denies every private IPv6 range"
+mode = "set-equal"
+sides = [
+  { files = "infra/k8s/crawl/box-squid.conf", regex = '(?m)^[ \t]*acl to_private_v6 dst (.+?)[ \t]*$' },
+  { values = ["::1/128", "fc00::/7", "fe80::/10", "64:ff9b::/96", "64:ff9b:1::/48"] },
+]
+
+[[checks]]
+id = "squid-access-order"
+kind = "parity"
+message = "the box proxy's access rules deny before they allow, in this order"
+mode = "equal"
+sides = [
+  { files = "infra/k8s/crawl/box-squid.conf", regex = '(?m)^[ \t]*(http_access .+?)[ \t]*$' },
+  { values = [
+    "http_access deny to_private",
+    "http_access deny to_private_v6",
+    "http_access deny !Safe_ports",
+    "http_access deny CONNECT !SSL_ports",
+    "http_access allow box",
+    "http_access deny all",
+  ] },
+]
+
+[[checks]]
+id = "squid-admits-only-loopback"
+kind = "parity"
+message = "the box sidecar's proxy admits only loopback"
+mode = "equal"
+sides = [
+  { files = "infra/k8s/crawl/box-squid.conf", regex = '(?m)^[ \t]*acl[ \t]+(\S+[ \t]+src[ \t]+.+?)[ \t]*$' },
+  { values = ["box src 127.0.0.1/32 ::1/128"] },
+]
+
+# ---- CI workflows ----------------------------------------------------------
+
+# test_ci_runs_every_part_of_check::test_check_is_a_list_of_parts_that_exist
+[[checks]]
+id = "check-is-a-list-of-parts"
+kind = "pattern"
+message = "npm run check is a list of npm run parts and nothing else"
+require = { files = "package.json", query = "$.scripts.check" }
+matches = '^\s*npm run \S+\s*(?:&&\s*npm run \S+\s*)*$'
+
+[[checks]]
+id = "check-parts-exist"
+kind = "coverage"
+message = "every part npm run check names is a script"
+items = { files = "package.json", query = "$.scripts.check", regex = '(?:^|&&)\s*npm run (\S+)', min = 2 }
+in = { files = "package.json", query = "$.scripts~" }
+
+# test_supply_chain_pins::test_every_action_is_pinned_to_a_commit_sha
+[[checks]]
+id = "actions-are-pinned-to-a-sha"
+kind = "pattern"
+message = "every action is pinned to a full commit sha"
+require = { files = [".github/workflows/*.yml", ".github/actions/*/action.y*ml"], query = "$..uses", min = 50 }
+matches = '^(?:\./.*|docker://.*|[^@\s]+@[0-9a-f]{40})$'
+
+# test_supply_chain_pins::test_every_pinned_line_names_its_tag
+[[checks]]
+id = "pinned-actions-name-their-tag"
+kind = "pattern"
+message = "every sha-pinned action line names the tag it pins"
+require = { files = [".github/workflows/*.yml", ".github/actions/*/action.y*ml"], regex = '(?m)^\s*-?\s*uses:\s*([^.\s].*)$' }
+matches = '@[0-9a-f]{40} # v\d|^docker://'
+
+# test_supply_chain_pins::test_compose_publishes_on_loopback_only
+[[checks]]
+id = "compose-publishes-on-loopback"
+kind = "pattern"
+message = "local compose publishes ports on loopback only"
+require = { files = "docker/docker-compose.yml", query = "$.services.*.ports[*]" }
+matches = '^127\.0\.0\.1:'
+
+# test_eas_workflows_build_only_on_a_tag (all four)
+[[checks]]
+id = "eas-builds-only-on-push"
+kind = "parity"
+message = "every EAS workflow runs only on a push of a tag"
+mode = "set-equal"
+sides = [
+  [
+    { files = "packages/frontend/.eas/workflows/*.y*ml", query = "$.on~" },
+    { files = "packages/frontend/.eas/workflows/*.y*ml", query = "$.on.push~" },
+  ],
+  { values = ["push", "tags"] },
+]
+
+[[checks]]
+id = "eas-builds-only-on-the-release-tag"
+kind = "parity"
+message = "every EAS workflow runs on the tag the release script pushes"
+mode = "set-equal"
+sides = [
+  { files = "packages/frontend/.eas/workflows/*.y*ml", query = "$.on.push.tags[*]" },
+  { files = "scripts/release-ios.sh", regex = '(?m)^TAG="([^"]*)"$' },
+  { values = ["ios"] },
+]
+
+# test_plain_images::test_every_build_step_is_plain
+[[checks]]
+id = "image-builds-are-plain"
+kind = "pattern"
+message = "every image build turns off provenance and SBOM attestations"
+require = [
+  { files = ".github/actions/publish-docr-image/action.yml", query = "$.runs.steps[?uses =~ '^docker/build-push-action'].with.provenance" },
+  { files = ".github/actions/publish-docr-image/action.yml", query = "$.runs.steps[?uses =~ '^docker/build-push-action'].with.sbom" },
+]
+matches = '^false$'
+
+# test_ci_pulls_docker_hub_through_the_mirror::test_no_service_or_job_image_pulls_from_docker_hub
+[[checks]]
+id = "ci-images-name-a-registry"
+kind = "pattern"
+message = "every CI service and container image names its registry, never Docker Hub"
+require = [
+  { files = [".github/workflows/*.y*ml"], query = "$.jobs.*.services.*.image", min = 4 },
+  { files = [".github/workflows/*.y*ml"], query = "$.jobs.*.container.image", min = 0 },
+]
+matches = '^(?:localhost|[^/]*[.:][^/]*)/'
+
+[[checks]]
+id = "ci-images-skip-docker-hub"
+kind = "pattern"
+message = "no CI image pulls from Docker Hub directly"
+forbid = [
+  { files = [".github/workflows/*.y*ml"], query = "$.jobs.*.services.*.image" },
+  { files = [".github/workflows/*.y*ml"], query = "$.jobs.*.container.image" },
+]
+matches = '^(?:docker\.io|index\.docker\.io|registry-1\.docker\.io)/'
+
+# test_ci_pulls_docker_hub_through_the_mirror::test_every_service_image_keeps_its_digest
+[[checks]]
+id = "ci-service-images-keep-their-digest"
+kind = "pattern"
+message = "every CI service image is pinned by digest"
+require = { files = [".github/workflows/*.y*ml"], query = "$.jobs.*.services.*.image", min = 4 }
+matches = '@sha256:[0-9a-f]{64}$'

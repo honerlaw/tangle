@@ -89,9 +89,14 @@ struct Inline {
     directive: Directive,
 }
 
-/// Accept the findings permanent exemptions cover. `known` lists every rule id; `ran` says
+/// Accept the findings permanent exemptions cover. `known` says whether a rule id exists; `ran` says
 /// whether a rule ran this time (an exemption for a rule that did not run is never unused).
-pub fn apply(project: &Project, findings: Vec<Finding>, known: &[&str], ran: &dyn Fn(&str) -> bool) -> Result<Outcome> {
+pub fn apply(
+    project: &Project,
+    findings: Vec<Finding>,
+    known: &dyn Fn(&str) -> bool,
+    ran: &dyn Fn(&str) -> bool,
+) -> Result<Outcome> {
     let records = project.config.record_prefixes();
     let mut out = Outcome::default();
 
@@ -111,7 +116,7 @@ pub fn apply(project: &Project, findings: Vec<Finding>, known: &[&str], ran: &dy
     }
     let mut entries = Vec::new();
     for e in &project.config.exemptions {
-        if !known.contains(&e.rule.as_str()) {
+        if !known(&e.rule) {
             anyhow::bail!("[[exemptions]] names unknown rule `{}` (path {:?})", e.rule, e.path);
         }
         let site = Site {
@@ -151,7 +156,7 @@ pub fn apply(project: &Project, findings: Vec<Finding>, known: &[&str], ran: &dy
             .rules
             .iter()
             .map(String::as_str)
-            .filter(|r| !known.contains(r))
+            .filter(|r| !known(r))
             .collect();
         let problem = if d.directive.rules.is_empty() {
             Some("names no rule: write `tangle: allow <rule> permanent: <reason> (<record>)`".to_string())
@@ -429,6 +434,12 @@ fn line_span(line: u32) -> Span {
         end_line: line,
         end_column: 1,
     }
+}
+
+/// A `suppression-uncited` finding: `key` is its identity for the baseline (a stable string,
+/// never a line number).
+pub fn uncited(site: &Site, message: String, key: &str) -> Finding {
+    problem_finding(&UNCITED, site, message, key)
 }
 
 fn problem_finding(info: &RuleInfo, site: &Site, message: String, key: &str) -> Finding {

@@ -94,8 +94,8 @@ impl Rule for CopiedCode {
                 anyhow::bail!("[rules.copied-code] extensions: tangle cannot tokenize `.{e}` files");
             }
         }
-        let set = FileSet::new(COPIED_CODE.id, &o.paths, &o.exclude)?;
-        let files = set.select(COPIED_CODE.id, ws.files(), |f| {
+        let set = FileSet::new(&format!("[rules.{}]", COPIED_CODE.id), &o.paths, &o.exclude)?;
+        let files = set.select(ws.files(), |f| {
             f.extension()
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| extensions.iter().any(|x| x == e))

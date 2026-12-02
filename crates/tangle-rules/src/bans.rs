@@ -211,6 +211,7 @@ fn finding(severity: Severity, message: String, location: tangle_core::Site, key
         fingerprint: fingerprint(ID, key),
         metric: None,
         members: Vec::new(),
+        quantity: None,
     }
 }
 

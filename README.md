@@ -1,11 +1,13 @@
 # tangle
 
-Dependency and architecture analysis across languages. tangle builds a module
-dependency graph with [tree-sitter](https://tree-sitter.github.io/) and runs
-structural rules over it — import cycles, coupling, layering, re-export fan-out
-and complexity × coupling hotspots — and reports SARIF, so it runs standalone or
-as a [Qlty](https://qlty.sh) plugin next to your linters. A baseline accepts
-today's findings so CI fails only on new or worsened ones.
+One conventions engine across languages. tangle builds a module dependency graph
+with [tree-sitter](https://tree-sitter.github.io/) and runs structural rules over
+it (import cycles, coupling, layering, import bans, independence, re-export
+fan-out, complexity × coupling hotspots), plus file-shape rules (one export per
+file, file length, copied code). It reports SARIF, so it runs standalone or as a
+[Qlty](https://qlty.sh) plugin. Every finding is either fixed, accepted for good
+by an exemption that cites its reason, or held by an exact baseline that can
+only shrink.
 
 Languages: Rust, TypeScript/JavaScript and Python, in one graph per run.
 
@@ -36,7 +38,9 @@ tangle check                 # analyze the current directory; exit 1 on error fi
 tangle check path/to/repo --format sarif -o tangle.sarif
 tangle check --strict        # also fail on imports tangle could not resolve
 tangle check --only banned-edges,independence   # run a subset of rules
+tangle check --only shape    # or a family: graph, shape
 tangle baseline              # accept the current findings (writes tangle-baseline.json)
+tangle baseline --lower      # lower or drop entries above what is measured; never add one
 tangle metrics               # coupling metrics per module, directory and package (JSON)
 tangle graph                 # dump the dependency graph as JSON
 tangle rules                 # list rules
@@ -58,6 +62,16 @@ Exit codes: `0` no error-level findings, `1` error-level findings, `2` tool erro
 | `banned-edges` | error | An import, or a chain of imports, matching a declared ban (only when bans are declared) |
 | `independence` | error | A chain of imports between two members of a declared independence group |
 | `unresolved-import` | error (`--strict` only) | Imports tangle could not resolve |
+| `one-export` | off until configured | A file exporting more functions than `max` (TypeScript: exported functions; Python: public top-level `def`s) |
+| `file-length` | off until configured | A file longer than the limit its glob sets |
+| `copied-code` | off until configured | Copied tokens between two files, or inside one, per file pair |
+| `suppression-uncited` | error | An exemption without `permanent:`, a reason of three or more words, or an existing record it cites |
+| `suppression-unused` | error | An exemption that exempts no finding |
+| `baseline` | error | A baseline entry above what is measured, or a `[baseline.ceiling]` that differs from its entries' total |
+
+Families for `--only`: `graph` (the import-graph rules) and `shape` (`one-export`,
+`file-length`, `copied-code`). The `suppression-*` and `baseline` findings always run;
+they judge only the rules that ran.
 
 Each cycle is reported once per strongly connected component, with its
 shortest cycle path. A cycle is classified by the weakest edge kind it needs.
@@ -175,28 +189,129 @@ even for a rule turned `off` — and invalid globs are errors. In a git work tre
 tangle analyzes the files git shows (tracked, plus untracked files that are not
 ignored); elsewhere it walks the tree and skips what `.gitignore` excludes.
 
+### File shape
+
+The shape rules encode one repository's conventions, so each stays off until its
+`[rules.<id>]` section exists. Every `paths` entry (a glob, or a plain directory
+meaning everything under it) must select a file, or the run is an error.
+
+```toml
+[rules.one-export]
+paths = ["packages/*/src/**/*.{ts,tsx}", "services/api/src/**/*.py"]
+exclude = ["**/app/**", "**/index.ts", "**/index.tsx"]   # tests, __init__.py, *.d.ts are always skipped
+max = 1
+
+[rules.file-length]
+# A file takes the first limit that selects it.
+limits = [
+  { paths = ["packages/*/src/**/*.{ts,tsx}"], exclude = ["**/schema.ts"], max = 200, count = "code" },
+  { paths = ["services/api/src/**/*.py"], max = 200 },   # count = "all"
+]
+
+[rules.copied-code]
+paths = ["packages/api/src", "packages/frontend/src", "services/api/src"]
+extensions = ["ts", "tsx", "py"]
+exclude = ["**/tests/**", "**/*.test.*", "**/gen/**"]
+min-tokens = 100
+min-files = 5000          # a scan that read fewer files is an error, not a pass
+```
+
+- **`one-export`** keeps two predicates, one per language, and never unifies them.
+  For TypeScript/JavaScript it counts what `@onerlaw/agentic-eslint-plugin`'s
+  `one-export-per-file` counts: exported function and class declarations, `export const`
+  declarators set to an arrow, function or class expression, `export default` of one
+  of those, local `export { a, b }` lists resolved to their bindings, and exports inside
+  a `namespace`. It does not count re-exports, data, types, overload signatures, wrapped
+  initializers (`memo(...)`, a ternary, `as`) or `export default ident`. A 29-case
+  matrix in `crates/tangle-shape/tests/fixtures/one-export-ts/` holds it to the rule's
+  own counts. For Python it counts column-0 `def` and `async def` lines with a public
+  name (`^(async )?def ([a-zA-Z][a-zA-Z0-9_]*)\(`). Private helpers may stay in either
+  language.
+- **`file-length`** counts `all` lines the way Python's `str.splitlines()` does, any file
+  type, or `code` lines the way ESLint's `max-lines` does with `skipBlankLines` and
+  `skipComments` (TypeScript, JavaScript, Python, Rust).
+- **`copied-code`** replaces jscpd.
+  - **Tokens:** tree-sitter leaves with comments dropped, each string literal one token,
+    compared exactly over a `min-tokens` window. TypeScript, TSX and JavaScript
+    compare with each other; Python and Rust only with themselves.
+  - **Order:** files are read in sorted path order, and each window is anchored to its
+    first occurrence. A block shared by three files is reported as two pairs, both
+    anchored to the first copy, whatever order the files came in.
+  - **Findings:** one per file pair (a copy inside one file pairs the file with
+    itself), counting the tokens of every copy between the two files. The baseline
+    holds that count exactly.
+  - **Numbers:** they are tangle's own, not jscpd's, so measure a fresh baseline when
+    adopting the rule.
+
+## Exemptions
+
+A finding that should stay for good gets a **permanent exemption** with a reason that
+cites a record:
+
+```ts
+// tangle: allow banned-edges permanent: the migration shim imports the legacy client (.minerva/knowledge/2026-01-02-decision-legacy-shim.md)
+import { client } from "../legacy/client";
+```
+
+```toml
+[[exemptions]]
+rule = "file-length"
+path = "services/api/src/db/models.py"   # a path or a glob
+reason = "the ORM mirror of schema.ts stays one file (.minerva/knowledge/2026-01-03-decision-one-orm-mirror.md)"
+```
+
+Each exemption works as follows:
+
+- **Scope.** An inline `tangle: allow <rule>[, <rule>]` covers findings of those rules
+  on its own line or the next. `tangle: allow-file <rule>` covers the whole file, for
+  file-level rules such as `one-export`, whose finding points at the extra export.
+  Either form counts only directly after a comment opener, outside a string.
+- **Reason.** It needs `permanent:`, a reason of at least three words that is not a
+  placeholder, and at least one existing file or directory under a `records` prefix
+  (`records = [".minerva/"]` by default, set at the top of `tangle.toml`).
+- **Uncited.** An exemption that falls short is a `suppression-uncited` finding and
+  exempts nothing.
+- **Unused.** One that exempts nothing is a `suppression-unused` finding, so a stale
+  exemption cannot hide the next violation.
+
 ## Baselines
 
-`tangle baseline` writes `tangle-baseline.json` with every current finding.
-When that file exists at the project root (or with `--baseline FILE`),
-`tangle check` reports and fails only on:
+Findings waiting to be fixed are **pending**: `tangle baseline` writes them to
+`tangle-baseline.json`, one entry per finding identity (`rule`, `key`) with a `count`.
+The count is how many findings share the key, or for `copied-code` the copied tokens.
+Coupling, cycle and hotspot entries also keep their metric. When the file exists at the
+project root (or with `--baseline FILE`), `tangle check` holds the findings to it.
 
-- **new** findings;
-- **worsened** findings: a cycle that grew or fused two accepted cycles (its
-  fingerprint changes, so it is matched by shared modules), or a structural
-  finding whose module made it worse — a fan-out that grew from 52 to 55 is
-  reported again with "worsened from 52 to 55". Only the module's own
-  contribution counts: fan-out for `coupling`, its re-exports for
-  `barrel-fan-out`, its complexity for `hotspots`. A new importer elsewhere does
-  not fail CI.
+Under the default **exact** ratchet, every entry must equal what is measured. A check
+fails on:
 
-A cycle that lost or renamed modules, or weakened (runtime → type-only, say
-after an `import type` fix), stays accepted; one that strengthened (type-only →
-runtime) is new. Identical findings are accepted up to the number baselined. Baselined findings that no longer
-occur are counted as fixed, with a reminder to rerun `tangle baseline`; a cycle
-absorbed into a bigger reported one is not counted as fixed. `--no-baseline`
-reports everything. Commit the baseline, and regenerate it when you pay debt
-down.
+- **new** findings: an unlisted key, or more identical findings than the count;
+- **worsened** findings: a higher count or metric. A cycle that grew or fused two
+  accepted cycles is matched by its shared modules. A fan-out that grew from 52 to 55
+  is reported with "worsened from 52 to 55". Only the module's own contribution counts
+  (fan-out for `coupling`, its re-exports for `barrel-fan-out`, its complexity for
+  `hotspots`), so a new importer elsewhere does not fail CI;
+- **stale** entries: anything above what is measured, including a finding that is gone,
+  a copy that shrank, or a cycle that lost a module. Each fails as a `baseline`
+  finding until `tangle baseline --lower` writes it down, so the headroom cannot be
+  spent on the next regression.
+
+`tangle baseline --lower` only lowers or drops entries, re-keying a cycle that shrank.
+It never adds or raises one and exits 1 while new or worsened findings remain. Growth
+is a hand edit review sees, and with a ceiling it takes two:
+
+```toml
+[baseline]
+ratchet = "exact"                   # or "lenient"
+ceiling = { "copied-code" = 1031 }  # must equal the rule's entry total; --lower lowers it in place
+```
+
+Entries may carry a hand-written `"reason"`, kept through `--lower` and through
+`tangle baseline` rewrites. The **lenient** ratchet fails only on new and worsened
+findings; stale entries are counted as fixed. It suits a repository adopting tangle on a
+large codebase. A cycle that weakened (runtime → type-only, say after an `import type`
+fix) is the same cycle; one that strengthened (type-only → runtime) is new. Version 1
+baselines still load. `--no-baseline` reports everything.
 
 Language settings live under `[languages.<name>]`:
 
@@ -327,5 +442,6 @@ CI runs all four. clippy and tangle run directly rather than as Qlty plugins
 contains, not by the last release.
 
 Workspace: `tangle-core` (graph model, `Language`/`Rule` traits, re-export
-see-through, baselines, outputs), `tangle-lang-rust`, `tangle-lang-typescript`,
-`tangle-lang-python`, `tangle-rules` (rules and coupling metrics), `tangle-cli`.
+see-through, exemptions, baselines, outputs), `tangle-lang-rust`, `tangle-lang-typescript`,
+`tangle-lang-python`, `tangle-rules` (rules and coupling metrics), `tangle-shape`
+(file-shape rules), `tangle-cli`.

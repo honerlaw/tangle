@@ -1,0 +1,31 @@
+# file<SPACE>exported functions, as @onerlaw/agentic-eslint-plugin 0.x one-export-per-file counts them
+# (measured 2026-12-01 with seekless's ESLint, a sentinel export appended so counts of 0 and 1 show).
+arrow_consts.ts 2
+class.ts 3
+class_expr_default.ts 2
+data_and_fn.ts 1
+declare.ts 1
+default_arrow.ts 2
+default_async.ts 2
+default_class.tsx 2
+default_fn.ts 2
+default_ident.ts 1
+destructure.ts 1
+enum_ns.ts 2
+generator.ts 2
+let_fn.ts 2
+local_list.ts 2
+local_list_alias.ts 2
+local_list_import.ts 1
+local_list_late.ts 1
+local_list_twice.ts 2
+local_type_spec.ts 1
+one_fn_helpers.ts 1
+overloads.ts 2
+reexport.ts 1
+two.js 2
+two_functions.ts 2
+type_list.ts 1
+typed_arrow.ts 2
+types.ts 1
+wrapped.tsx 1

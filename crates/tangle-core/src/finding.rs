@@ -32,6 +32,17 @@ pub struct Finding {
     /// by overlap when its fingerprint changed, and is worsened when it gained members.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub members: Vec<String>,
+    /// What the baseline holds this finding's fingerprint to, summed over the findings that
+    /// share it (copied tokens for a file pair). Unset counts each finding as 1.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub quantity: Option<u64>,
+}
+
+impl Finding {
+    /// This finding's share of its baseline entry's count.
+    pub fn amount(&self) -> u64 {
+        self.quantity.unwrap_or(1)
+    }
 }
 
 /// Compute a stable fingerprint from a rule id and identity parts (sorted first).

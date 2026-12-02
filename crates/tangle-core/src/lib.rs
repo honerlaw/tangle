@@ -9,6 +9,7 @@ pub mod analyze;
 pub mod baseline;
 pub mod complexity;
 pub mod config;
+pub mod exempt;
 pub mod finding;
 pub mod language;
 pub mod model;

@@ -39,7 +39,7 @@ This supersedes the positioning in `2026-11-29-tangle-analyzer` ("plugs into Qlt
 ### Exemption model (every rule, every family)
 
 - **Permanent** exemptions take one of three forms:
-  - an inline `tangle: allow <rule> permanent: <reason> (<record>)`;
+  - an inline `tangle: allow <rule> permanent: <reason> (<record>)` for its line and the next, or `tangle: allow-file <rule> …` for the whole file (file-level findings point at a line a header comment cannot sit above);
   - a tool's own directive: `shellcheck disable=`, `checkov:skip=` / `checkov.io/skipN`, `ignore-check.kube-linter.io/*`, `tflint-ignore`, `hadolint ignore=`, `zizmor: ignore`, `noqa`, `type: ignore`, `eslint-disable`, `biome-ignore`, `@ts-expect-error`, …;
   - a `[[exemptions]]` entry in `tangle.toml`: `{ rule, path, reason }`.
 
@@ -79,7 +79,8 @@ This supersedes the positioning in `2026-11-29-tangle-analyzer` ("plugs into Qlt
   - **Tokens:** tree-sitter leaf tokens with comments dropped, compared exactly, over a `min-tokens` rolling window (default 100; lorestrom uses 50).
   - **Accounting:** tokens are summed per unordered file pair, including a file paired with itself.
   - **Pairing:** deterministic. Paths are sorted and every copy is anchored to one canonical occurrence, so read order cannot change the result. All-pairs expansion, which invents phantom pairs, is ruled out.
-  - **Formats:** TS↔TSX counts across formats.
+  - **Formats:** TS↔TSX counts across formats. Language families never pair (TS/TSX/JS, Python and Rust each only with themselves): a string list spelled out in TypeScript and Python cannot be shared.
+  - **Coverage (settled in phase 2):** on seekless 60b70948c, tangle finds all 5 of jscpd's baselined pairs, plus one `.ts`↔`.tsx` copy jscpd cannot see.
   - **Gate:** the exact ratchet plus a ceiling.
   - **Trust floors:** every scanned path contributes a file, and `min-files` is honoured.
   - The numbers are tangle's own, not jscpd's, so each repo re-measures its baseline at adoption.
@@ -211,5 +212,4 @@ Four phases, past the soft ceiling of three, because each one retires a separate
 - **Upstream checksums.** Which catalog tools publish per-platform release binaries with checksums? Where none are published, the catalog records sha256s computed by tangle's maintainers. Settle per tool in phase 4.
 - **Pattern engine.** Is `ast-grep-core` compatible with tree-sitter 0.27? If not, tangle runs its own matcher over tree-sitter queries. Decide in phase 3.
 - **YAML parser.** Pick one that gives line positions and multiple documents (saphyr or tree-sitter-yaml) in phase 3.
-- **Copied-code coverage.** Does tangle's tokenizer still find all 5 of seekless's baselined copied-code pairs? A miss means changing the window or the tokenizer, never accepting the blind spot.
 - **ESLint invocation.** `expo lint` wraps ESLint. Running ESLint directly with the frontend's config and `--concurrency` must give the same findings; check in phase 3.

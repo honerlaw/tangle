@@ -79,6 +79,7 @@ fn edge_findings(
             fingerprint: fingerprint(info.id, &[format!("{}->{}", path(graph, from), path(graph, to))]),
             metric: None,
             members: Vec::new(),
+            quantity: None,
         });
     }
     out

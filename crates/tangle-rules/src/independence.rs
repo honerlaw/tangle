@@ -137,6 +137,7 @@ impl Rule for Independence {
                         fingerprint: fingerprint(ID, &[format!("chain:{}->{}", from.label(), to.label())]),
                         metric: Some(sources.len() as f64),
                         members: sources,
+                        quantity: None,
                     });
                 }
             }

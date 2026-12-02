@@ -98,10 +98,11 @@ Declarative checks are written as `[[checks]]` with `id`, `kind` and the kind's 
 
   Every selector has a `min` floor (default 1), so a check whose selector matches nothing fails rather than passing vacuously.
 - **Kinds:**
-  - **`parity`**: N-way agreement between selectors, as `equal`, `set-equal` or `subset`.
+  - **`parity`**: N-way agreement between selectors, as `equal`, `set-equal`, `multiset` or `subset`.
   - **`pattern`**: `forbid` or `require` a match, per file or anywhere in a file set.
   - **`coverage`**: every X is listed in Y, optionally both ways.
   - **`files`**: `forbid`, `require` or `require-in-each = "<dir glob>"`. This also covers "path bans"; import path bans stay in `banned-edges`.
+- **Engines (settled in phase 3).** Documents parse with saphyr 0.4 (YAML 1.2, multi-document, marked spans; JSON parses as YAML) and toml_edit spans. Code patterns use `ast-grep-core` 0.51.3, which builds against tree-sitter 0.27 through tangle's own grammars.
 - **Scope.** About 29 general seekless tests port to these kinds: the parity family, YAML-structural patterns, journal and manifest coverage, shell headers, prompt wrapping. These stay as seekless's own tests:
   - workflow-secret semantics;
   - CI skip sets;
@@ -119,7 +120,7 @@ Declarative checks are written as `[[checks]]` with `id`, `kind` and the kind's 
   - One job pool, `--jobs` wide (default: the core count).
   - Each file is routed by the tool's own predicates (ported from seekless `discover.py`).
   - Per-file tools run in batches, and per-root or per-directory tools run as single jobs: tflint per root, zizmor on `.github`, kube-linter on one cluster directory.
-  - ESLint gets `--concurrency`.
+  - ESLint runs without `--concurrency`, because its workers on top of the pool oversubscribe the cores. It uses its content-keyed cache instead (phase 3; see the scratchpad).
   - Parsers turn each tool's JSON into findings with ids `<tool>/<check>` (for example `shellcheck/SC2086`). Kubernetes findings are keyed `root#Kind/ns/name`.
 - **Trust checks** (from `2026-08-20-pattern-a-check-that-cannot-fail-is-not-a-check` in seekless):
   - A tool that evaluated nothing is a tool error (exit 2). Examples: checkov's "No runners", hadolint exiting 1 with no JSON, tflint `errors`.
@@ -210,6 +211,3 @@ Four phases, past the soft ceiling of three, because each one retires a separate
 
 - **Sandbox reachability.** Can a Claude cloud session reach npm, PyPI and proxy.golang.org? Verify once in phase 1 (npm and PyPI) and once in phase 4 (the Go proxy).
 - **Upstream checksums.** Which catalog tools publish per-platform release binaries with checksums? Where none are published, the catalog records sha256s computed by tangle's maintainers. Settle per tool in phase 4.
-- **Pattern engine.** Is `ast-grep-core` compatible with tree-sitter 0.27? If not, tangle runs its own matcher over tree-sitter queries. Decide in phase 3.
-- **YAML parser.** Pick one that gives line positions and multiple documents (saphyr or tree-sitter-yaml) in phase 3.
-- **ESLint invocation.** `expo lint` wraps ESLint. Running ESLint directly with the frontend's config and `--concurrency` must give the same findings; check in phase 3.

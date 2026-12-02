@@ -37,7 +37,7 @@ enum Command {
         /// Treat unresolved imports as findings (`unresolved-import`).
         #[arg(long)]
         strict: bool,
-        /// Run only these rule ids or families (`graph`, `shape`), repeatable or comma-separated.
+        /// Run only these rule ids, tools or families (`graph`, `shape`, `declarative`, `external`), repeatable or comma-separated.
         #[arg(long, value_delimiter = ',')]
         only: Vec<String>,
         /// Config file (defaults to `<path>/tangle.toml` when present).

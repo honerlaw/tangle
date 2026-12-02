@@ -22,8 +22,19 @@ pub struct Directives {
     pub extensions: &'static [&'static str],
     /// The directive itself.
     pub pattern: &'static LazyLock<Regex>,
-    /// Whether it only counts inside a `//` or `/*` comment (JavaScript-family tools).
-    pub in_comment: bool,
+    /// Where on a line it counts.
+    pub place: Place,
+}
+
+/// Where a directive counts, so one quoted in a string or a doc comment does not.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Place {
+    /// After a `//` or `/*` comment opener (JavaScript-family tools).
+    Comment,
+    /// Inside a `#` comment, which is where Python reads it.
+    Anywhere,
+    /// Where the line's code begins: a Rust attribute.
+    LineStart,
 }
 
 const JS: &[&str] = &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"];
@@ -46,37 +57,37 @@ static RUSTFMT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#!?\[\s*rustf
 pub static ESLINT: Directives = Directives {
     extensions: JS,
     pattern: &ESLINT_RE,
-    in_comment: true,
+    place: Place::Comment,
 };
 pub static BIOME: Directives = Directives {
     extensions: BIOME_FILES,
     pattern: &BIOME_RE,
-    in_comment: true,
+    place: Place::Comment,
 };
 pub static TSC: Directives = Directives {
     extensions: TS,
     pattern: &TSC_RE,
-    in_comment: true,
+    place: Place::Comment,
 };
 pub static RUFF: Directives = Directives {
     extensions: PY,
     pattern: &RUFF_RE,
-    in_comment: false,
+    place: Place::Anywhere,
 };
 pub static TY: Directives = Directives {
     extensions: PY,
     pattern: &TY_RE,
-    in_comment: false,
+    place: Place::Anywhere,
 };
 pub static CLIPPY: Directives = Directives {
     extensions: RS,
     pattern: &CLIPPY_RE,
-    in_comment: false,
+    place: Place::LineStart,
 };
 pub static RUSTFMT: Directives = Directives {
     extensions: RS,
     pattern: &RUSTFMT_RE,
-    in_comment: false,
+    place: Place::LineStart,
 };
 
 impl Directives {
@@ -89,12 +100,14 @@ impl Directives {
     /// The directive on `line`, if it is one: its text from the marker to the end of the line.
     pub fn find<'l>(&self, line: &'l str) -> Option<&'l str> {
         let m = self.pattern.find(line)?;
-        if self.in_comment {
-            let before = &line[..m.start()];
-            let opened = before.contains("//") || before.contains("/*") || before.trim_start().starts_with('*');
-            if !opened {
-                return None;
-            }
+        let before = &line[..m.start()];
+        let counts = match self.place {
+            Place::Comment => before.contains("//") || before.contains("/*") || before.trim_start().starts_with('*'),
+            Place::Anywhere => true,
+            Place::LineStart => before.trim().is_empty(),
+        };
+        if !counts {
+            return None;
         }
         Some(&line[m.start()..])
     }
@@ -171,7 +184,7 @@ mod tests {
         assert_eq!(uncited("ruff", &RUFF, Path::new("a.py"), py, &root, &records).len(), 1);
         assert_eq!(uncited("ty", &TY, Path::new("a.py"), py, &root, &records).len(), 0);
 
-        let rs = "#[allow(dead_code)] // permanent: kept for the FFI table (.minerva/knowledge/cli.md)\nfn a() {}\n#![allow(clippy::all)]\n#[rustfmt::skip]\n";
+        let rs = "#[allow(dead_code)] // permanent: kept for the FFI table (.minerva/knowledge/cli.md)\nfn a() {}\n#![allow(clippy::all)]\n    #[rustfmt::skip]\n//! a doc that mentions #[allow(x)]\nlet s = \"#[rustfmt::skip]\";\n";
         assert_eq!(
             uncited("clippy", &CLIPPY, Path::new("a.rs"), rs, &root, &records).len(),
             1

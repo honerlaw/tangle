@@ -4,7 +4,10 @@ One conventions engine across languages. tangle builds a module dependency graph
 with [tree-sitter](https://tree-sitter.github.io/) and runs structural rules over
 it (import cycles, coupling, layering, import bans, independence, re-export
 fan-out, complexity × coupling hotspots), plus file-shape rules (one export per
-file, file length, copied code). It reports SARIF, so it runs standalone or as a
+file, file length, copied code), declarative checks written in `tangle.toml` (values
+that must agree across files, code patterns, coverage lists, required files), and
+the repository's own native linters (Biome, ESLint, tsc, Ruff, ty, rustfmt, clippy)
+at its lockfile versions. It reports SARIF, so it runs standalone or as a
 [Qlty](https://qlty.sh) plugin. Every finding is either fixed, accepted for good
 by an exemption that cites its reason, or held by an exact baseline that can
 only shrink.
@@ -38,7 +41,9 @@ tangle check                 # analyze the current directory; exit 1 on error fi
 tangle check path/to/repo --format sarif -o tangle.sarif
 tangle check --strict        # also fail on imports tangle could not resolve
 tangle check --only banned-edges,independence   # run a subset of rules
-tangle check --only shape    # or a family: graph, shape
+tangle check --only shape    # or a family: graph, shape, declarative, external
+tangle check --only eslint   # or one native linter
+tangle check --jobs 4        # native linter pool width (default: one per core)
 tangle baseline              # accept the current findings (writes tangle-baseline.json)
 tangle baseline --lower      # lower or drop entries above what is measured; never add one
 tangle metrics               # coupling metrics per module, directory and package (JSON)
@@ -243,6 +248,109 @@ min-files = 5000          # a scan that read fewer files is an error, not a pass
   - **Numbers:** they are tangle's own, not jscpd's, so measure a fresh baseline when
     adopting the rule.
 
+### Declarative checks
+
+A `[[checks]]` entry states a convention over values tangle selects from the
+repository; its `id` is its rule id. No check runs code from the repository.
+
+```toml
+[[checks]]
+id = "migrations-are-journaled"
+kind = "parity"
+message = "every migration file has exactly one journal entry and every entry a file"
+mode = "multiset"                 # equal (in order) | set-equal | multiset | subset
+sides = [
+  { files = "packages/database/migrations/*.sql", path = "stem" },
+  { files = "packages/database/migrations/meta/_journal.json", query = "$.entries[*].tag" },
+]
+
+[[checks]]
+id = "actions-are-pinned-to-a-sha"
+kind = "pattern"
+message = "every action is pinned to a full commit sha"
+require = { files = [".github/workflows/*.yml"], query = "$..uses", min = 50 }
+matches = '^(?:\./.*|[^@\s]+@[0-9a-f]{40})$'
+
+[[checks]]
+id = "log-calls-do-not-pass-host"
+kind = "pattern"
+message = "a log call never passes host, which the log pipeline reserves"
+forbid = { files = "src/**/*.py", pattern = "$R.$M($$$ARGS)", where = { R = '(?i)log', M = '^(info|warning|error)$', ARGS = '(?:^|,\s*)host\s*=' } }
+```
+
+The kinds:
+
+- **`parity`**: the `sides` agree. `equal` compares in order, `set-equal` as sets,
+  `multiset` as sets that also count repeats, and `subset` holds the first side to be
+  contained in each other side.
+- **`pattern`**: `forbid` reports every item its selector finds, and `require` reports a
+  selector that finds nothing (`each-file = true`: each file where it finds nothing).
+  With `matches = "<regex>"` each selected value is tested instead: `require` reports a
+  value that does not match, `forbid` one that does.
+- **`coverage`**: every item of `items` is listed `in` the other selector
+  (`both-ways = true` also the reverse).
+- **`files`**: `forbid` globs no file may match; `require` paths or globs that must match
+  a file, or with `require-in-each = "<dir glob>"`, names each matching directory must hold.
+
+A **selector** names `files` (globs where `*` stays within one path component, with
+`exclude`) and one source of items:
+
+- **`query`**: a path into YAML (every document of a multi-document file), JSON or TOML.
+  The syntax is `$`, `.key`, `['k.e/y']`, `.*` / `[*]`, `[n]` / `[-n]`, `..key` / `..*`
+  and filters. A filter `[?path == 'v']` keeps the children for which it holds. It also
+  takes `!=` (a missing key is unequal), `=~ 'regex'`, `[?path]` (has the key),
+  `[?!path]` (lacks it), and `&&` / `||`. A filter path may reach through arrays
+  (`to[*].port`) and holds when any node it reaches does. Directly after `$` a filter
+  tests whole documents (`$[?kind == 'Deployment']`). A trailing `~` takes a mapping's
+  keys. A subtree's value is its flow form (`{name: api}`), so it can be compared whole.
+- **`const = "NAME"`**: a module-level constant in TypeScript, Python or Rust. Object
+  and dict constants yield their keys, and sequences and sets yield their elements.
+- **`pattern`**: an [ast-grep](https://ast-grep.github.io/) code pattern (`$X` one node,
+  `$$$X` any number), with `capture = "X"` for a metavariable's text and
+  `where = { X = "<regex>" }` constraints.
+- **`path = "path" | "name" | "stem" | "dir" | "dir-name"`**: the selected files' own
+  paths, optionally `relative-to` a directory.
+- **`values = [...]`**: pinned items.
+
+A `regex` refines any source, or with no other source runs over each file's text
+(capture group 1 by default, or `capture = n`). A side, `items`, `in`, `forbid` or
+`require` may be a list of selectors, whose items are concatenated.
+
+**Floors keep a drifted selector from passing quietly.** Every `files` entry must match
+a file, and every selector must find at least `min` items (default 1). Either one
+failing is a run error (exit 2), not a pass.
+
+### Native linters
+
+An `[external.<tool>]` section runs that tool from the repository's own install:
+`node_modules/.bin` checked against `package-lock.json` or `pnpm-lock.yaml`, the
+`.venv` checked against `uv.lock`, or cargo under the `rust-toolchain.toml` pin. tangle
+never fetches a linter. A missing install or a version the lockfile does not record is a
+run error that names the install command. So is a run that evaluated nothing, or one that
+exited outside the tool's documented codes.
+
+```toml
+[external.biome]                  # roots = ["."]; warnings = false
+[external.eslint]
+roots = [".", { dir = "packages/frontend", paths = ["src"], warnings = true }]
+[external.tsc]
+projects = ["packages/api/tsconfig.json", "packages/api/tsconfig.test.json"]
+[external.ruff]
+roots = ["packages/pipeline"]     # format = true also runs `ruff format --check`
+[external.ty]
+roots = ["packages/pipeline"]
+[external.rustfmt]
+[external.clippy]                 # --all-targets -D warnings
+```
+
+- **Findings.** A finding's id is `<tool>/<check>` (`eslint/no-console`, `tsc/TS2322`,
+  `ruff/F401`), so it takes exemptions and baseline entries like any other. Only errors
+  are findings unless `warnings = true`, which mirrors `--max-warnings 0`.
+- **The pool.** Every job runs in one pool, `--jobs` wide, largest first. ESLint runs
+  with its content-keyed cache in `node_modules/.cache/tangle/` and skips what git
+  ignores. tsc reads built workspace dependencies, so build them first, as a
+  `typecheck` script does.
+
 ## Exemptions
 
 A finding that should stay for good gets a **permanent exemption** with a reason that
@@ -273,6 +381,16 @@ Each exemption works as follows:
   exempts nothing.
 - **Unused.** One that exempts nothing is a `suppression-unused` finding, so a stale
   exemption cannot hide the next violation.
+- **Native directives.** A native linter's own suppressions (`eslint-disable`,
+  `biome-ignore`, `@ts-expect-error`, `noqa`, `type: ignore`, `#[allow]`,
+  `#[rustfmt::skip]`) are held to the same rule when tangle runs that tool. The rest of
+  the line says `permanent:` and cites a record, or the directive is a
+  `suppression-uncited` finding. The tool still honours it, and a repository adopting
+  tangle holds the ones it has in its baseline:
+
+  ```ts
+  // eslint-disable-next-line no-console -- permanent: the CLI prints its report (.minerva/knowledge/2026-01-04-decision-cli-output.md)
+  ```
 
 ## Baselines
 

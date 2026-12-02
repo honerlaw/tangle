@@ -61,11 +61,11 @@ enum Kind {
         sides: Vec<Group>,
     },
     Forbid {
-        selector: Selector,
+        selector: Group,
         matches: Option<regex::Regex>,
     },
     Require {
-        selector: Selector,
+        selector: Group,
         each_file: bool,
         matches: Option<regex::Regex>,
     },
@@ -94,6 +94,14 @@ struct Group {
 }
 
 impl Group {
+    /// Whether any part sets `min`.
+    fn sets_min(value: &toml::Value) -> bool {
+        match value {
+            toml::Value::Array(parts) => parts.iter().any(|p| p.get("min").is_some()),
+            other => other.get("min").is_some(),
+        }
+    }
+
     fn new(label: &str, value: &toml::Value) -> Result<Group> {
         let specs: Vec<toml::Value> = match value {
             toml::Value::Array(parts) if parts.is_empty() => bail!("{label}: an empty list selects nothing"),
@@ -120,13 +128,23 @@ impl Group {
         })
     }
 
+    /// Every selector's items, each held to its floors.
     fn select(&self, cx: &Context<'_>) -> Result<tangle_select::Selection> {
+        self.gather(cx, true)
+    }
+
+    /// Every selector's items, held only to the files floor.
+    fn select_any(&self, cx: &Context<'_>) -> Result<tangle_select::Selection> {
+        self.gather(cx, false)
+    }
+
+    fn gather(&self, cx: &Context<'_>, floors: bool) -> Result<tangle_select::Selection> {
         let mut all = tangle_select::Selection {
             items: Vec::new(),
             files: Vec::new(),
         };
         for s in &self.selectors {
-            let got = s.select(cx)?;
+            let got = if floors { s.select(cx)? } else { s.select_any(cx)? };
             all.items.extend(got.items);
             all.files.extend(got.files);
         }
@@ -155,8 +173,8 @@ struct ParitySpec {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct PatternSpec {
-    forbid: Option<SelectorSpec>,
-    require: Option<SelectorSpec>,
+    forbid: Option<toml::Value>,
+    require: Option<toml::Value>,
     #[serde(default)]
     each_file: bool,
     /// Test each selected item's value: `require` wants every one to match, `forbid` reports
@@ -243,7 +261,7 @@ pub fn from_config(config: &Config, reserved: &[&str]) -> Result<Checks> {
                     .with_context(|| format!("{owner}: invalid `matches` regex"))?;
                 match (s.forbid, s.require) {
                     (Some(f), None) if !s.each_file => Kind::Forbid {
-                        selector: Selector::new(&format!("{owner} forbid"), &f)?,
+                        selector: Group::new(&format!("{owner} forbid"), &f)?,
                         matches,
                     },
                     (Some(_), None) => bail!("{owner}: `each-file` applies to `require`"),
@@ -251,11 +269,11 @@ pub fn from_config(config: &Config, reserved: &[&str]) -> Result<Checks> {
                         bail!("{owner}: `matches` tests each selected value; `each-file` each file: pick one")
                     }
                     (None, Some(r)) => {
-                        if r.min.is_some() && matches.is_none() {
+                        if Group::sets_min(&r) && matches.is_none() {
                             bail!("{owner}: a `require` selector takes no `min`: finding nothing is the finding");
                         }
                         Kind::Require {
-                            selector: Selector::new(&format!("{owner} require"), &r)?,
+                            selector: Group::new(&format!("{owner} require"), &r)?,
                             each_file: s.each_file,
                             matches,
                         }

@@ -67,8 +67,7 @@ pub enum PathPart {
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 pub struct SelectorSpec {
     pub files: Option<OneOrMany>,
-    #[serde(default)]
-    pub exclude: Vec<String>,
+    pub exclude: Option<OneOrMany>,
     pub query: Option<String>,
     /// Parse the files as this format instead of by extension: `yaml`, `json`, `toml`.
     pub format: Option<String>,
@@ -222,7 +221,11 @@ impl Selector {
         }
         let needs_files = !matches!(source, Source::Values(_));
         let files = match (&spec.files, needs_files) {
-            (Some(f), true) => Some(FileSet::per_component(owner, &f.to_vec(), &spec.exclude)?),
+            (Some(f), true) => Some(FileSet::per_component(
+                owner,
+                &f.to_vec(),
+                &spec.exclude.as_ref().map(OneOrMany::to_vec).unwrap_or_default(),
+            )?),
             (None, true) => bail!("{owner}: needs `files`"),
             (Some(_), false) => bail!("{owner}: `values` takes no `files`"),
             (None, false) => None,

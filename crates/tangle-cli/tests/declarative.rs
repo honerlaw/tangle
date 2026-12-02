@@ -292,3 +292,78 @@ forbid = { files = "src/**/*.ts", pattern = "console.log($$$)" }
         .unwrap();
     assert_eq!(held.status.code(), Some(0), "{}", String::from_utf8_lossy(&held.stdout));
 }
+
+#[test]
+fn selectors_combine_count_and_test_values() {
+    let config = r#"
+[[checks]]
+id = "fixture-is-the-registry"
+kind = "parity"
+message = "the fixture lists each registry entry once, plus the pinned extras"
+mode = "multiset"
+sides = [
+  [{ files = "fixture.json", query = "$.names[*]" }, { values = ["legacy"] }],
+  { files = "registry.py", const = "REGISTRY" },
+]
+
+[[checks]]
+id = "actions-are-pinned"
+kind = "pattern"
+message = "every action is pinned to a commit sha"
+require = { files = ".github/workflows/*.yml", query = "$..uses" }
+matches = '^[^@]+@[0-9a-f]{40}$'
+
+[[checks]]
+id = "public-services-only"
+kind = "pattern"
+message = "only the web tier is exposed outside the cluster"
+forbid = { files = "k8s/*.yaml", query = "$[?kind == 'Service' && spec.type == 'LoadBalancer' && metadata.name != 'web'].metadata.name" }
+
+[[checks]]
+id = "no-host-in-logs"
+kind = "pattern"
+message = "a log call never passes host"
+forbid = { files = "**/*.py", pattern = "$R.$M($$$ARGS)", where = { R = '(?i)log', M = '^(info|error)$', ARGS = '(?:^|,\s*)host\s*=' } }
+"#;
+    let sha = "3d3c42e5aac5ba805825da76410c181273ba90b1";
+    let workflow = format!("jobs:\n  a:\n    steps:\n      - uses: actions/checkout@{sha}\n");
+    two_sided(
+        "selectors-combine",
+        config,
+        &[
+            ("fixture.json", r#"{"names": ["a", "b"]}"#),
+            ("registry.py", "REGISTRY = {\"a\": 1, \"b\": 2, \"legacy\": 3}\n"),
+            (".github/workflows/ci.yml", &workflow),
+            (
+                "k8s/svc.yaml",
+                "kind: Service\nmetadata: {name: web}\nspec: {type: LoadBalancer}\n---\nkind: Service\nmetadata: {name: db}\nspec: {type: ClusterIP}\n",
+            ),
+            ("app.py", "logger.info('ok', n=1)\nclient.get('x', host=h)\n"),
+        ],
+        &[
+            (
+                &[("fixture.json", r#"{"names": ["a", "b", "b"]}"#)],
+                "`b` appears 2 time(s) in side 1 and 1 in side 2",
+            ),
+            (
+                &[("registry.py", "REGISTRY = {\"a\": 1, \"b\": 2}\n")],
+                "`legacy` appears 1 time(s)",
+            ),
+            (
+                &[(
+                    ".github/workflows/ci.yml",
+                    "jobs:\n  a:\n    steps:\n      - uses: actions/checkout@v6\n",
+                )],
+                "`actions/checkout@v6` does not match",
+            ),
+            (
+                &[(
+                    "k8s/svc.yaml",
+                    "kind: Service\nmetadata: {name: db}\nspec: {type: LoadBalancer}\n",
+                )],
+                "public-services-only",
+            ),
+            (&[("app.py", "self.log.error('bad', host=h)\n")], "no-host-in-logs"),
+        ],
+    );
+}

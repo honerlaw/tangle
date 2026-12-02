@@ -17,5 +17,6 @@ tangle-lang-rust = { path = "crates/tangle-lang-rust" }
 tangle-lang-typescript = { path = "crates/tangle-lang-typescript" }
 tangle-rules = { path = "crates/tangle-rules" }
 tangle-declare = { path = "crates/tangle-declare" }
+tangle-external = { path = "crates/tangle-external" }
 tangle-select = { path = "crates/tangle-select" }
 tangle-shape = { path = "crates/tangle-shape" }

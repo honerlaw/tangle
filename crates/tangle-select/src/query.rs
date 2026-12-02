@@ -6,8 +6,11 @@
 //! .*  [*]               every child: a sequence's elements or a mapping's values
 //! [0]  [-1]             a sequence element
 //! ..name  ..*           the key (or every child) at any depth below
-//! [?path == 'v']        children whose relative `path` equals `v` (also `!=`, `=~ 'regex'`,
-//!                       or `[?path]` for "has it"); directly after `$` it filters documents
+//! [?path == 'v']        children whose relative `path` equals `v`; also `!=` (a missing key is
+//!                       unequal), `=~ 'regex'`, `[?path]` (has it), `[?!path]` (lacks it),
+//!                       and `&&` / `||`. A path may reach through arrays (`to[*].port`): it
+//!                       holds when any node it reaches does. Directly after `$` it filters
+//!                       documents.
 //! ~                     the keys of a mapping instead of its values (last segment only)
 //! ```
 
@@ -31,32 +34,46 @@ enum Segment {
     Filter(Filter),
 }
 
+/// `a && b || c`: alternatives of conjunctions.
 #[derive(Debug, Clone)]
 struct Filter {
-    path: Vec<String>,
+    any_of: Vec<Vec<Atom>>,
+}
+
+/// One test of a relative path. The path is a query from the tested node (`@`), so it can
+/// reach through arrays: `to[*].podSelector.matchLabels.app` holds when any element does.
+#[derive(Debug, Clone)]
+struct Atom {
+    path: Box<Query>,
     test: Test,
 }
 
 #[derive(Debug, Clone)]
 enum Test {
     Exists,
+    Missing,
     Eq(String),
+    /// No selected node equals the value; a missing key is unequal.
     Ne(String),
     Matches(Regex),
 }
 
 impl Filter {
     fn holds(&self, node: &Node) -> bool {
-        let mut at = Some(node);
-        for key in &self.path {
-            at = at.and_then(|n| n.get(key));
-        }
-        match (&self.test, at) {
-            (Test::Exists, found) => found.is_some_and(|n| n.value != Value::Null),
-            (Test::Eq(v), Some(n)) => n.text() == Some(v),
-            (Test::Ne(v), found) => found.and_then(Node::text) != Some(v),
-            (Test::Matches(re), Some(n)) => n.text().is_some_and(|t| re.is_match(t)),
-            (_, None) => false,
+        self.any_of.iter().any(|all| all.iter().all(|a| a.holds(node)))
+    }
+}
+
+impl Atom {
+    fn holds(&self, node: &Node) -> bool {
+        let found = self.path.select(node);
+        let present = || found.iter().any(|n| n.value != Value::Null);
+        match &self.test {
+            Test::Exists => present(),
+            Test::Missing => !present(),
+            Test::Eq(v) => found.iter().any(|n| &n.canonical() == v),
+            Test::Ne(v) => !found.iter().any(|n| &n.canonical() == v),
+            Test::Matches(re) => found.iter().any(|n| re.is_match(&n.canonical())),
         }
     }
 }
@@ -215,13 +232,15 @@ fn bracket(s: &str) -> std::result::Result<(Segment, &str), String> {
 
 /// The index of the `]` that closes a bracket, skipping quoted text.
 fn closing(s: &str) -> Option<usize> {
-    let mut quote = None;
+    let (mut quote, mut depth) = (None, 0);
     for (i, c) in s.char_indices() {
         match (quote, c) {
             (Some(q), c) if c == q => quote = None,
             (Some(_), _) => {}
             (None, '\'' | '"') => quote = Some(c),
-            (None, ']') => return Some(i),
+            (None, '[') => depth += 1,
+            (None, ']') if depth == 0 => return Some(i),
+            (None, ']') => depth -= 1,
             _ => {}
         }
     }
@@ -238,29 +257,82 @@ fn unquote(s: &str) -> Option<String> {
 }
 
 fn filter(f: &str) -> std::result::Result<Filter, String> {
-    let f = f.trim_start_matches('(').trim_end_matches(')').trim();
-    let (path, test) = if let Some((p, v)) = f.split_once("==") {
+    let f = f.trim();
+    let f = if f.starts_with('(') && f.ends_with(')') {
+        &f[1..f.len() - 1]
+    } else {
+        f
+    };
+    let any_of = split_outside_quotes(f, "||")
+        .into_iter()
+        .map(|alt| split_outside_quotes(alt, "&&").into_iter().map(atom).collect())
+        .collect::<std::result::Result<_, _>>()?;
+    Ok(Filter { any_of })
+}
+
+fn atom(a: &str) -> std::result::Result<Atom, String> {
+    let a = a.trim();
+    let (path, test) = if let Some(rest) = a.strip_prefix('!').filter(|r| !r.starts_with('=')) {
+        (rest, Test::Missing)
+    } else if let Some((p, v)) = split_op(a, "==") {
         (p, Test::Eq(literal(v)?))
-    } else if let Some((p, v)) = f.split_once("!=") {
+    } else if let Some((p, v)) = split_op(a, "!=") {
         (p, Test::Ne(literal(v)?))
-    } else if let Some((p, v)) = f.split_once("=~") {
+    } else if let Some((p, v)) = split_op(a, "=~") {
         let re = literal(v)?;
         (p, Test::Matches(Regex::new(&re).map_err(|e| e.to_string())?))
     } else {
-        (f, Test::Exists)
+        (a, Test::Exists)
     };
     let path = path.trim();
-    let path = path
-        .strip_prefix("@.")
-        .or_else(|| path.strip_prefix('@'))
-        .unwrap_or(path);
-    if path.is_empty() {
+    let rel = path.strip_prefix('@').unwrap_or(path);
+    if rel.is_empty() {
         return Err("a filter needs a key to test".into());
     }
-    Ok(Filter {
-        path: path.split('.').map(|k| k.trim().to_string()).collect(),
+    let rel = if rel.starts_with(['.', '[']) {
+        rel.to_string()
+    } else {
+        format!(".{rel}")
+    };
+    let path = Query::parse(&format!("${rel}")).map_err(|e| e.to_string())?;
+    Ok(Atom {
+        path: Box::new(path),
         test,
     })
+}
+
+/// `s` split at `op` where it is outside quotes and brackets.
+fn split_outside_quotes<'s>(s: &'s str, op: &str) -> Vec<&'s str> {
+    let mut parts = Vec::new();
+    let (mut quote, mut depth, mut start) = (None, 0i32, 0);
+    let bytes = s.as_bytes();
+    let mut i = 0;
+    while i < bytes.len() {
+        let c = bytes[i] as char;
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), _) => {}
+            (None, '\'' | '"') => quote = Some(c),
+            (None, '[' | '(') => depth += 1,
+            (None, ']' | ')') => depth -= 1,
+            (None, _) if depth == 0 && s[i..].starts_with(op) => {
+                parts.push(&s[start..i]);
+                i += op.len();
+                start = i;
+                continue;
+            }
+            _ => {}
+        }
+        i += 1;
+    }
+    parts.push(&s[start..]);
+    parts
+}
+
+/// `path <op> value`, with `op` outside quotes and brackets.
+fn split_op<'s>(s: &'s str, op: &str) -> Option<(&'s str, &'s str)> {
+    let parts = split_outside_quotes(s, op);
+    (parts.len() == 2).then(|| (parts[0], parts[1]))
 }
 
 /// A filter's right-hand side: a quoted string, or a bare number/boolean/word.
@@ -280,10 +352,7 @@ mod tests {
     fn texts(q: &str, yaml: &str) -> Vec<String> {
         let docs = parse(yaml, Format::Yaml).unwrap();
         let q = Query::parse(q).unwrap();
-        docs.iter()
-            .flat_map(|d| q.select(d))
-            .map(|n| n.text().unwrap_or("<node>").to_string())
-            .collect()
+        docs.iter().flat_map(|d| q.select(d)).map(|n| n.canonical()).collect()
     }
 
     const K8S: &str = "kind: Deployment\nmetadata: {name: api}\nspec:\n  template:\n    spec:\n      containers:\n        - name: a\n          image: x:1\n        - name: b\n          image: y:2\n---\nkind: ScaledJob\nmetadata:\n  name: reader\n  labels: {app.kubernetes.io/name: reader}\nspec:\n  jobTargetRef:\n    template:\n      spec:\n        containers:\n          - image: z:3\n";
@@ -309,6 +378,27 @@ mod tests {
         let wf = "jobs:\n  a: {runs-on: x}\n  b: {runs-on: y}\n";
         assert_eq!(texts("$.jobs[?@.runs-on == \"y\"]~", wf), ["runs-on"]);
         assert_eq!(texts("$.jobs[?runs-on==y].runs-on", wf), ["y"]);
+        // Compound, negated and nested filters.
+        assert_eq!(
+            texts("$[?kind=='Deployment' && metadata.name=='api']..image", K8S),
+            ["x:1", "y:2"]
+        );
+        assert_eq!(
+            texts("$[?kind=='Job' || metadata.name=='reader'].kind", K8S),
+            ["ScaledJob"]
+        );
+        assert_eq!(texts("$[?!spec.template].kind", K8S), ["ScaledJob"]);
+        assert_eq!(
+            texts("$[?spec.template.spec.containers[*].name == 'b'].kind", K8S),
+            ["Deployment"]
+        );
+        assert_eq!(
+            texts("$[?metadata.labels['app.kubernetes.io/name'] != 'x'].kind", K8S),
+            ["Deployment", "ScaledJob"]
+        );
+        // A subtree's value is its canonical flow form.
+        assert_eq!(texts("$[?kind=='Deployment'].metadata", K8S), ["{name: api}"]);
+        assert_eq!(texts("$[?metadata == '{name: api}'].kind", K8S), ["Deployment"]);
     }
 
     #[test]

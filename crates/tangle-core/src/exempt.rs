@@ -436,6 +436,12 @@ fn line_span(line: u32) -> Span {
     }
 }
 
+/// A `suppression-uncited` finding: `key` is its identity for the baseline (a stable string,
+/// never a line number).
+pub fn uncited(site: &Site, message: String, key: &str) -> Finding {
+    problem_finding(&UNCITED, site, message, key)
+}
+
 fn problem_finding(info: &RuleInfo, site: &Site, message: String, key: &str) -> Finding {
     Finding {
         rule_id: info.id.to_string(),

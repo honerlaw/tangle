@@ -81,6 +81,9 @@ pub struct SelectorSpec {
     pub values: Option<Vec<String>>,
     pub regex: Option<String>,
     pub capture: Option<toml_capture::Capture>,
+    /// With `pattern`: regexes a metavariable's text must match (`where = { M = "^info$" }`).
+    #[serde(rename = "where", default)]
+    pub constraints: std::collections::BTreeMap<String, String>,
     pub min: Option<usize>,
 }
 
@@ -156,6 +159,7 @@ pub struct Selector {
     source: Source,
     regex: Option<Regex>,
     capture: Option<Capture>,
+    constraints: Vec<(String, Regex)>,
     min: usize,
 }
 
@@ -239,7 +243,21 @@ impl Selector {
         if let (Some(Capture::Index(_)), None, Some(_)) = (&spec.capture, &regex, &spec.pattern) {
             bail!("{owner}: a pattern captures a metavariable by name: `capture = \"NAME\"`");
         }
+        if !spec.constraints.is_empty() && spec.pattern.is_none() {
+            bail!("{owner}: `where` constrains a `pattern`'s metavariables");
+        }
+        let constraints = spec
+            .constraints
+            .iter()
+            .map(|(var, re)| {
+                Ok((
+                    var.trim_start_matches('$').to_string(),
+                    Regex::new(re).with_context(|| format!("{owner}: invalid regex for `{var}`"))?,
+                ))
+            })
+            .collect::<Result<Vec<_>>>()?;
         Ok(Selector {
+            constraints,
             owner: owner.to_string(),
             files,
             source,
@@ -298,7 +316,12 @@ impl Selector {
         let lang = || Lang::for_path(rel).ok_or_else(|| anyhow!("is not TypeScript/JavaScript, Python or Rust"));
         Ok(match &self.source {
             Source::Text => {
-                let text = read()?;
+                // A text scan reads every file a glob selects; one that is not UTF-8 (an
+                // image, an archive) holds no text to match.
+                let bytes = std::fs::read(cx.root.join(rel)).context("cannot read")?;
+                let Ok(text) = String::from_utf8(bytes) else {
+                    return Ok(Vec::new());
+                };
                 // The regex runs over the whole text, so lines come from match offsets.
                 return Ok(self.matches_in(&text, rel, 1));
             }
@@ -306,7 +329,7 @@ impl Selector {
                 let docs = cx.documents.load(rel, *format)?;
                 docs.iter()
                     .flat_map(|d| q.select(d))
-                    .filter_map(|n| n.text().map(|t| Item::at(t.to_string(), rel, n.line)))
+                    .map(|n| Item::at(n.canonical(), rel, n.line))
                     .collect()
             }
             Source::Const(name) => consts::require(lang()?, &read()?, name)?
@@ -320,7 +343,7 @@ impl Selector {
                     _ => None,
                 };
                 pattern
-                    .find(&read()?, capture)
+                    .find_where(&read()?, capture, &self.constraints)
                     .into_iter()
                     .map(|m| Item::at(m.text, rel, m.line))
                     .collect()

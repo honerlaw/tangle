@@ -987,6 +987,7 @@ dependencies = [
  "serde_json",
  "tangle-core",
  "tangle-declare",
+ "tangle-external",
  "tangle-lang-python",
  "tangle-lang-rust",
  "tangle-lang-typescript",
@@ -1019,10 +1020,25 @@ dependencies = [
  "anyhow",
  "globset",
  "rayon",
+ "regex",
  "serde",
  "tangle-core",
  "tangle-select",
  "tangle-shape",
+ "toml",
+]
+
+[[package]]
+name = "tangle-external"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "memchr",
+ "regex",
+ "serde",
+ "serde_json",
+ "tangle-core",
+ "tangle-select",
  "toml",
 ]
 

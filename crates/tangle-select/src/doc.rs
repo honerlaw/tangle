@@ -37,6 +37,25 @@ impl Node {
         }
     }
 
+    /// The node as one string: a scalar's text, `null`, or a sequence or mapping in flow
+    /// form (`[a, b]`, `{k: v}`) with entries in document order, so a whole subtree can be
+    /// compared with a pinned value.
+    pub fn canonical(&self) -> String {
+        match &self.value {
+            Value::Null => "null".into(),
+            Value::Scalar(s) => s.clone(),
+            Value::Seq(items) => format!("[{}]", items.iter().map(Node::canonical).collect::<Vec<_>>().join(", ")),
+            Value::Map(entries) => format!(
+                "{{{}}}",
+                entries
+                    .iter()
+                    .map(|(k, v)| format!("{}: {}", k.canonical(), v.canonical()))
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            ),
+        }
+    }
+
     /// The value under `key` in a mapping.
     pub fn get(&self, key: &str) -> Option<&Node> {
         match &self.value {

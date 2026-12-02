@@ -50,6 +50,9 @@ enum Command {
         /// Ignore any baseline and report every finding.
         #[arg(long)]
         no_baseline: bool,
+        /// How many outside tools run at once (default: one per core).
+        #[arg(long)]
+        jobs: Option<usize>,
     },
     /// Accept the current findings: write them to a baseline file. With `--lower`, only lower
     /// or drop the entries above what is measured (and the matching ceilings); never add one.
@@ -65,6 +68,9 @@ enum Command {
         /// Include `unresolved-import` findings.
         #[arg(long)]
         strict: bool,
+        /// How many outside tools run at once (default: one per core).
+        #[arg(long)]
+        jobs: Option<usize>,
         #[arg(long)]
         config: Option<PathBuf>,
     },
@@ -102,11 +108,15 @@ fn languages() -> Vec<Box<dyn Language>> {
 }
 
 /// The `--only` families, besides rule ids.
-const FAMILIES: [&str; 3] = ["graph", "shape", "declarative"];
+const FAMILIES: [&str; 4] = ["graph", "shape", "declarative", "external"];
 
 /// Every rule plugin with the family `--only` selects it by. Declarative checks come from the
 /// config, so they exist only when one is given.
-fn rules(strict: bool, config: Option<&tangle_core::Config>) -> Result<Vec<(&'static str, Box<dyn Rule>)>> {
+fn rules(
+    strict: bool,
+    config: Option<&tangle_core::Config>,
+    jobs: usize,
+) -> Result<Vec<(&'static str, Box<dyn Rule>)>> {
     let mut rules: Vec<(&'static str, Box<dyn Rule>)> = tangle_rules::default_rules()
         .into_iter()
         .map(|r| ("graph", r))
@@ -122,6 +132,7 @@ fn rules(strict: bool, config: Option<&tangle_core::Config>) -> Result<Vec<(&'st
             builtin.push(tangle_rules::unresolved::UNRESOLVED.id);
         }
         rules.push(("declarative", Box::new(tangle_declare::from_config(config, &builtin)?)));
+        rules.push(("external", Box::new(tangle_external::from_config(config, jobs)?)));
     }
     Ok(rules)
 }
@@ -152,8 +163,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
             config,
             baseline: baseline_path,
             no_baseline,
+            jobs,
         } => {
-            let run = check(&path, config.as_deref(), strict, &only, &lang_refs)?;
+            let run = check(
+                &path,
+                config.as_deref(),
+                strict,
+                &only,
+                jobs.unwrap_or_else(default_jobs),
+                &lang_refs,
+            )?;
             let baseline_path = match baseline_path {
                 Some(p) => Some(p),
                 None if no_baseline => None,
@@ -215,8 +234,16 @@ fn run(cli: Cli) -> Result<ExitCode> {
             lower,
             strict,
             config,
+            jobs,
         } => {
-            let run = check(&path, config.as_deref(), strict, &[], &lang_refs)?;
+            let run = check(
+                &path,
+                config.as_deref(),
+                strict,
+                &[],
+                jobs.unwrap_or_else(default_jobs),
+                &lang_refs,
+            )?;
             let out = out_path.unwrap_or_else(|| run.ws.root().join(baseline::DEFAULT_FILE));
             if !lower {
                 let mut b = Baseline::from_findings(&run.findings);
@@ -267,7 +294,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Rules => {
-            let plugins = rules(true, None)?;
+            let plugins = rules(true, None, 1)?;
             let infos = plugins.iter().flat_map(|(_, r)| r.rules()).chain(META_RULES);
             {
                 for info in infos {
@@ -330,10 +357,11 @@ fn check<'a>(
     config: Option<&std::path::Path>,
     strict: bool,
     only: &[String],
+    jobs: usize,
     langs: &[&'a dyn Language],
 ) -> Result<Run<'a>> {
     let project = Project::open(path, config)?;
-    let all = rules(true, Some(&project.config))?;
+    let all = rules(true, Some(&project.config), jobs)?;
     let all_infos: Vec<(&str, RuleInfo)> = all
         .iter()
         .flat_map(|(family, r)| r.rules().into_iter().map(move |i| (*family, i)))
@@ -363,6 +391,7 @@ fn check<'a>(
     let rule_set: Vec<(&str, Box<dyn Rule>)> = rules(
         strict || only.iter().any(|o| o == "unresolved-import"),
         Some(&project.config),
+        jobs,
     )?
     .into_iter()
     .filter(|(family, r)| r.rules().iter().any(|i| selected(family, i)))
@@ -440,6 +469,11 @@ fn lower_ceilings(ws: &Workspace<'_>, b: &Baseline) -> Result<()> {
         std::fs::write(&path, doc.to_string()).with_context(|| format!("cannot write {}", path.display()))?;
     }
     Ok(())
+}
+
+/// One job per core by default.
+fn default_jobs() -> usize {
+    std::thread::available_parallelism().map(|n| n.get()).unwrap_or(1)
 }
 
 fn emit(text: &str, path: Option<PathBuf>) -> Result<()> {

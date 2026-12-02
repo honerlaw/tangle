@@ -7,7 +7,7 @@
 //! id = "egress-hosts-match"
 //! kind = "parity"                       # parity | pattern | coverage | files
 //! message = "the proxy allowlist and NO_PROXY list the same hosts"
-//! mode = "set-equal"                    # parity: equal | set-equal | subset
+//! mode = "set-equal"                    # parity: equal | set-equal | multiset | subset
 //! sides = [
 //!   { files = "infra/proxy.yaml", query = "$.allow[*]" },
 //!   { files = "infra/env.yaml", query = "$.NO_PROXY", regex = "([^,]+)" },
@@ -15,12 +15,17 @@
 //! ```
 //!
 //! - **`parity`**: the `sides` agree. `equal` compares in order; `set-equal` as sets;
+//!   `multiset` as sets that also count repeats;
 //!   `subset` holds the first side to be contained in each other side.
 //! - **`pattern`**: `forbid` reports every item its selector finds. `require` reports a
 //!   selector that finds nothing, or with `each-file = true` every file it reads where it
-//!   finds nothing.
+//!   finds nothing. With `matches = "<regex>"` each selected value is tested instead:
+//!   `require` reports a value that does not match, `forbid` one that does.
 //! - **`coverage`**: every item of `items` is listed `in` the other selector
 //!   (`both-ways = true` also the reverse).
+//!
+//! A parity side, `items` or `in` may be a list of selectors, whose items are concatenated
+//! in order: `[{ files = "a.json", query = "$.x[*]" }, { values = ["extra"] }]`.
 //! - **`files`**: `forbid` globs no file may match; `require` paths or globs that must match a
 //!   file, or with `require-in-each = "<dir glob>"`, names each matching directory must hold.
 
@@ -53,16 +58,20 @@ struct Check {
 enum Kind {
     Parity {
         mode: Mode,
-        sides: Vec<Selector>,
+        sides: Vec<Group>,
     },
-    Forbid(Selector),
+    Forbid {
+        selector: Selector,
+        matches: Option<regex::Regex>,
+    },
     Require {
         selector: Selector,
         each_file: bool,
+        matches: Option<regex::Regex>,
     },
     Coverage {
-        items: Selector,
-        within: Selector,
+        items: Group,
+        within: Group,
         both_ways: bool,
     },
     Files(FilesSpec),
@@ -73,7 +82,56 @@ enum Kind {
 enum Mode {
     Equal,
     SetEqual,
+    Multiset,
     Subset,
+}
+
+/// A side of a parity or coverage check: one selector, or a list of them whose items are
+/// concatenated in order (`[{ query = ... }, { values = [...] }]`).
+struct Group {
+    label: String,
+    selectors: Vec<Selector>,
+}
+
+impl Group {
+    fn new(label: &str, value: &toml::Value) -> Result<Group> {
+        let specs: Vec<toml::Value> = match value {
+            toml::Value::Array(parts) if parts.is_empty() => bail!("{label}: an empty list selects nothing"),
+            toml::Value::Array(parts) => parts.clone(),
+            other => vec![other.clone()],
+        };
+        let many = specs.len() > 1;
+        let selectors = specs
+            .into_iter()
+            .enumerate()
+            .map(|(i, v)| {
+                let owner = if many {
+                    format!("{label} part {}", i + 1)
+                } else {
+                    label.to_string()
+                };
+                let spec: SelectorSpec = v.try_into().with_context(|| owner.clone())?;
+                Selector::new(&owner, &spec)
+            })
+            .collect::<Result<_>>()?;
+        Ok(Group {
+            label: label.to_string(),
+            selectors,
+        })
+    }
+
+    fn select(&self, cx: &Context<'_>) -> Result<tangle_select::Selection> {
+        let mut all = tangle_select::Selection {
+            items: Vec::new(),
+            files: Vec::new(),
+        };
+        for s in &self.selectors {
+            let got = s.select(cx)?;
+            all.items.extend(got.items);
+            all.files.extend(got.files);
+        }
+        Ok(all)
+    }
 }
 
 #[derive(Deserialize)]
@@ -91,7 +149,7 @@ const COMMON: &[&str] = &["id", "kind", "message", "severity"];
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct ParitySpec {
     mode: Mode,
-    sides: Vec<SelectorSpec>,
+    sides: Vec<toml::Value>,
 }
 
 #[derive(Deserialize)]
@@ -101,14 +159,17 @@ struct PatternSpec {
     require: Option<SelectorSpec>,
     #[serde(default)]
     each_file: bool,
+    /// Test each selected item's value: `require` wants every one to match, `forbid` reports
+    /// those that do.
+    matches: Option<String>,
 }
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "kebab-case")]
 struct CoverageSpec {
-    items: SelectorSpec,
+    items: toml::Value,
     #[serde(rename = "in")]
-    within: SelectorSpec,
+    within: toml::Value,
     #[serde(default)]
     both_ways: bool,
 }
@@ -168,22 +229,35 @@ pub fn from_config(config: &Config, reserved: &[&str]) -> Result<Checks> {
                     .sides
                     .iter()
                     .enumerate()
-                    .map(|(i, spec)| Selector::new(&format!("{owner} side {}", i + 1), spec))
+                    .map(|(i, spec)| Group::new(&format!("{owner} side {}", i + 1), spec))
                     .collect::<Result<_>>()?;
                 Kind::Parity { mode: s.mode, sides }
             }
             "pattern" => {
                 let s: PatternSpec = parse(&owner, rest)?;
+                let matches = s
+                    .matches
+                    .as_deref()
+                    .map(regex::Regex::new)
+                    .transpose()
+                    .with_context(|| format!("{owner}: invalid `matches` regex"))?;
                 match (s.forbid, s.require) {
-                    (Some(f), None) if !s.each_file => Kind::Forbid(Selector::new(&format!("{owner} forbid"), &f)?),
+                    (Some(f), None) if !s.each_file => Kind::Forbid {
+                        selector: Selector::new(&format!("{owner} forbid"), &f)?,
+                        matches,
+                    },
                     (Some(_), None) => bail!("{owner}: `each-file` applies to `require`"),
+                    (None, Some(_)) if s.each_file && matches.is_some() => {
+                        bail!("{owner}: `matches` tests each selected value; `each-file` each file: pick one")
+                    }
                     (None, Some(r)) => {
-                        if r.min.is_some() {
+                        if r.min.is_some() && matches.is_none() {
                             bail!("{owner}: a `require` selector takes no `min`: finding nothing is the finding");
                         }
                         Kind::Require {
                             selector: Selector::new(&format!("{owner} require"), &r)?,
                             each_file: s.each_file,
+                            matches,
                         }
                     }
                     _ => bail!("{owner}: a pattern check takes one of `forbid` or `require`"),
@@ -192,8 +266,8 @@ pub fn from_config(config: &Config, reserved: &[&str]) -> Result<Checks> {
             "coverage" => {
                 let s: CoverageSpec = parse(&owner, rest)?;
                 Kind::Coverage {
-                    items: Selector::new(&format!("{owner} items"), &s.items)?,
-                    within: Selector::new(&format!("{owner} in"), &s.within)?,
+                    items: Group::new(&format!("{owner} items"), &s.items)?,
+                    within: Group::new(&format!("{owner} in"), &s.within)?,
                     both_ways: s.both_ways,
                 }
             }
@@ -346,7 +420,7 @@ impl Check {
                 let selected = sides.iter().map(|s| s.select(cx)).collect::<Result<Vec<_>>>()?;
                 let first = &selected[0].items;
                 for (i, other) in selected.iter().enumerate().skip(1) {
-                    let (a, b) = (sides[0].owner(), sides[i].owner());
+                    let (a, b) = (sides[0].label.as_str(), sides[i].label.as_str());
                     match mode {
                         Mode::Equal => {
                             let n = first.len().max(other.items.len());
@@ -368,6 +442,26 @@ impl Check {
                                     ),
                                     &[format!("{i}"), "order".into()],
                                 ));
+                            }
+                        }
+                        Mode::Multiset => {
+                            let side = |s: &str| s.trim_start_matches(&format!("check `{id}` ")).to_string();
+                            let (ca, cb) = (counts(first), counts(&other.items));
+                            let all: BTreeSet<&str> = ca.keys().chain(cb.keys()).copied().collect();
+                            for v in all {
+                                let (na, nb) = (ca.get(v).copied().unwrap_or(0), cb.get(v).copied().unwrap_or(0));
+                                if na != nb {
+                                    let here = first
+                                        .iter()
+                                        .chain(&other.items)
+                                        .rfind(|x| x.value == v)
+                                        .expect("a counted value has an item");
+                                    out.push(self.finding(
+                                        cfg.place(here, id),
+                                        format!("`{v}` appears {na} time(s) in {} and {nb} in {}", side(a), side(b)),
+                                        &[format!("{i}"), v.to_string()],
+                                    ));
+                                }
                             }
                         }
                         Mode::SetEqual | Mode::Subset => {
@@ -398,8 +492,11 @@ impl Check {
                     }
                 }
             }
-            Kind::Forbid(sel) => {
-                for x in sel.select_any(cx)?.items {
+            Kind::Forbid { selector, matches } => {
+                for x in selector.select_any(cx)?.items {
+                    if matches.as_ref().is_some_and(|re| !re.is_match(&x.value)) {
+                        continue;
+                    }
                     let shown = x.value.lines().next().unwrap_or_default().trim();
                     out.push(self.finding(
                         cfg.place(&x, id),
@@ -408,7 +505,25 @@ impl Check {
                     ));
                 }
             }
-            Kind::Require { selector, each_file } => {
+            Kind::Require {
+                selector,
+                matches: Some(re),
+                ..
+            } => {
+                for x in selector.select(cx)?.items {
+                    if !re.is_match(&x.value) {
+                        let shown = x.value.lines().next().unwrap_or_default().trim();
+                        out.push(self.finding(
+                            cfg.place(&x, id),
+                            format!("`{shown}` does not match `{}`", re.as_str()),
+                            std::slice::from_ref(&x.value),
+                        ));
+                    }
+                }
+            }
+            Kind::Require {
+                selector, each_file, ..
+            } => {
                 let found = selector.select_any(cx)?;
                 if *each_file {
                     let hit: HashSet<&Path> = found.items.iter().map(|x| x.site.file.as_path()).collect();
@@ -514,6 +629,15 @@ impl Check {
 }
 
 /// Items with each value once, in order.
+/// How many times each value appears.
+fn counts(items: &[Item]) -> std::collections::BTreeMap<&str, usize> {
+    let mut m = std::collections::BTreeMap::new();
+    for x in items {
+        *m.entry(x.value.as_str()).or_default() += 1;
+    }
+    m
+}
+
 fn dedup(items: &[Item]) -> Vec<&Item> {
     let mut seen = HashSet::new();
     items.iter().filter(|x| seen.insert(x.value.as_str())).collect()

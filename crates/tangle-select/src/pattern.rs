@@ -77,6 +77,17 @@ impl CodePattern {
     /// Every match in `source`, in document order. With `capture`, the text that
     /// metavariable matched (a match without it is skipped).
     pub fn find(&self, source: &str, capture: Option<&str>) -> Vec<Match> {
+        self.find_where(source, capture, &[])
+    }
+
+    /// [`CodePattern::find`], keeping only matches whose metavariables' text matches each
+    /// constraint (`("M", ^(info|debug)$)`).
+    pub fn find_where(
+        &self,
+        source: &str,
+        capture: Option<&str>,
+        constraints: &[(String, regex::Regex)],
+    ) -> Vec<Match> {
         let source: Cow<str> = if source.contains('\0') {
             Cow::Owned(source.replace('\0', " "))
         } else {
@@ -86,6 +97,26 @@ impl CodePattern {
         let root_node = root.root();
         root_node
             .find_all(&self.pattern)
+            .filter(|m| {
+                constraints.iter().all(|(var, re)| {
+                    let env = m.get_env();
+                    // A `$$$NAME` metavariable matches several nodes: test their text joined.
+                    let text = match env.get_match(var) {
+                        Some(n) => Some(n.text().to_string()),
+                        None => {
+                            let nodes = env.get_multiple_matches(var);
+                            (!nodes.is_empty()).then(|| {
+                                nodes
+                                    .iter()
+                                    .map(|n| n.text().to_string())
+                                    .collect::<Vec<_>>()
+                                    .join(", ")
+                            })
+                        }
+                    };
+                    text.is_some_and(|t| re.is_match(&t))
+                })
+            })
             .filter_map(|m| {
                 let node = match capture {
                     Some(var) => m.get_env().get_match(var).cloned()?,
@@ -116,6 +147,19 @@ mod tests {
         let p = CodePattern::new(Lang::Python, "os.environ[$KEY]").unwrap();
         let keys: Vec<String> = p.find(py, Some("KEY")).into_iter().map(|m| m.text).collect();
         assert_eq!(keys, ["'A'", "'C'"]);
+
+        // Python cannot spell an argument after a keyword argument, so "passes `host=`
+        // anywhere" is a constraint on all the arguments.
+        let logs =
+            "logger.info('a', host=h)\nself.log.warning('b', host=h, n=1)\nclient.get('c', host=h)\nlogger.info('d')\n";
+        let p = CodePattern::new(Lang::Python, "$R.$M($$$ARGS)").unwrap();
+        let only = [
+            ("M".to_string(), regex::Regex::new("^(info|warning)$").unwrap()),
+            ("R".to_string(), regex::Regex::new("(?i)log").unwrap()),
+            ("ARGS".to_string(), regex::Regex::new(r"(?:^|,\s*)host\s*=").unwrap()),
+        ];
+        let lines: Vec<u32> = p.find_where(logs, None, &only).into_iter().map(|m| m.line).collect();
+        assert_eq!(lines, [1, 2]);
 
         let rs = "fn f() { let x = std::env::var(\"X\"); }\n";
         let p = CodePattern::new(Lang::Rust, "std::env::var($NAME)").unwrap();

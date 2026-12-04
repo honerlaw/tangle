@@ -1,7 +1,7 @@
 # Proposal: tangle-conventions-engine
 
 **Date**: 2026-11-29
-**Status**: Draft
+**Status**: Shipped (2026-12-04)
 
 ## Goal
 
@@ -28,8 +28,8 @@ This supersedes the positioning in `2026-11-29-tangle-analyzer` ("plugs into Qlt
 
 - `Rule::check(&Workspace, &RuleContext)` replaces `check(&Graph, …)`. A `Workspace` holds:
   - the root and config;
-  - a `FileIndex` from `git ls-files --cached --others --exclude-standard` minus `exclude`, with the existing walker as the fallback outside git;
-  - a `Documents` cache: YAML (multi-document), JSON and TOML, each parsed once with line positions, plus kustomize-rendered documents from phase 4;
+  - a `FileIndex` from `git ls-files --cached --others --exclude-standard` minus `exclude`, with the existing walker as the fallback outside git or when the root itself is git-ignored;
+  - a `Documents` cache: YAML (multi-document), JSON and TOML, each parsed once with line positions;
   - the import `Graph`, built lazily the first time a graph rule asks for it.
 - `Finding.rule_id` becomes `String`, because declarative check ids are user-defined.
 - New crates: `tangle-select` (selectors), `tangle-shape` (file-shape rules), `tangle-declare` (declarative kinds), `tangle-external` (runner, catalog, native linters).
@@ -43,12 +43,14 @@ This supersedes the positioning in `2026-11-29-tangle-analyzer` ("plugs into Qlt
   - a tool's own directive: `shellcheck disable=`, `checkov:skip=` / `checkov.io/skipN`, `ignore-check.kube-linter.io/*`, `tflint-ignore`, `hadolint ignore=`, `zizmor: ignore`, `noqa`, `type: ignore`, `eslint-disable`, `biome-ignore`, `@ts-expect-error`, …;
   - a `[[exemptions]]` entry in `tangle.toml`: `{ rule, path, reason }`.
 
-  Each must say `permanent:`, give a reason of at least 3 words that is not a placeholder (n/a, todo, tbd, …), and cite at least one existing record path under `records` (default `[".minerva/"]`). Anything else is a `suppression-uncited` finding.
+  Each must say `permanent:`, give a reason of at least 3 words that is not a placeholder (n/a, todo, tbd, …), and cite at least one existing record path under `records` (default `[".minerva/"]`). Anything else is a `suppression-uncited` finding and exempts nothing. An exemption that exempts nothing is `suppression-unused`, reported only when every rule it names ran.
+- A directive counts only where it can be one: directly after a comment opener and outside a string or code span, and a Rust attribute only where the line's code begins. Otherwise tangle's own docs and tests, which spell the syntax out, read as directives.
+- The suppression and baseline findings run under every `--only`, so a narrowed run cannot pass an uncited directive.
 - **Pending** exemptions live in `tangle-baseline.json`, with `ratchet = "exact"` as the default.
-  - Entries are `{rule, key, count}`, and the live count must equal each entry.
+  - Entries are `{rule, key, count}` with an optional hand-written `reason`, and the live count must equal each entry. `count` is the finding's quantity (copied tokens), or 1 per finding.
   - An unlisted key fails as new, a higher count as worsened, and a lower count as stale ("lower the baseline"), so headroom cannot accumulate.
   - A committed `ceiling` must equal the sum of the entries.
-  - `tangle baseline --lower` only lowers or drops entries, never adds or raises one. Growth takes a hand edit that review sees.
+  - `tangle baseline --lower` only lowers or drops entries (and the ceiling), never adds or raises one. A cycle whose members changed without growing is re-keyed to the live cycle. Growth takes a hand edit that review sees.
   - `ratchet = "lenient"` keeps today's semantics (new and worsened fail, fixed is reported) for a repo adopting tangle on a large codebase.
 
 ### Graph rules
@@ -84,6 +86,7 @@ This supersedes the positioning in `2026-11-29-tangle-analyzer` ("plugs into Qlt
   - **Gate:** the exact ratchet plus a ceiling.
   - **Trust floors:** every scanned path contributes a file, and `min-files` is honoured.
   - The numbers are tangle's own, not jscpd's, so each repo re-measures its baseline at adoption.
+- Shape rules are opt-in (off until `[rules.<id>]` exists), since each encodes one repo's convention. `file-length` findings carry no metric: a long file's baseline entry pins its presence, not its line count, as seekless's allowlist does.
 
 ### Declarative checks
 
@@ -97,9 +100,11 @@ Declarative checks are written as `[[checks]]` with `id`, `kind` and the kind's 
   - a pinned literal.
 
   Every selector has a `min` floor (default 1), so a check whose selector matches nothing fails rather than passing vacuously.
+
+  As built: declarative file globs match one path component per `*` (pathlib's meaning), unlike graph and shape globs (`2026-12-04-decision-declarative-globs-match-one-path-component-per-star`). `~` takes a mapping's keys, a subtree's value is its flow form (so a pinned object compares directly), filters take `&&`, `||` and `!path` and reach through arrays, and most sides take a list of selectors, concatenated.
 - **Kinds:**
   - **`parity`**: N-way agreement between selectors, as `equal`, `set-equal`, `multiset` or `subset`.
-  - **`pattern`**: `forbid` or `require` a match, per file or anywhere in a file set.
+  - **`pattern`**: `forbid` or `require` a match, per file or anywhere in a file set, or `matches` to test each selected value.
   - **`coverage`**: every X is listed in Y, optionally both ways.
   - **`files`**: `forbid`, `require` or `require-in-each = "<dir glob>"`. This also covers "path bans"; import path bans stay in `banned-edges`.
 - **Engines (settled in phase 3).** Documents parse with saphyr 0.4 (YAML 1.2, multi-document, marked spans; JSON parses as YAML) and toml_edit spans. Code patterns use `ast-grep-core` 0.51.3, which builds against tree-sitter 0.27 through tangle's own grammars.
@@ -120,7 +125,8 @@ Declarative checks are written as `[[checks]]` with `id`, `kind` and the kind's 
   - One job pool, `--jobs` wide (default: the core count).
   - Each file is routed by the tool's own predicates (ported from seekless `discover.py`).
   - Per-file tools run in batches, and per-root or per-directory tools run as single jobs: tflint per root, zizmor on `.github`, kube-linter on one cluster directory.
-  - ESLint runs without `--concurrency`, because its workers on top of the pool oversubscribe the cores. It uses its content-keyed cache instead (phase 3; see the scratchpad).
+  - Every tool runs one worker per job, because a tool's own workers on top of the pool oversubscribe the cores: ESLint runs without `--concurrency` and uses its content-keyed cache instead; checkov runs with `CHECKOV_PARALLELIZATION_TYPE=none` and one worker; trufflehog with `--concurrency=1` (`2026-12-01-constraint-a-linters-own-workers-oversubscribe-a-shared-pool`).
+  - `TANGLE_TIMINGS=1` prints each job's time.
   - Parsers turn each tool's JSON into findings with ids `<tool>/<check>` (for example `shellcheck/SC2086`). Kubernetes findings are keyed `root#Kind/ns/name`.
 - **Trust checks** (from `2026-08-20-pattern-a-check-that-cannot-fail-is-not-a-check` in seekless):
   - A tool that evaluated nothing is a tool error (exit 2). Examples: checkov's "No runners", hadolint exiting 1 with no JSON, tflint `errors`.
@@ -133,23 +139,28 @@ Declarative checks are written as `[[checks]]` with `id`, `kind` and the kind's 
   - A missing install is a tool error with an install hint, never a fetch or a skip.
   - A TypeScript-only repo never needs Python or uv.
 - **Outside linters:** actionlint, zizmor (offline, pedantic), shellcheck, hadolint, tflint, checkov, kube-linter, kubeconform, osv-scanner and trufflehog, plus kustomize for rendering.
-  - **Pins.** The catalog is compiled into tangle and pins one tested version per tool per tangle release, so repos pin tangle and tangle pins tools. A tool bump is a tangle release, opened by Dependabot or Renovate in this repo.
-  - **Sources,** tried in order, each verified by sha256:
-    1. the upstream release binary;
-    2. a PyPI wheel, where one exists (hadolint-bin, shellcheck-py, zizmor, actionlint-py);
-    3. a `go build` from the Go module proxy, verified against go.sum hashes in the catalog. This is the last resort, for a cloud sandbox that blocks release downloads; CI and dev machines never need Go.
+  - **Pins.** The catalog (`crates/tangle-external/catalog/catalog.toml`, generated by `scripts/pin-tools.py`) is compiled into tangle and pins one tested version per tool per tangle release, so repos pin tangle and tangle pins tools. A tool bump is a tangle release. Each artifact carries two sha256s: the download's (matching upstream's checksum file for 39 artifacts; tangle's own measurement for zizmor, shellcheck and kube-linter, which publish none) and the binary's, so every run re-hashes the cached binary itself (`2026-12-03-decision-outside-tools-are-pinned-by-tangle-and-strict-by-tangle`).
+  - **Sources,** tried in order:
+    1. the upstream release binary, which every tool publishes for macOS and Linux on both CPUs;
+    2. a PyPI wheel, where one exists (zizmor, shellcheck-py, hadolint-bin);
+    3. a `go install` from the Go module proxy, the last resort, for a sandbox that blocks release downloads. It records the built binary's hash at build time, which is weaker than a catalog hash. trufflehog has no Go fallback (its module uses `replace` directives).
 
-    checkov has no standalone binary, so it runs through `uv` with a hash-locked requirements file. Only repos that enable checkov need uv.
-  - **Cache and override.** Tools are cached in `~/.cache/tangle` (`TANGLE_CACHE`) and verified. `TANGLE_TOOL_<NAME>` points at a prebuilt binary, with its version checked. If every source fails, it is a tool error naming each failed source.
-  - **Strictness is tangle's.** Tools always run at their strictest catalog flags (all checks, lowest severity floor), and tool config files are not accepted. Repo facts are typed `[external.<tool>]` options: actionlint `runner-labels`, kubeconform `kubernetes-version`, kustomize roots. Every check a repo turns off is a cited `[[exemptions]]` entry.
+    checkov has no standalone binary. It installs into a `uv venv --relocatable` from a hash-locked requirements file (`--require-hashes`), and is verified by walking every installed distribution's RECORD. Only repos that enable checkov need uv.
+  - **Cache and override.** Tools are cached in `TANGLE_CACHE`, else `$XDG_CACHE_HOME/tangle`, else `~/.cache/tangle`, and re-verified on every run. `TANGLE_TOOL_<NAME>` points at a prebuilt binary, which must report the pinned version. If every source fails, it is a tool error naming each failed source. `tangle tools list|fetch|verify` manage the cache.
+  - **Strictness is tangle's.** Tools always run at their strictest catalog flags (all checks, lowest severity floor). tangle writes each tool's config into a per-run scratch directory, never reads a repo's tool config, and scrubs the tool's configuration variables (`SHELLCHECK_*`, `CKV_*`, `CHECKOV_*`, `TFLINT_*`, …) from its environment. Repo facts are typed `[external.<tool>]` options: actionlint `runner-labels`, kubeconform `kubernetes-version`, kustomize roots. Every check a repo turns off is a cited `[[exemptions]]` entry, and the tools' own inline directives are held to the same citation rule.
+  - **Routing as built.** actionlint gets workflows only; action metadata goes to zizmor and composite `run:` steps to shellcheck, mapped back to the step's line; shellcheck also lints extensionless shebang scripts; osv-scanner gets each lockfile by name, because inside a nested worktree it walks nothing (`2026-12-04-reference-outside-linter-quirks-tangle-works-around`).
+  - **checkov must account for every input.** It silently skips a workflow whose `cancel-in-progress` is an expression, so tangle hands it a copy with that value set to `true` on the same line. Every workflow, Dockerfile and rendered root holding a built-in Kubernetes object must then appear in checkov's passed, failed or skipped checks, or the run fails. Roots of only custom resources are exempt; Terraform is checked per directory (`2026-12-03-bug-checkov-skips-an-unreadable-workflow-silently`).
 - **Kustomize.**
   - A root is a kustomization that no other kustomization references (`resources`, `components`, `bases`).
-  - Each root is rendered once with the pinned kustomize, which must match the kustomize embedded in the repo's kubectl (seekless `2026-10-03-constraint-kubectl-pins-the-kustomize-lint-must-render-with`).
+  - Each root is rendered once, in parallel, with the pinned kustomize, which must match the kustomize embedded in the repo's kubectl (seekless `2026-10-03-constraint-kubectl-pins-the-kustomize-lint-must-render-with`).
+  - Options: `under` (where roots are looked for), `kubectl` (the version to match), `crds`, `vendored` (rendered third-party output, schema-checked only) and `min-roots`.
   - kube-linter gets all roots in one directory.
-  - CRD schemas are generated from the rendered documents plus a `crds` directory and made strict: `additionalProperties: false` wherever `properties` exists, int-or-string becomes `oneOf`, `nullable` becomes a type union. The rendered documents are also a document source for declarative selectors.
+  - CRD schemas are generated from the rendered documents plus a `crds` directory and made strict: `additionalProperties: false` wherever `properties` exists, int-or-string becomes `oneOf`, `nullable` becomes a type union.
+  - Not built: rendered documents as a source for declarative selectors. No ported check needed it.
 - **`external-coverage`.**
   - Every tracked file of a type some catalog tool lints must be routed to at least one enabled tool, or carry a cited exemption. That covers `*.tf`, `Dockerfile*`, workflow and action YAML, `*.sh`, and Kubernetes YAML under a kustomize root or a configured k8s directory.
-  - It is on whenever `[external]` is configured.
+  - It is on whenever `[external]` is configured, and counts every configured tool even when `--only` narrows the run (`2026-12-04-pattern-a-run-filter-must-not-narrow-meta-findings`).
+  - A tool configured with nothing to lint is a run error.
   - Orphan YAML beside a kustomization that never names it fails too.
 
 ### Distribution
@@ -157,7 +168,8 @@ Declarative checks are written as `[[checks]]` with `id`, `kind` and the kind's 
 - GitHub release tarballs, plus a `SHA256SUMS` file whose name contains no OS or CPU string, so Qlty still picks the tarball.
 - npm platform packages (optional dependencies, as Biome ships) and a PyPI wheel (as Ruff ships). Each repo pins tangle in a lockfile it already trusts, with integrity hashes that seekless's `test_supply_chain_pins` can read: a TypeScript repo through npm, an infra/Python repo through uv. Both registries are reachable from the Claude cloud sandbox, where GitHub release downloads are blocked.
 - **Names and publishing (decided).** npm: `@onerlaw/tangle` with platform packages `@onerlaw/tangle-<os>-<cpu>`; PyPI: `onerlaw-tangle` (bare `tangle` is taken on both). `release.yml` publishes with OIDC trusted publishing and no stored tokens; the user registers the workflow as a trusted publisher on npmjs.com and pypi.org before the first publish.
-- tangle's own CI drops Qlty. It runs its own rules plus actionlint, zizmor, shellcheck, osv-scanner, trufflehog, rustfmt and clippy through tangle.
+- `scripts/package.py` builds the npm packages and the wheel from a binary with the standard library only (no maturin). The wheel is scripts-only, with fixed zip timestamps and `manylinux_2_17` / `musllinux_1_1` tags for the static musl binary. `scripts/package-smoke.sh` installs both in CI.
+- tangle's own CI dropped Qlty and `.qlty/`. One job runs the tests (with `TANGLE_FETCH_TESTS=1`), then `tangle check .`: its own rules plus rustfmt, clippy, actionlint, zizmor, shellcheck, osv-scanner and trufflehog, with the tool cache keyed on the catalog. The Qlty plugin stays for consumers.
 
 ### Non-goals
 
@@ -186,6 +198,21 @@ Declarative checks are written as `[[checks]]` with `id`, `kind` and the kind's 
   - `copied-code` takes no longer than jscpd's ~25 s;
   - the full check with native and outside linters takes no longer than the current check step (102–137 s).
 - A tampered cached tool, or a download whose sha256 differs from the catalog, fails both `tangle tools verify` and `tangle check`.
+
+## Results
+
+Measured before each phase shipped (details in `archive/scratchpad.md`):
+
+- **Phase 1** (#6). On seekless 60b70948c the 6 import-linter contracts and 5 ESLint blocks give 0 findings in 1.9 s (17,133 modules, 58,232 edges). 18 of 18 planted violations are caught, and the broken-contract set matches `lint-imports` on all 10 cases. The npm and PyPI packages install with lockfile hashes from locally built tarballs and wheels. **Not yet met:** a pre-release installing from the registries, which waits on the user registering the trusted publishers and pushing a release tag.
+- **Phase 2** (#7). one-export matches ESLint on a 29-case matrix and on seekless (the same 20 files, same counts), and matches `test_one_export.py` on 1,697 files. file-length agrees with ESLint `max-lines` on 10,858 files. copied-code finds all 5 of jscpd's baselined pairs in 2.3 s, against jscpd's ~25 s. The seekless clone is clean against a fresh baseline, with 15 of 15 cases right; lorestrom is clean, 3 of 3 plants are caught, and it runs with only `git` on `PATH`.
+- **Phase 3** (#8). 57 checks replace about 41 seekless pytest functions, and all 58 historical mutations are caught. Graph, shape and declarative rules take 5.1–5.5 s. The native linters run in 82 s cold and 28 s warm, against about 140 s cold and 82 s warm today.
+- **Phase 4.**
+  - Every outside tool flags its known-bad fixture: 15 rule/file pairs in a test CI runs.
+  - A tampered download, binary or cache entry, or an override at the wrong version, fails `tools verify` and `check`.
+  - The seekless infra port is clean, with 19 of 19 mutations caught.
+  - The full seekless check takes 81.7 s cold and 26.0 s warm, against 102–137 s.
+  - On onerlaw-infra the full catalog runs in 7.4 s, and all 209 raw findings are triaged (`2026-12-04-reference-what-adopting-tangle-leaves-in-each-consumer-repo`).
+  - tangle checks itself with 0 findings and no Qlty.
 
 ## Phases
 

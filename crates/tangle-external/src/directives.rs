@@ -20,6 +20,8 @@ use tangle_core::{Finding, Site, Span, exempt};
 pub struct Directives {
     /// The file extensions the tool reads.
     pub extensions: &'static [&'static str],
+    /// Other files it reads, by name (`Dockerfile`, a script with a shebang-less name).
+    pub also: fn(&Path) -> bool,
     /// The directive itself.
     pub pattern: &'static LazyLock<Regex>,
     /// Where on a line it counts.
@@ -56,38 +58,129 @@ static RUSTFMT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#!?\[\s*rustf
 
 pub static ESLINT: Directives = Directives {
     extensions: JS,
+    also: nothing,
     pattern: &ESLINT_RE,
     place: Place::Comment,
 };
 pub static BIOME: Directives = Directives {
     extensions: BIOME_FILES,
+    also: nothing,
     pattern: &BIOME_RE,
     place: Place::Comment,
 };
 pub static TSC: Directives = Directives {
     extensions: TS,
+    also: nothing,
     pattern: &TSC_RE,
     place: Place::Comment,
 };
 pub static RUFF: Directives = Directives {
     extensions: PY,
+    also: nothing,
     pattern: &RUFF_RE,
     place: Place::Anywhere,
 };
 pub static TY: Directives = Directives {
     extensions: PY,
+    also: nothing,
     pattern: &TY_RE,
     place: Place::Anywhere,
 };
 pub static CLIPPY: Directives = Directives {
     extensions: RS,
+    also: nothing,
     pattern: &CLIPPY_RE,
     place: Place::LineStart,
 };
 pub static RUSTFMT: Directives = Directives {
     extensions: RS,
+    also: nothing,
     pattern: &RUSTFMT_RE,
     place: Place::LineStart,
+};
+
+fn nothing(_: &Path) -> bool {
+    false
+}
+
+fn any_file(_: &Path) -> bool {
+    true
+}
+
+/// `Dockerfile`, `Dockerfile.api`, `api.Dockerfile`.
+pub fn is_dockerfile(rel: &Path) -> bool {
+    let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    name.starts_with("Dockerfile") || name.ends_with(".Dockerfile") || name.ends_with(".dockerfile")
+}
+
+const SH: &[&str] = &["sh", "bash", "yml", "yaml"];
+const TF: &[&str] = &["tf"];
+const YAML: &[&str] = &["yml", "yaml"];
+const CHECKOV_FILES: &[&str] = &["tf", "yml", "yaml", "json"];
+const NONE: &[&str] = &[];
+
+static SHELLCHECK_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"#\s*shellcheck\s+(?:disable|source)=").expect("regex"));
+static HADOLINT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"#\s*hadolint\s+(?:global\s+)?ignore=").expect("regex"));
+static TFLINT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"(?:#|//)\s*tflint-ignore(?:-file)?:").expect("regex"));
+static CHECKOV_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"checkov:skip=|checkov\.io/skip\d").expect("regex"));
+static KUBE_LINTER_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"ignore-check\.kube-linter\.io/|kube-linter\.io/ignore-all").expect("regex"));
+static ZIZMOR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#\s*zizmor:\s*ignore\b").expect("regex"));
+// Spelled with a class so this line is not itself a trufflehog directive.
+static TRUFFLEHOG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"trufflehog[:]ignore\b").expect("regex"));
+static NEVER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\s\S]").expect("regex"));
+
+pub static SHELLCHECK: Directives = Directives {
+    extensions: SH,
+    also: nothing,
+    pattern: &SHELLCHECK_RE,
+    place: Place::Anywhere,
+};
+pub static HADOLINT: Directives = Directives {
+    extensions: NONE,
+    also: is_dockerfile,
+    pattern: &HADOLINT_RE,
+    place: Place::Anywhere,
+};
+pub static TFLINT: Directives = Directives {
+    extensions: TF,
+    also: nothing,
+    pattern: &TFLINT_RE,
+    place: Place::Anywhere,
+};
+pub static CHECKOV: Directives = Directives {
+    extensions: CHECKOV_FILES,
+    also: is_dockerfile,
+    pattern: &CHECKOV_RE,
+    place: Place::Anywhere,
+};
+pub static KUBE_LINTER: Directives = Directives {
+    extensions: YAML,
+    also: nothing,
+    pattern: &KUBE_LINTER_RE,
+    place: Place::Anywhere,
+};
+pub static ZIZMOR: Directives = Directives {
+    extensions: YAML,
+    also: nothing,
+    pattern: &ZIZMOR_RE,
+    place: Place::Anywhere,
+};
+pub static TRUFFLEHOG: Directives = Directives {
+    extensions: NONE,
+    also: any_file,
+    pattern: &TRUFFLEHOG_RE,
+    place: Place::Anywhere,
+};
+/// A tool with no inline directive of its own (actionlint, kubeconform, osv-scanner).
+pub static NO_DIRECTIVES: Directives = Directives {
+    extensions: NONE,
+    also: nothing,
+    pattern: &NEVER_RE,
+    place: Place::Anywhere,
 };
 
 impl Directives {
@@ -95,6 +188,7 @@ impl Directives {
         rel.extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| self.extensions.contains(&e))
+            || (self.also)(rel)
     }
 
     /// The directive on `line`, if it is one: its text from the marker to the end of the line.

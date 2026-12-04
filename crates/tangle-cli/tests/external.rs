@@ -26,6 +26,8 @@ fn project(name: &str, config: &str, locked: &str) -> PathBuf {
         &dir,
         &[
             ("tangle.toml", config),
+            // As in any npm project: installed packages are not the workspace's own files.
+            (".gitignore", "node_modules/\n"),
             ("node_modules/.bin/eslint", FAKE_ESLINT),
             ("node_modules/eslint/package.json", r#"{"version": "9.39.4"}"#),
             (

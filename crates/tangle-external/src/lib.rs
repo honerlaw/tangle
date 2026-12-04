@@ -1,22 +1,38 @@
-//! External rules: tools tangle runs and reads. Phase 3 brings the native linters (Biome,
-//! ESLint, tsc, Ruff, ty, rustfmt, clippy), run from the repository's own install at its
-//! lockfile versions; each enabled by an `[external.<tool>]` section.
+//! External rules: tools tangle runs and reads, each enabled by an `[external.<tool>]` section.
+//!
+//! - **Native linters** (Biome, ESLint, tsc, Ruff, ty, rustfmt, clippy) run from the
+//!   repository's own install, at the version its lockfile records ([`tools`]).
+//! - **Outside linters** (actionlint, zizmor, shellcheck, hadolint, tflint, checkov,
+//!   kube-linter, kubeconform, osv-scanner, trufflehog) are fetched at tangle's pinned
+//!   versions and checked by sha256 ([`catalog`], [`outside`]); `[external.kustomize]` renders
+//!   the cluster they lint ([`kustomize`]).
 //!
 //! ```toml
 //! [external.eslint]
 //! roots = [".", "packages/frontend"]   # one run per root, under that root's eslint.config
 //!
-//! [external.tsc]
-//! projects = ["packages/api/tsconfig.json", "packages/api/tsconfig.test.json"]
+//! [external.actionlint]
+//! runner-labels = ["ubuntu-8-core"]
+//!
+//! [external.kustomize]
+//! under = ["infra/k8s"]
+//!
+//! [external.kubeconform]
+//! kubernetes-version = "1.36.0"
 //! ```
 //!
 //! Every job runs in one pool, `--jobs` wide. A finding's rule id is `<tool>/<check>`
-//! (`eslint/no-console`, `tsc/TS2322`, `ruff/F401`), so it takes exemptions and baseline
-//! entries like any other. A missing install, a version the lockfile does not record, a tool
-//! that evaluated nothing or exited outside its documented codes: each is a run error.
+//! (`eslint/no-console`, `shellcheck/SC2086`, `kube-linter/latest-tag`), so it takes
+//! exemptions and baseline entries like any other. A missing install, a version the lockfile
+//! does not record, a tool that evaluated nothing or exited outside its documented codes:
+//! each is a run error. With any tool configured, `external-coverage` holds every file a
+//! catalog tool lints to an enabled one.
 
+pub mod catalog;
 pub mod directives;
 pub mod install;
+pub mod kustomize;
+pub mod outside;
 pub mod tools;
 
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -28,31 +44,86 @@ use tools::{Job, NATIVE, Output, Raw, Tool};
 
 /// The configured tools.
 pub struct External {
+    /// The tools this run executes (`--only` may narrow them).
     tools: Vec<(&'static Tool, toml::Table)>,
+    /// Every configured tool: what `external-coverage` counts as enabled.
+    configured: Vec<(&'static Tool, toml::Table)>,
+    kustomize: Option<toml::Table>,
+    /// Whether `external-coverage` runs (`--only` may leave it out).
+    coverage: bool,
     jobs: usize,
 }
 
-/// The tools `[external.<name>]` sections enable. `jobs` is the pool width.
-pub fn from_config(config: &Config, jobs: usize) -> Result<External> {
+pub const COVERAGE: RuleInfo = RuleInfo {
+    id: "external-coverage",
+    summary: "every file a catalog tool lints goes to an enabled tool, and every manifest beside a kustomization is rendered",
+    default_severity: Severity::Error,
+    options: &[],
+};
+
+/// The catalog tools a config needs fetched: every enabled outside tool, plus the tools those
+/// run (actionlint runs shellcheck on `run:` blocks).
+pub fn fetched_tools(config: &Config) -> Vec<String> {
+    let catalog = catalog::catalog();
+    let mut out: Vec<String> = config
+        .external
+        .keys()
+        .filter(|k| catalog.tools.contains_key(k.as_str()))
+        .cloned()
+        .collect();
+    if out.iter().any(|t| t == "actionlint") && !out.iter().any(|t| t == "shellcheck") {
+        out.push("shellcheck".into());
+    }
+    out.sort();
+    out
+}
+
+fn tool_named(name: &str) -> Option<&'static Tool> {
+    NATIVE.iter().chain(outside::OUTSIDE).find(|t| t.name == name)
+}
+
+/// The tools `[external.<name>]` sections enable. `jobs` is the pool width; `only` (the
+/// `--only` list, empty for everything) keeps the tools it names, by tool name, rule family
+/// or `external`, so an unselected tool is never fetched or run.
+pub fn from_config(config: &Config, jobs: usize, only: &[String]) -> Result<External> {
+    let wanted =
+        |names: &[&str]| only.is_empty() || only.iter().any(|o| o == "external" || names.contains(&o.as_str()));
     let mut tools = Vec::new();
+    let mut configured = Vec::new();
+    let mut kustomize = None;
     for (name, table) in &config.external {
-        let Some(tool) = NATIVE.iter().find(|t| t.name == name) else {
-            let known: Vec<&str> = NATIVE.iter().map(|t| t.name).collect();
+        if name == "kustomize" {
+            kustomize::options(table)?;
+            kustomize = Some(table.clone());
+            continue;
+        }
+        let Some(tool) = tool_named(name) else {
+            let mut known: Vec<&str> = NATIVE.iter().chain(outside::OUTSIDE).map(|t| t.name).collect();
+            known.push("kustomize");
+            known.sort_unstable();
             bail!("[external.{name}]: unknown tool (known: {})", known.join(", "));
         };
         // Reading the scope validates the table's shape before anything runs.
         (tool.scope)(table)?;
-        tools.push((tool, table.clone()));
+        configured.push((tool, table.clone()));
+        if wanted(&[tool.name, tool.family]) || only.iter().any(|o| o.starts_with(tool.family)) {
+            tools.push((tool, table.clone()));
+        }
     }
+    let any = !config.external.is_empty();
     Ok(External {
         tools,
+        configured,
+        kustomize,
+        coverage: any && wanted(&[COVERAGE.id]),
         jobs: jobs.max(1),
     })
 }
 
 impl Rule for External {
     fn rules(&self) -> Vec<RuleInfo> {
-        self.tools
+        let mut infos: Vec<RuleInfo> = self
+            .tools
             .iter()
             .map(|(t, _)| RuleInfo {
                 id: t.family,
@@ -60,14 +131,33 @@ impl Rule for External {
                 default_severity: Severity::Error,
                 options: &[],
             })
-            .collect()
+            .collect();
+        if self.coverage {
+            infos.push(COVERAGE);
+        }
+        infos
     }
 
     fn check(&self, ws: &Workspace<'_>, _ctx: &RuleContext<'_>) -> Result<Vec<Finding>> {
         let root = ws.root();
+        let scratch = Scratch::new()?;
+        let tools = &self.tools;
+        let k8s_users = ["kube-linter", "kubeconform", "checkov"];
+        let need_k8s =
+            self.kustomize.is_some() && (self.coverage || tools.iter().any(|(t, _)| k8s_users.contains(&t.name)));
+        let k8s = match (&self.kustomize, need_k8s) {
+            (Some(table), true) => Some(kustomize::render(root, ws.files(), table, &scratch.0)?),
+            _ => None,
+        };
+        let plan_ctx = tools::Ctx {
+            root,
+            files: ws.files(),
+            scratch: &scratch.0,
+            k8s: k8s.as_ref(),
+        };
         let mut jobs: Vec<Job> = Vec::new();
-        for (tool, table) in &self.tools {
-            jobs.extend((tool.plan)(root, table)?);
+        for (tool, table) in tools {
+            jobs.extend((tool.plan)(&plan_ctx, table)?);
         }
         jobs.sort_by_key(|j| std::cmp::Reverse(j.weight));
         let raws = run_pool(jobs, root, self.jobs)?;
@@ -92,11 +182,99 @@ impl Rule for External {
             .map(|(tool, raw)| finding(tool, raw))
             .collect();
         findings.extend(self.uncited_directives(ws)?);
+        if self.coverage {
+            findings.extend(self.coverage(ws, k8s.as_ref()));
+        }
         Ok(findings)
     }
 }
 
 impl External {
+    fn enabled(&self, name: &str) -> bool {
+        self.configured.iter().any(|(t, _)| t.name == name)
+    }
+
+    /// Whether checkov runs `framework`: every framework unless `frameworks` narrows it.
+    fn checkov_runs(&self, framework: &str) -> bool {
+        self.configured.iter().any(|(t, table)| {
+            t.name == "checkov"
+                && table
+                    .get("frameworks")
+                    .and_then(|f| f.as_array())
+                    .is_none_or(|a| a.iter().any(|v| v.as_str() == Some(framework)))
+        })
+    }
+
+    /// Every file a catalog tool lints goes to an enabled tool; every manifest under a
+    /// kustomization directory is one some kustomization names.
+    fn coverage(&self, ws: &Workspace<'_>, k8s: Option<&kustomize::Rendered>) -> Vec<Finding> {
+        let mut out = Vec::new();
+        let mut uncovered = |rel: &Path, what: &str, enable: &str| {
+            out.push(coverage_finding(
+                rel,
+                format!("{what} that no enabled tool lints: enable {enable}, or exempt it with a cited reason"),
+            ));
+        };
+        for rel in ws.files() {
+            let ext = rel.extension().and_then(|e| e.to_str());
+            if ext == Some("tf") && !self.enabled("tflint") && !self.checkov_runs("terraform") {
+                uncovered(rel, "a Terraform file", "[external.tflint]");
+            } else if directives::is_dockerfile(rel) && !self.enabled("hadolint") && !self.checkov_runs("dockerfile") {
+                uncovered(rel, "a Dockerfile", "[external.hadolint]");
+            } else if outside::is_workflow(rel) && !self.enabled("actionlint") && !self.enabled("zizmor") {
+                uncovered(
+                    rel,
+                    "a GitHub Actions file",
+                    "[external.actionlint] and [external.zizmor]",
+                );
+            } else if matches!(ext, Some("sh" | "bash") | None)
+                && !self.enabled("shellcheck")
+                && outside::is_shell(ws.root(), rel)
+            {
+                uncovered(rel, "a shell script", "[external.shellcheck]");
+            } else if kustomize::is_kustomization(rel) && self.kustomize.is_none() {
+                uncovered(
+                    rel,
+                    "a kustomization",
+                    "[external.kustomize] with kube-linter, kubeconform and checkov",
+                );
+            }
+        }
+        if let Some(k8s) = k8s {
+            let crds: Vec<&str> = k8s
+                .options
+                .crds
+                .iter()
+                .map(|d| d.trim_start_matches("./").trim_end_matches('/'))
+                .collect();
+            let under = &k8s.options.under;
+            for rel in ws.files() {
+                let yaml = matches!(rel.extension().and_then(|e| e.to_str()), Some("yaml" | "yml"));
+                let in_scope = under.iter().any(|d| {
+                    let d = d.trim_start_matches("./").trim_end_matches('/');
+                    d.is_empty() || d == "." || rel.starts_with(d)
+                });
+                if !yaml || !in_scope || kustomize::is_kustomization(rel) || crds.iter().any(|c| rel.starts_with(c)) {
+                    continue;
+                }
+                // Only manifests beside a kustomization: other YAML under `under` is not
+                // claimed to be cluster input.
+                let beside = rel.parent().is_some_and(|d| {
+                    ["kustomization.yaml", "kustomization.yml", "Kustomization"]
+                        .iter()
+                        .any(|k| ws.root().join(d).join(k).is_file())
+                });
+                if beside && !k8s.referenced.contains(rel) {
+                    out.push(coverage_finding(
+                        rel,
+                        "a manifest beside a kustomization that no kustomization names: it is in the repository but not the cluster".into(),
+                    ));
+                }
+            }
+        }
+        out
+    }
+
     fn uncited_directives(&self, ws: &Workspace<'_>) -> Result<Vec<Finding>> {
         let records = ws.config().record_prefixes();
         let mut out = Vec::new();
@@ -123,6 +301,29 @@ impl External {
             }
         }
         Ok(out)
+    }
+}
+
+fn coverage_finding(rel: &Path, message: String) -> Finding {
+    let file = rel.to_string_lossy().replace('\\', "/");
+    Finding {
+        fingerprint: fingerprint(COVERAGE.id, &[file]),
+        rule_id: COVERAGE.id.to_string(),
+        severity: Severity::Error,
+        message,
+        location: Site {
+            file: rel.to_path_buf(),
+            span: Span {
+                start_line: 1,
+                start_column: 1,
+                end_line: 1,
+                end_column: 1,
+            },
+        },
+        related: Vec::new(),
+        metric: None,
+        members: Vec::new(),
+        quantity: None,
     }
 }
 
@@ -178,12 +379,55 @@ fn run_pool(jobs: Vec<Job>, root: &Path, width: usize) -> Result<Reported> {
     Ok(all)
 }
 
+/// Variables outside tools read as configuration; a hermetic job runs without them.
+const SCRUBBED_PREFIXES: [&str; 8] = [
+    "SHELLCHECK_",
+    "HADOLINT_",
+    "BC_",
+    "CKV_",
+    "CHECKOV_",
+    "TFLINT_",
+    "ACTIONLINT_",
+    "ZIZMOR_",
+];
+
+/// A per-run directory for generated configs and rendered manifests, removed on drop.
+pub struct Scratch(pub PathBuf);
+
+impl Scratch {
+    pub fn new() -> Result<Self> {
+        let n = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let dir = std::env::temp_dir().join(format!("tangle-{}-{n}", std::process::id()));
+        std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
+        Ok(Scratch(dir))
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 fn run_one(job: &Job, root: &Path) -> Result<Reported> {
     let started = std::time::Instant::now();
-    let out = Command::new(&job.program)
-        .args(&job.args)
-        .current_dir(&job.cwd)
-        .stdin(Stdio::null())
+    let mut cmd = Command::new(&job.program);
+    cmd.args(&job.args).current_dir(&job.cwd).stdin(Stdio::null());
+    if job.hermetic {
+        for (key, _) in std::env::vars_os() {
+            if key
+                .to_str()
+                .is_some_and(|k| SCRUBBED_PREFIXES.iter().any(|p| k.starts_with(p)))
+            {
+                cmd.env_remove(key);
+            }
+        }
+    }
+    cmd.envs(job.env.iter().map(|(k, v)| (k, v)));
+    let out = cmd
         .output()
         .map_err(|e| anyhow!("cannot run {}: {e}", job.program.display()))?;
     if std::env::var_os("TANGLE_TIMINGS").is_some() {

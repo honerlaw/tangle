@@ -21,8 +21,14 @@ on:
 permissions:
   contents: read
 
+# One release per tag at a time; a second push of the same tag waits rather than racing.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   build:
+    name: Build ${{ matrix.target }}
     strategy:
       matrix:
         include:
@@ -45,27 +51,34 @@ jobs:
       - name: Tag matches the crate version
         run: |
           crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-          if [ "v$crate" != "$GITHUB_REF_NAME" ]; then
-            echo "tag $GITHUB_REF_NAME does not match workspace version $crate" >&2
+          if [[ "v${crate}" != "${GITHUB_REF_NAME}" ]]; then
+            echo "tag ${GITHUB_REF_NAME} does not match workspace version ${crate}" >&2
             exit 1
           fi
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: stable
-          targets: ${{ matrix.target }}
+      # rustup is on every runner image; no action is needed to drive it.
+      - name: Rust toolchain
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup default stable
+          rustup target add "${TARGET}"
       - name: Install musl tools
         if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
-      - run: cargo build --release --locked --bin tangle --target ${{ matrix.target }}
+      - name: Build
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo build --release --locked --bin tangle --target "${TARGET}"
       - name: Package
         env:
           TARGET: ${{ matrix.target }}
         run: |
-          bin="target/$TARGET/release/tangle"
+          bin="target/${TARGET}/release/tangle"
           mkdir -p dist/github dist/npm dist/pypi
-          tar -C "target/$TARGET/release" -czf "dist/github/tangle-$TARGET.tar.gz" tangle
-          python3 scripts/package.py npm-platform "$bin" "$TARGET" "$GITHUB_REF_NAME" dist/npm
-          python3 scripts/package.py wheel "$bin" "$TARGET" "$GITHUB_REF_NAME" dist/pypi
+          tar -C "target/${TARGET}/release" -czf "dist/github/tangle-${TARGET}.tar.gz" tangle
+          python3 scripts/package.py npm-platform "${bin}" "${TARGET}" "${GITHUB_REF_NAME}" dist/npm
+          python3 scripts/package.py wheel "${bin}" "${TARGET}" "${GITHUB_REF_NAME}" dist/pypi
           (cd dist/npm && npm pack ./tangle-* && rm -rf ./tangle-*/)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -73,6 +86,7 @@ jobs:
           path: dist/
 
   github:
+    name: GitHub release
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -93,11 +107,12 @@ jobs:
           python3 scripts/package.py sums dist/github/*.tar.gz > dist/github/SHA256SUMS
           cat dist/github/SHA256SUMS
           prerelease=()
-          case "$GITHUB_REF_NAME" in *-*) prerelease=(--prerelease) ;; esac
-          gh release create "$GITHUB_REF_NAME" dist/github/* --repo "$GITHUB_REPOSITORY" \
-            --title "$GITHUB_REF_NAME" --generate-notes "${prerelease[@]}"
+          case "${GITHUB_REF_NAME}" in *-*) prerelease=(--prerelease) ;; *) ;; esac
+          gh release create "${GITHUB_REF_NAME}" dist/github/* --repo "${GITHUB_REPOSITORY}" \
+            --title "${GITHUB_REF_NAME}" --generate-notes "${prerelease[@]}"
 
   npm:
+    name: Publish to npm
     needs: build
     runs-on: ubuntu-latest
     environment: release
@@ -119,16 +134,17 @@ jobs:
           merge-multiple: true
       - name: Publish
         run: |
-          python3 scripts/package.py npm-root "$GITHUB_REF_NAME" dist/npm
+          python3 scripts/package.py npm-root "${GITHUB_REF_NAME}" dist/npm
           (cd dist/npm && npm pack ./tangle)
           tag=latest
-          case "$GITHUB_REF_NAME" in *-*) tag=next ;; esac
+          case "${GITHUB_REF_NAME}" in *-*) tag=next ;; *) ;; esac
           # Platform packages first: the root package's optional dependencies name them.
           for pkg in dist/npm/onerlaw-tangle-{linux,darwin}-*.tgz dist/npm/onerlaw-tangle-[0-9]*.tgz; do
-            npm publish "$pkg" --access public --provenance --tag "$tag"
+            npm publish "${pkg}" --access public --provenance --tag "${tag}"
           done
 
   pypi:
+    name: Publish to PyPI
     needs: build
     runs-on: ubuntu-latest
     environment: release

@@ -102,7 +102,8 @@ MUTATIONS.update({
         edit(f"{S}/shared/classify_page.py", 'f"{UNTRUSTED_DATA_RULE}\\n\\n"', '"\\n\\n"'),
     ),
     # ---- repository-wide scans
-    "no-committed-secrets": lambda: append(".env.example", "GHCR_PAT=ghp_A1b2C3d4E5f6G7h8I9j0K1l2M3n4O5p6Q7r8\n"),
+    # The token shape is assembled at runtime, so this file holds no token-like string itself.
+    "no-committed-secrets": lambda: append(".env.example", "GHCR_PAT=" + "ghp" + "_A1b2C3d4E5f6G7h8I9j0" + "K1l2M3n4O5p6Q7r8\n"),
     "scripts-need-no-env-file": lambda: edit("packages/api/package.json", "tsx watch --env-file-if-exists", "tsx watch --env-file"),
     "env-file-scan-reaches-the-workspaces": lambda: (clone / "packages/database/package.json").unlink(),
     "no-cluster-in-seekless-terraform": lambda: append("infra/terraform/main.tf", '\nresource "digitalocean_kubernetes_cluster" "x" {}\n'),

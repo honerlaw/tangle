@@ -1,0 +1,70 @@
+# Phase 4: seekless's infra_lint gates through tangle's outside linters.
+# infra_lint's scope: the known-bad fixtures and dated records are out, and so (for now) are
+# husky's generated hook scripts, extensionless shell scripts infra_lint never linted; the
+# adoption unit decides them.
+exclude = ["infra/lint/fixtures/**", ".minerva/**", ".husky/_/**"]
+
+[external.actionlint]
+runner-labels = ["ubuntu-8-core"]
+
+[external.zizmor]
+
+[external.shellcheck]
+
+[external.hadolint]
+
+[external.tflint]
+
+[external.checkov]
+may-evaluate-nothing = ["terraform"]
+
+[external.kustomize]
+under = ["infra/k8s"]
+kubectl = "v1.36.3"
+crds = ["infra/lint/crds"]
+min-roots = 15
+
+[external.kube-linter]
+
+[external.kubeconform]
+kubernetes-version = "1.36.0"
+
+[[exemptions]]
+rule = "kube-linter/required-annotation-email"
+path = "infra/k8s/**"
+reason = "permanent: an org-policy template, not a best practice (.minerva/knowledge/2026-10-03-decision-infra-lint-standing-exemptions.md)"
+
+[[exemptions]]
+rule = "kube-linter/required-label-owner"
+path = "infra/k8s/**"
+reason = "permanent: the same org-policy template family (.minerva/knowledge/2026-10-03-decision-infra-lint-standing-exemptions.md)"
+
+[[exemptions]]
+rule = "kube-linter/minimum-three-replicas"
+path = "infra/k8s/**"
+reason = "permanent: replica counts are sized to each pool's capacity (.minerva/knowledge/2026-10-03-decision-cluster-hardening-exemptions.md)"
+
+[[exemptions]]
+rule = "kube-linter/hpa-minimum-three-replicas"
+path = "infra/k8s/**"
+reason = "permanent: the same sizing decision for the HPAs' floor (.minerva/knowledge/2026-10-03-decision-cluster-hardening-exemptions.md)"
+
+[[exemptions]]
+rule = "kube-linter/no-node-affinity"
+path = "infra/k8s/**"
+reason = "permanent: every workload pins its pool with nodeSelector (.minerva/knowledge/2026-10-03-decision-cluster-hardening-exemptions.md)"
+
+[[exemptions]]
+rule = "checkov/CKV_K8S_11"
+path = "infra/k8s/**"
+reason = "permanent: CPU is deliberately oversubscribed with no CPU limit (.minerva/knowledge/2026-10-03-decision-infra-lint-standing-exemptions.md)"
+
+[[exemptions]]
+rule = "checkov/CKV_K8S_15"
+path = "infra/k8s/**"
+reason = "permanent: every image is digest- or SHA-pinned, so Always buys nothing (.minerva/knowledge/2026-10-03-decision-infra-lint-standing-exemptions.md)"
+
+[[exemptions]]
+rule = "zizmor/self-repository"
+path = ".github/**"
+reason = "permanent: the pinned actionlint rejects the self-repository syntax (.minerva/knowledge/2026-10-03-decision-infra-lint-standing-exemptions.md)"

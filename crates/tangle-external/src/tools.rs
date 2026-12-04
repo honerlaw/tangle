@@ -44,9 +44,28 @@ pub struct Job {
     pub args: Vec<String>,
     /// Bigger runs start first, so the slowest job does not start last.
     pub weight: u32,
-    pub parse: fn(&Output<'_>) -> Result<Vec<Raw>>,
+    pub parse: Parser,
     /// Whether the tool's warnings are findings (`eslint --max-warnings 0`), or only its errors.
     pub warnings: bool,
+    /// Variables set for this run.
+    pub env: Vec<(String, String)>,
+    /// Remove every variable an outside tool reads as configuration (`SHELLCHECK_OPTS`,
+    /// `CKV_*`, …), so a developer's shell cannot change what a run counts.
+    pub hermetic: bool,
+}
+
+/// Reads one finished job.
+pub type Parser = std::sync::Arc<dyn Fn(&Output<'_>) -> Result<Vec<Raw>> + Send + Sync>;
+
+/// What a tool plans its jobs from.
+pub struct Ctx<'a> {
+    pub root: &'a Path,
+    /// The workspace's files, project-relative.
+    pub files: &'a [PathBuf],
+    /// A directory for generated configs and rendered manifests, removed after the run.
+    pub scratch: &'a Path,
+    /// The rendered kustomize roots, when `[external.kustomize]` is configured.
+    pub k8s: Option<&'a crate::kustomize::Rendered>,
 }
 
 /// A tool tangle can run.
@@ -56,7 +75,7 @@ pub struct Tool {
     pub family: &'static str,
     pub summary: &'static str,
     /// Plan its jobs from its `[external.<name>]` table.
-    pub plan: fn(&Path, &toml::Table) -> Result<Vec<Job>>,
+    pub plan: fn(&Ctx<'_>, &toml::Table) -> Result<Vec<Job>>,
     /// The directories it covers, for its suppression directives.
     pub scope: fn(&toml::Table) -> Result<Vec<String>>,
     pub directives: &'static crate::directives::Directives,
@@ -121,7 +140,7 @@ pub const NATIVE: &[Tool] = &[
     },
 ];
 
-fn options<T: DeserializeOwned>(tool: &str, table: &toml::Table) -> Result<T> {
+pub(crate) fn options<T: DeserializeOwned>(tool: &str, table: &toml::Table) -> Result<T> {
     table.clone().try_into().map_err(|e| anyhow!("[external.{tool}]: {e}"))
 }
 
@@ -142,11 +161,11 @@ struct BiomeOptions {
     warnings: bool,
 }
 
-fn here() -> Vec<String> {
+pub(crate) fn here() -> Vec<String> {
     vec![".".into()]
 }
 
-fn roots_scope(table: &toml::Table) -> Result<Vec<String>> {
+pub(crate) fn roots_scope(table: &toml::Table) -> Result<Vec<String>> {
     // Every tool with `roots` takes only `roots` (plus tool-specific keys checked by `plan`).
     Ok(table
         .get("roots")
@@ -155,7 +174,7 @@ fn roots_scope(table: &toml::Table) -> Result<Vec<String>> {
         .unwrap_or_else(here))
 }
 
-fn dir(root: &Path, tool: &str, rel: &str) -> Result<PathBuf> {
+pub(crate) fn dir(root: &Path, tool: &str, rel: &str) -> Result<PathBuf> {
     let d = root.join(rel.trim_start_matches("./"));
     if !d.is_dir() {
         bail!("[external.{tool}] root {rel:?} is not a directory");
@@ -163,12 +182,12 @@ fn dir(root: &Path, tool: &str, rel: &str) -> Result<PathBuf> {
     Ok(d)
 }
 
-fn label(tool: &str, root: &Path, cwd: &Path) -> String {
+pub(crate) fn label(tool: &str, root: &Path, cwd: &Path) -> String {
     let r = cwd.strip_prefix(root).unwrap_or(cwd).to_string_lossy();
     format!("{tool} in {}", if r.is_empty() { "." } else { &r })
 }
 
-fn job(
+pub(crate) fn job(
     tool: &'static str,
     root: &Path,
     cwd: PathBuf,
@@ -186,8 +205,10 @@ fn job(
         program: found.program,
         args: all,
         weight,
-        parse,
+        parse: std::sync::Arc::new(parse),
         warnings: false,
+        env: Vec::new(),
+        hermetic: false,
     }
 }
 
@@ -226,7 +247,7 @@ fn normalize(p: &Path) -> PathBuf {
     out
 }
 
-fn accept(out: &Output<'_>, codes: &[i32], what: &str) -> Result<()> {
+pub(crate) fn accept(out: &Output<'_>, codes: &[i32], what: &str) -> Result<()> {
     match out.code {
         Some(c) if codes.contains(&c) => Ok(()),
         code => bail!(
@@ -238,7 +259,7 @@ fn accept(out: &Output<'_>, codes: &[i32], what: &str) -> Result<()> {
 }
 
 /// The end of what a failed tool printed.
-fn tail(stderr: &str, stdout: &str) -> String {
+pub(crate) fn tail(stderr: &str, stdout: &str) -> String {
     let text = if stderr.trim().is_empty() { stdout } else { stderr };
     let lines: Vec<&str> = text.trim().lines().collect();
     let start = lines.len().saturating_sub(12);
@@ -247,7 +268,8 @@ fn tail(stderr: &str, stdout: &str) -> String {
 
 // ---- Biome ----
 
-fn biome(root: &Path, table: &toml::Table) -> Result<Vec<Job>> {
+fn biome(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
+    let root = ctx.root;
     let o: BiomeOptions = options("biome", table)?;
     o.roots
         .iter()
@@ -310,7 +332,7 @@ fn parse_biome(out: &Output<'_>) -> Result<Vec<Raw>> {
 // ---- ESLint ----
 
 /// The directories git ignores under `root`, absolute; once per process.
-fn ignored_dirs(root: &Path) -> &'static [PathBuf] {
+pub(crate) fn ignored_dirs(root: &Path) -> &'static [PathBuf] {
     static DIRS: std::sync::OnceLock<Vec<PathBuf>> = std::sync::OnceLock::new();
     DIRS.get_or_init(|| {
         let out = std::process::Command::new("git")
@@ -369,7 +391,8 @@ fn eslint_here() -> Vec<EslintRoot> {
     vec![EslintRoot::Dir(".".into())]
 }
 
-fn eslint(root: &Path, table: &toml::Table) -> Result<Vec<Job>> {
+fn eslint(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
+    let root = ctx.root;
     let o: EslintOptions = options("eslint", table)?;
     o.roots
         .iter()
@@ -470,7 +493,8 @@ struct Projects {
     projects: Vec<String>,
 }
 
-fn tsc(root: &Path, table: &toml::Table) -> Result<Vec<Job>> {
+fn tsc(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
+    let root = ctx.root;
     let o: Projects = options("tsc", table)?;
     if o.projects.is_empty() {
         bail!("[external.tsc] needs at least one tsconfig in `projects`");
@@ -561,7 +585,8 @@ fn yes() -> bool {
     true
 }
 
-fn ruff(root: &Path, table: &toml::Table) -> Result<Vec<Job>> {
+fn ruff(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
+    let root = ctx.root;
     let o: RuffOptions = options("ruff", table)?;
     let mut jobs = Vec::new();
     for r in &o.roots {
@@ -638,7 +663,8 @@ fn parse_ruff_format(out: &Output<'_>) -> Result<Vec<Raw>> {
 
 // ---- ty ----
 
-fn ty(root: &Path, table: &toml::Table) -> Result<Vec<Job>> {
+fn ty(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
+    let root = ctx.root;
     let o: Roots = options("ty", table)?;
     o.roots
         .iter()
@@ -689,7 +715,8 @@ fn parse_ty(out: &Output<'_>) -> Result<Vec<Raw>> {
 
 // ---- rustfmt and clippy ----
 
-fn rustfmt(root: &Path, table: &toml::Table) -> Result<Vec<Job>> {
+fn rustfmt(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
+    let root = ctx.root;
     let o: Roots = options("rustfmt", table)?;
     o.roots
         .iter()
@@ -736,7 +763,8 @@ fn parse_rustfmt(out: &Output<'_>) -> Result<Vec<Raw>> {
     Ok(raws)
 }
 
-fn clippy(root: &Path, table: &toml::Table) -> Result<Vec<Job>> {
+fn clippy(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
+    let root = ctx.root;
     let o: Roots = options("clippy", table)?;
     o.roots
         .iter()

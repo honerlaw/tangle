@@ -7,6 +7,8 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use tangle_core::baseline::{self, Baseline, Comparison};
 use tangle_core::config::Ratchet;
+mod tools;
+
 use tangle_core::{
     Finding, Language, Project, Rule, RuleInfo, Severity, Workspace, analyze, covered, exempt, output, run_rules,
 };
@@ -90,6 +92,11 @@ enum Command {
     },
     /// List the available rules.
     Rules,
+    /// The outside tools tangle fetches: list, fetch or verify them against its catalog.
+    Tools {
+        #[command(subcommand)]
+        action: tools::ToolsAction,
+    },
 }
 
 #[derive(Clone, Copy, ValueEnum)]
@@ -116,6 +123,7 @@ fn rules(
     strict: bool,
     config: Option<&tangle_core::Config>,
     jobs: usize,
+    only: &[String],
 ) -> Result<Vec<(&'static str, Box<dyn Rule>)>> {
     let mut rules: Vec<(&'static str, Box<dyn Rule>)> = tangle_rules::default_rules()
         .into_iter()
@@ -132,7 +140,7 @@ fn rules(
             builtin.push(tangle_rules::unresolved::UNRESOLVED.id);
         }
         rules.push(("declarative", Box::new(tangle_declare::from_config(config, &builtin)?)));
-        rules.push(("external", Box::new(tangle_external::from_config(config, jobs)?)));
+        rules.push(("external", Box::new(tangle_external::from_config(config, jobs, only)?)));
     }
     Ok(rules)
 }
@@ -293,8 +301,9 @@ fn run(cli: Cli) -> Result<ExitCode> {
             emit(&serde_json::to_string_pretty(&graph)?, None)?;
             Ok(ExitCode::SUCCESS)
         }
+        Command::Tools { action } => tools::run(action),
         Command::Rules => {
-            let plugins = rules(true, None, 1)?;
+            let plugins = rules(true, None, 1, &[])?;
             let infos = plugins.iter().flat_map(|(_, r)| r.rules()).chain(META_RULES);
             {
                 for info in infos {
@@ -361,7 +370,7 @@ fn check<'a>(
     langs: &[&'a dyn Language],
 ) -> Result<Run<'a>> {
     let project = Project::open(path, config)?;
-    let all = rules(true, Some(&project.config), jobs)?;
+    let all = rules(true, Some(&project.config), jobs, &[])?;
     let all_infos: Vec<(&str, RuleInfo)> = all
         .iter()
         .flat_map(|(family, r)| r.rules().into_iter().map(move |i| (*family, i)))
@@ -392,6 +401,7 @@ fn check<'a>(
         strict || only.iter().any(|o| o == "unresolved-import"),
         Some(&project.config),
         jobs,
+        only,
     )?
     .into_iter()
     .filter(|(family, r)| r.rules().iter().any(|i| selected(family, i)))

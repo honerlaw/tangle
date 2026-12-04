@@ -53,8 +53,6 @@ struct Check {
     kind: Kind,
 }
 
-// One per configured check, built once: the size difference does not matter.
-#[allow(clippy::large_enum_variant)]
 enum Kind {
     Parity {
         mode: Mode,
@@ -74,7 +72,7 @@ enum Kind {
         within: Group,
         both_ways: bool,
     },
-    Files(FilesSpec),
+    Files(Box<FilesSpec>),
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, PartialEq, Eq)]
@@ -297,7 +295,7 @@ pub fn from_config(config: &Config, reserved: &[&str]) -> Result<Checks> {
                 if s.require_in_each.is_some() && s.require.is_empty() {
                     bail!("{owner}: `require-in-each` needs the names to `require`");
                 }
-                Kind::Files(s)
+                Kind::Files(Box::new(s))
             }
             other => bail!("{owner}: unknown kind `{other}` (parity, pattern, coverage, files)"),
         };

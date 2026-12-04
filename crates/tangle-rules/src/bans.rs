@@ -332,7 +332,15 @@ fn indirect(graph: &Graph, c: &Compiled<'_>, severity: Severity, out: &mut Vec<F
             };
             let hops: Vec<Hop> = edges.into_iter().map(Hop::Edge).collect();
             let reach = chains.reaching(&targets);
-            report(graph, c, severity, from_label, te.label(), &hops, &sources, &reach, out);
+            report(
+                graph,
+                c,
+                severity,
+                (from_label, te.label()),
+                &hops,
+                (&sources, &reach),
+                out,
+            );
         }
         for te in &c.to_external {
             // Modules holding a counted import of this external target.
@@ -356,22 +364,29 @@ fn indirect(graph: &Graph, c: &Compiled<'_>, severity: Severity, out: &mut Vec<F
                 site: imp.site.clone(),
             });
             let reach = chains.reaching(&holders.keys().copied().collect::<Vec<_>>());
-            report(graph, c, severity, from_label, te.label(), &hops, &sources, &reach, out);
+            report(
+                graph,
+                c,
+                severity,
+                (from_label, te.label()),
+                &hops,
+                (&sources, &reach),
+                out,
+            );
         }
     }
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+/// One finding for a banned chain: `labels` are the ban's (from, to) sides, `reached` the
+/// source modules and which of them reach the target.
 fn report(
     graph: &Graph,
     c: &Compiled<'_>,
     severity: Severity,
-    from_label: &str,
-    to_label: &str,
+    (from_label, to_label): (&str, &str),
     hops: &[Hop],
-    sources: &[ModuleId],
-    reach: &[bool],
+    (sources, reach): (&[ModuleId], &[bool]),
     out: &mut Vec<Finding>,
 ) {
     let (location, related, chain) = locate(graph, hops);

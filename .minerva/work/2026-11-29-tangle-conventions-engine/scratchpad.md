@@ -123,3 +123,42 @@
   - Graph + shape + declarative together: 5.1–5.5 s on 8 cores (criterion: 15 s or less). The secret scan over every file is the largest share.
   - Plants the classification report got wrong: `"aerospace"` was already in the JEV vocabulary. Also, emptying a coverage `in` side trips its floor (exit 2), so the playwright digest check's `in` takes `min = 0` and reports a finding instead.
   - `no-committed-secrets` excludes `test_no_committed_secrets.py`, whose fixtures are example credentials; the adoption unit deletes that file.
+
+## Phase 4 log
+
+- **Catalog sources (settles the upstream-checksums open question).** Every tool publishes per-platform
+  release binaries for macOS and Linux on both CPUs. Upstream checksum files: actionlint, hadolint,
+  tflint, kubeconform, kustomize, osv-scanner, trufflehog (39 artifacts verified against them). None:
+  zizmor, shellcheck, kube-linter (sigstore bundles only) — 12 artifacts whose sha256 is tangle's own
+  measurement (`checked = "measured"` in the catalog). PyPI wheels exist for zizmor, shellcheck-py
+  (no linux-aarch64), hadolint-bin; actionlint-py ships only an sdist. trufflehog has replace
+  directives, so no `go install` fallback for it. `scripts/pin-tools.py` regenerates the catalog with
+  curl (python.org's Python has no CA bundle, so urllib failed).
+- **The catalog stores two hashes per artifact**: the download's (matches upstream's file) and the
+  binary's, so `tools verify` and every `check` hash the cached binary itself (all 11 verify in ~1.7 s,
+  checkov's ~100-distribution venv by walking every RECORD). A `go install` build records its own
+  hash at build time (weaker: an attacker editing both passes) — documented.
+- **checkov venv must be `uv venv --relocatable`**: built in a temp dir and renamed into place, a
+  plain venv's scripts kept the temp path in their shebang (exit 126).
+- **kustomize release binary embeds api/kyaml of its own tag** (`go version -m` shows `(devel)`:
+  built from the repo's go.work), so the seekless MVS trap (api newer than the binary) does not apply
+  to a release download. kubectl→kustomize table read from proxy.golang.org: 1.33→5.6.0,
+  1.34/1.35→5.7.1, 1.36/1.37→5.8.1.
+- **osv-scanner inside a nested git worktree walks nothing** (`Starting filesystem walk for root: /`,
+  1 dir visited): it applies the enclosing repo's ignore rules, and the parent ignores
+  `.minerva/worktrees/`. tangle hands it each lockfile by name instead (`--lockfile=`).
+- **actionlint parses an `action.yml` handed to it as a workflow** ("jobs section is missing"): it
+  gets workflows only; action metadata goes to zizmor and composite `run:` steps to shellcheck.
+- **seekless infra on the clone (60b70948c):** with infra_lint's standing exemptions as 8
+  `[[exemptions]]` (135 findings exempted), the clone is clean in 5–12 s (checkov's 6 runs dominate,
+  ~10 s each, in parallel). Only extra findings: 4 × SC1091 in husky's generated `.husky/_/*` hook
+  scripts — tangle lints extensionless shebang scripts, infra_lint linted only `*.sh`. 18/18 planted
+  violations caught (`seekless/mutate-infra.py`), including the CRD-schema and core-schema
+  kubeconform plants, the kustomize orphan, the kubectl parity and root-floor run errors. One
+  plant had to change: `runAsNonRoot: false` passes checkov because the container sets
+  `runAsUser: 10001`; `allowPrivilegeEscalation: true` (CKV_K8S_20) is the honest probe.
+- **tangle itself under strict outside linters**: 103 findings — SC2250/SC2292/SC2312 in the two
+  smoke scripts and release.yml's `run:` blocks (Qlty ran shellcheck at default severity), zizmor
+  pedantic (anonymous-definition, concurrency-limits, superfluous-actions, one template-injection in
+  release.yml), and two trufflehog false positives (the seekless mutation harness's fake GitHub PAT,
+  a SentryToken match inside checkov's requirement hashes).

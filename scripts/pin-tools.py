@@ -1,0 +1,262 @@
+#!/usr/bin/env python3
+"""Regenerate crates/tangle-external/catalog/catalog.toml: every outside tool's pinned version,
+and for each platform, the artifacts tangle may fetch it from with their sha256s.
+
+    python3 scripts/pin-tools.py            # rewrite the catalog
+    python3 scripts/pin-tools.py --check    # exit 1 if the committed catalog is stale
+
+For each artifact it downloads the file, hashes it, and extracts the tool's binary to hash that
+too (tangle verifies the cached binary on every run). Where upstream publishes a checksum file,
+the download must match it; where it does not, the catalog's hash is tangle's own measurement.
+Go fallbacks record the module's `h1:` sum from sum.golang.org. checkov's hash-locked
+requirements are compiled with `uv pip compile --generate-hashes`.
+
+A tool bump is: change its version below, run this, run `cargo test`, release tangle.
+Maintainers only: tangle's users never need Python.
+"""
+
+import hashlib
+import io
+import json
+import subprocess
+import sys
+import tarfile
+import zipfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+CATALOG = ROOT / "crates/tangle-external/catalog"
+PLATFORMS = ("macos-aarch64", "macos-x86_64", "linux-x86_64", "linux-aarch64")
+
+GH = "https://github.com"
+
+# platform -> (os word, arch word) for each upstream naming scheme.
+GO_NAMES = {p: ({"macos": "darwin"}.get(p.split("-")[0], "linux"), {"aarch64": "arm64", "x86_64": "amd64"}[p.split("-")[1]]) for p in PLATFORMS}
+TRIPLES = {
+    "macos-aarch64": "aarch64-apple-darwin",
+    "macos-x86_64": "x86_64-apple-darwin",
+    "linux-x86_64": "x86_64-unknown-linux-gnu",
+    "linux-aarch64": "aarch64-unknown-linux-gnu",
+}
+
+TOOLS = {
+    "actionlint": {
+        "version": "1.7.12",
+        "release": lambda v, p: f"{GH}/rhysd/actionlint/releases/download/v{v}/actionlint_{v}_{GO_NAMES[p][0]}_{GO_NAMES[p][1]}.tar.gz",
+        "checksums": lambda v: f"{GH}/rhysd/actionlint/releases/download/v{v}/actionlint_{v}_checksums.txt",
+        "go": ("github.com/rhysd/actionlint", "github.com/rhysd/actionlint/cmd/actionlint"),
+    },
+    "zizmor": {
+        "version": "1.31.0",
+        "release": lambda v, p: f"{GH}/zizmorcore/zizmor/releases/download/v{v}/zizmor-{TRIPLES[p]}.tar.gz",
+        "pypi": ("zizmor", "1.31.0"),
+    },
+    "shellcheck": {
+        "version": "0.11.0",
+        "release": lambda v, p: f"{GH}/koalaman/shellcheck/releases/download/v{v}/shellcheck-v{v}.{GO_NAMES[p][0]}.{p.split('-')[1]}.tar.gz",
+        "pypi": ("shellcheck-py", "0.11.0.1"),
+    },
+    "hadolint": {
+        "version": "2.15.1",
+        "release": lambda v, p: f"{GH}/hadolint/hadolint/releases/download/v{v}/hadolint-{p.split('-')[0]}-{GO_NAMES[p][1] if p.endswith('aarch64') else 'x86_64'}",
+        "checksums": lambda v: f"{GH}/hadolint/hadolint/releases/download/v{v}/checksums.sha256",
+        "pypi": ("hadolint-bin", "2.15.1"),
+    },
+    "tflint": {
+        "version": "0.64.0",
+        "release": lambda v, p: f"{GH}/terraform-linters/tflint/releases/download/v{v}/tflint_{GO_NAMES[p][0]}_{GO_NAMES[p][1]}.zip",
+        "checksums": lambda v: f"{GH}/terraform-linters/tflint/releases/download/v{v}/checksums.txt",
+        "go": ("github.com/terraform-linters/tflint", "github.com/terraform-linters/tflint"),
+    },
+    "kube-linter": {
+        "version": "0.8.3",
+        "release": lambda v, p: f"{GH}/stackrox/kube-linter/releases/download/v{v}/kube-linter-{GO_NAMES[p][0]}{'_arm64' if p.endswith('aarch64') else ''}",
+        "go": ("golang.stackrox.io/kube-linter", "golang.stackrox.io/kube-linter/cmd/kube-linter"),
+    },
+    "kubeconform": {
+        "version": "0.8.0",
+        "release": lambda v, p: f"{GH}/yannh/kubeconform/releases/download/v{v}/kubeconform-{GO_NAMES[p][0]}-{GO_NAMES[p][1]}.tar.gz",
+        "checksums": lambda v: f"{GH}/yannh/kubeconform/releases/download/v{v}/CHECKSUMS",
+        "go": ("github.com/yannh/kubeconform", "github.com/yannh/kubeconform/cmd/kubeconform"),
+    },
+    "kustomize": {
+        "version": "5.8.1",
+        "release": lambda v, p: f"{GH}/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv{v}/kustomize_v{v}_{GO_NAMES[p][0]}_{GO_NAMES[p][1]}.tar.gz",
+        "checksums": lambda v: f"{GH}/kubernetes-sigs/kustomize/releases/download/kustomize%2Fv{v}/checksums.txt",
+        "go": ("sigs.k8s.io/kustomize/kustomize/v5", "sigs.k8s.io/kustomize/kustomize/v5"),
+    },
+    "osv-scanner": {
+        "version": "2.7.1",
+        "release": lambda v, p: f"{GH}/google/osv-scanner/releases/download/v{v}/osv-scanner_{GO_NAMES[p][0]}_{GO_NAMES[p][1]}",
+        "checksums": lambda v: f"{GH}/google/osv-scanner/releases/download/v{v}/osv-scanner_SHA256SUMS",
+        "go": ("github.com/google/osv-scanner/v2", "github.com/google/osv-scanner/v2/cmd/osv-scanner"),
+    },
+    "trufflehog": {
+        "version": "3.100.1",
+        "release": lambda v, p: f"{GH}/trufflesecurity/trufflehog/releases/download/v{v}/trufflehog_{v}_{GO_NAMES[p][0]}_{GO_NAMES[p][1]}.tar.gz",
+        "checksums": lambda v: f"{GH}/trufflesecurity/trufflehog/releases/download/v{v}/trufflehog_{v}_checksums.txt",
+    },
+}
+
+CHECKOV = {"version": "3.3.29", "python": "3.12"}
+
+# Which wheel serves which platform, by its tag.
+WHEEL_TAGS = {
+    "macos-aarch64": ("macosx_11_0_arm64",),
+    "macos-x86_64": ("macosx_10_9_x86_64", "macosx_10_12_x86_64"),
+    "linux-x86_64": ("musllinux_1_1_x86_64", "musllinux_1_2_x86_64", "manylinux_2_17_x86_64", "manylinux2014_x86_64", "manylinux_2_28_x86_64"),
+    "linux-aarch64": ("musllinux_1_1_aarch64", "musllinux_1_2_aarch64", "manylinux2014_aarch64", "manylinux_2_24_aarch64", "manylinux_2_17_aarch64"),
+}
+
+
+def fetch(url: str) -> bytes:
+    # curl, as tangle itself fetches: it reads the system's certificates and proxy settings.
+    return subprocess.run(
+        ["curl", "--fail", "--silent", "--show-error", "--location", "--proto", "=https", url],
+        capture_output=True, check=True,
+    ).stdout
+
+
+def binary_in(data: bytes, url: str, name: str) -> tuple[str | None, bytes]:
+    """The member that is the tool's executable, and its bytes (`None` for a bare binary)."""
+    candidates: list[tuple[str, bytes]] = []
+    if url.endswith(".tar.gz"):
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
+            for m in t.getmembers():
+                if m.isfile() and Path(m.name).name == name:
+                    candidates.append((m.name, t.extractfile(m).read()))
+    elif url.endswith((".zip", ".whl")):
+        with zipfile.ZipFile(io.BytesIO(data)) as z:
+            for n in z.namelist():
+                if Path(n).name == name and not n.endswith("/"):
+                    candidates.append((n, z.read(n)))
+    else:
+        return None, data
+    # A wheel ships the binary under `<dist>.data/scripts/`; prefer that over a Python shim.
+    candidates.sort(key=lambda c: (".data/scripts/" not in c[0], -len(c[1])))
+    if not candidates:
+        sys.exit(f"{url}: no member named {name}")
+    return candidates[0]
+
+
+def upstream_sums(spec: dict, version: str) -> dict[str, str]:
+    if "checksums" not in spec:
+        return {}
+    sums = {}
+    for line in fetch(spec["checksums"](version)).decode().splitlines():
+        parts = line.split()
+        if len(parts) >= 2:
+            sums[parts[-1].lstrip("*").split("/")[-1]] = parts[0].lower()
+    return sums
+
+
+def artifact(source: str, url: str, data: bytes, name: str, upstream: str | None) -> dict:
+    sha = hashlib.sha256(data).hexdigest()
+    if upstream is not None and upstream != sha:
+        sys.exit(f"{url}: sha256 {sha} differs from upstream's {upstream}")
+    member, binary = binary_in(data, url, name)
+    out = {"source": source, "url": url, "sha256": sha}
+    if member is not None:
+        out["member"] = member
+    out["binary-sha256"] = hashlib.sha256(binary).hexdigest()
+    out["checked"] = "upstream" if upstream else "measured"
+    return out
+
+
+def wheels(project: str, version: str) -> dict[str, dict]:
+    meta = json.loads(fetch(f"https://pypi.org/pypi/{project}/{version}/json"))
+    by_platform = {}
+    for platform, tags in WHEEL_TAGS.items():
+        for tag in tags:
+            hit = next((u for u in meta["urls"] if u["filename"].endswith(".whl") and tag in u["filename"]), None)
+            if hit:
+                by_platform[platform] = hit
+                break
+    return by_platform
+
+
+def go_sum(module: str, version: str) -> str:
+    text = fetch(f"https://sum.golang.org/lookup/{module}@v{version}").decode()
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) == 3 and parts[0] == module and parts[1] == f"v{version}":
+            return parts[2]
+    sys.exit(f"sum.golang.org has no sum for {module}@v{version}")
+
+
+def toml_str(s: str) -> str:
+    return json.dumps(s)
+
+
+def render() -> str:
+    lines = [
+        "# Generated by scripts/pin-tools.py — edit the versions there, not here.",
+        "# Every outside tool tangle fetches, at the one version this tangle release tested,",
+        "# with each artifact's sha256 and the sha256 of the binary it holds.",
+        "",
+    ]
+    for name, spec in TOOLS.items():
+        version = spec["version"]
+        print(f"{name} {version}", file=sys.stderr)
+        upstream = upstream_sums(spec, version)
+        lines += [f"[tools.{toml_str(name)}]", f"version = {toml_str(version)}"]
+        if "go" in spec:
+            module, package = spec["go"]
+            lines += [f"go = {{ module = {toml_str(module)}, package = {toml_str(package)}, sum = {toml_str(go_sum(module, version))} }}"]
+        lines.append("")
+        pypi = wheels(*spec["pypi"]) if "pypi" in spec else {}
+        for platform in PLATFORMS:
+            url = spec["release"](version, platform)
+            entries = [artifact("release", url, fetch(url), name, upstream.get(url.rsplit("/", 1)[1]))]
+            if platform in pypi:
+                w = pypi[platform]
+                data = fetch(w["url"])
+                entries.append(artifact("pypi", w["url"], data, name, w["digests"]["sha256"]))
+            for e in entries:
+                lines.append(f"[[tools.{toml_str(name)}.artifacts]]")
+                lines.append(f"platform = {toml_str(platform)}")
+                for k, v in e.items():
+                    lines.append(f"{k} = {toml_str(v)}")
+                lines.append("")
+    lines += [
+        '[tools."checkov"]',
+        f"version = {toml_str(CHECKOV['version'])}",
+        f"python = {toml_str(CHECKOV['python'])}",
+        f'requirements = "checkov-{CHECKOV["version"]}.txt"',
+        "",
+    ]
+    return "\n".join(lines)
+
+
+def checkov_requirements() -> str:
+    with subprocess.Popen(
+        [
+            "uv", "pip", "compile", "-", "--generate-hashes", "--universal", "--no-header",
+            "--python-version", CHECKOV["python"], "--quiet", "--no-annotate",
+        ],
+        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+    ) as p:
+        out, _ = p.communicate(f"checkov=={CHECKOV['version']}\n")
+    if p.returncode:
+        sys.exit("uv pip compile failed")
+    return out
+
+
+def main() -> None:
+    files = {
+        CATALOG / "catalog.toml": render(),
+        CATALOG / f"checkov-{CHECKOV['version']}.txt": checkov_requirements(),
+    }
+    if "--check" in sys.argv:
+        stale = [p for p, text in files.items() if not p.is_file() or p.read_text() != text]
+        if stale:
+            sys.exit(f"stale: {', '.join(str(p.relative_to(ROOT)) for p in stale)}")
+        return
+    CATALOG.mkdir(parents=True, exist_ok=True)
+    for path, text in files.items():
+        path.write_text(text)
+        print(f"wrote {path.relative_to(ROOT)}", file=sys.stderr)
+
+
+if __name__ == "__main__":
+    main()

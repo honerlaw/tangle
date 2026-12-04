@@ -8,37 +8,41 @@ on:
 permissions:
   contents: read
 
-jobs:
-  # Formatting (rustfmt), workflow linting (actionlint, zizmor), shell scripts
-  # (shellcheck), dependency advisories (osv-scanner) and secrets (trufflehog).
-  # Configured in .qlty/qlty.toml.
-  qlty:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          persist-credentials: false
-      - uses: qltysh/qlty-action/install@56bee2d751c94b7bd8de22f64c9b5f398048e13f # v2.8.1
-      - run: qlty check --all --no-progress --no-upgrade-check
+# A newer push to the same branch supersedes a running check.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
-  # clippy, tests and tangle itself run directly rather than through Qlty:
-  # Qlty's clippy drops every issue in a workspace with crates under crates/,
-  # and Qlty's tangle plugin would run the last release, not this commit.
-  test:
+jobs:
+  # One gate, run by this commit's tangle: its own graph, shape and declarative rules, rustfmt
+  # and clippy from the toolchain, and the outside linters (actionlint, zizmor, shellcheck,
+  # osv-scanner, trufflehog) fetched at its catalog's pinned versions. See tangle.toml.
+  check:
+    name: Test and check
     runs-on: ubuntu-latest
+    env:
+      # The known-bad fixture test fetches every catalog tool and runs it.
+      TANGLE_FETCH_TESTS: "1"
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-        with:
-          toolchain: stable
-          components: clippy
+      # rustup is on every runner image; no action is needed to drive it.
+      - name: Rust toolchain
+        run: |
+          rustup toolchain install stable --profile minimal --component clippy,rustfmt
+          rustup default stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-      - run: cargo clippy --all-targets -- -D warnings
-      - run: cargo test --workspace
+      # Fetched tools are verified by sha256 on every run, so a restored cache is trusted only
+      # byte for byte; the key moves with the catalog.
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/tangle
+          key: tangle-tools-${{ runner.os }}-${{ hashFiles('crates/tangle-external/catalog/**') }}
+      - name: Tests
+        run: cargo test --workspace --locked
       - name: tangle checks itself
-        run: cargo run --quiet --bin tangle -- check .
+        run: cargo run --quiet --locked --bin tangle -- check .
       # The npm and PyPI packages release.yml publishes install and run.
       - name: Packaging smoke
         run: scripts/package-smoke.sh target/debug/tangle x86_64-unknown-linux-musl

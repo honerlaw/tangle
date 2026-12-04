@@ -1,2 +1,22 @@
 # tangle's own configuration: test fixtures contain deliberate cycles.
 exclude = ["crates/*/tests/fixtures/**"]
+
+# The whole gate in one `tangle check`, as CI runs it.
+[external.rustfmt]
+
+[external.clippy]
+
+[external.actionlint]
+
+[external.zizmor]
+
+[external.shellcheck]
+
+[external.osv-scanner]
+
+[external.trufflehog]
+
+[[exemptions]]
+rule = "trufflehog/SentryToken"
+path = "crates/tangle-external/catalog/checkov-*.txt"
+reason = "permanent: random sha256 hash lines match a detector pattern (.minerva/knowledge/2026-12-03-decision-outside-tools-are-pinned-by-tangle-and-strict-by-tangle.md)"

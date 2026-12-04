@@ -162,3 +162,54 @@
   pedantic (anonymous-definition, concurrency-limits, superfluous-actions, one template-injection in
   release.yml), and two trufflehog false positives (the seekless mutation harness's fake GitHub PAT,
   a SentryToken match inside checkov's requirement hashes).
+- **checkov skips a workflow it cannot read, silently** (no parsing error, nothing evaluated): 3.3.29
+  drops any workflow whose `cancel-in-progress` is an expression. Seekless's `ci.yml` and `infra.yml`
+  were never checked by infra_lint's checkov for this reason, and all four of onerlaw-infra's
+  workflows. Found because onerlaw-infra's run tripped the framework-level "evaluated nothing" guard.
+  tangle now (a) hands checkov a copy of each workflow with that scalar set to `true` on the same
+  line, and (b) requires every workflow, Dockerfile and rendered root holding a built-in object to
+  show up in checkov's report (passed, failed or skipped) — which also meant dropping `quiet: true`
+  from tangle's checkov config, since quiet drops passed checks. Roots of only custom resources
+  (seekless's ScaledJobs and DopplerSecrets) legitimately get no checkov check. New mutation
+  `checkov-gha-in-ci-yml`: 19/19 caught.
+- **checkov's own parallel runner** starts `os.cpu_count()` workers per job; six checkov jobs beside
+  ESLint and tsc pushed the load average to 18 on 8 cores and the cold seekless check to 144 s.
+  `CHECKOV_PARALLELIZATION_TYPE=none CHECKOV_WORKERS_NUMBER=1` per job (and trufflehog
+  `--concurrency=1`): checkov jobs went from ~10 s to 3–7 s.
+- **Full seekless check (performance criterion)** in the real checkout at a2e8ee25c, 8 cores, graph +
+  shape + declarative + native + every outside linter (`p4/seekless-full.toml`, built from this unit's
+  `seekless/tangle.toml`, phase 3's native config and `seekless/tangle-infra.toml`): **81.7 s cold**
+  (ESLint caches moved aside), **26.0 s warm**, against today's 102–137 s. Critical path: frontend
+  ESLint cold, 73.5 s. Findings: 761, all pre-adoption kinds (tsc's stale `dist/` 333, uncited
+  directives 318, graph/shape 110); none from outside linters.
+- **onerlaw-infra (b52870c), full catalog — triage.** 7.4 s. hadolint and osv-scanner are not
+  configured (no Dockerfile, no lockfile: tangle refuses a tool with nothing to lint). Raw run: 209
+  findings. Dispositions:
+  - *Config facts* (go in its tangle.toml): checkov `may-evaluate-nothing = ["terraform"]` (no
+    checkov check exists for `digitalocean_kubernetes_cluster`/`_node_pool`, its only resources);
+    kustomize `under = ["k8s"]` (kit/ is a `__PLACEHOLDER__` template; its CI renders it through
+    `new_app.py` and checks the result — linted raw, kubeconform rightly rejects
+    `containerPort: __METRICS_PORT__`); `vendored = ["k8s/addons"]` (helm output from `render.sh`:
+    140 findings in KEDA, ingress-nginx, metrics-server, Doppler, Alloy charts, schema-checked only).
+  - *Citation home* (17): its 9 inline checkov/kube-linter suppressions cite seekless's
+    `.minerva/knowledge/2026-10-03-decision-cluster-hardening-exemptions.md`, which does not exist in
+    onerlaw-infra (the platform moved from seekless; its records are cross-repo or in Lorestrom);
+    3 `# shellcheck disable=SC2016` in k8s.yml / k8s-tunnel carry a reason but no `permanent:` and no
+    record. Adoption decides where onerlaw-infra's decisions live (`records = [...]`) and re-cites.
+  - *Covered by seekless's standing exemptions once cited locally* (32): CKV_K8S_11 ×6,
+    minimum-three-replicas ×6, no-node-affinity ×6, required-annotation-email ×6,
+    required-label-owner ×6, zizmor/self-repository ×2.
+  - *Real, new* (11): grafana's two sidecars (`watch-app-alerts`, `watch-app-dashboards`) have no
+    liveness/readiness probe (kube-linter ×4, CKV_K8S_8/9 ×2 on the Deployment); CiliumNetworkPolicy
+    `grafana-to-kube-api` has no schema (DOKS installs Cilium; vendor its CRDs as seekless does in
+    `infra/lint/crds`) — today it is never schema-checked; SC2310 ×2 at `bootstrap_app_db.sh:37`
+    (a function in `if !` runs without `set -e`; the comment above shows the read-first design, so
+    likely a cited suppression); trufflehog Postgres at `tests/test_bootstrap_app_db.py:81` is a
+    test DSN at `db.example` — exempt by path with a cited reason.
+- **Phase 4 verification (final binary):** `cargo test --workspace` with `TANGLE_FETCH_TESTS=1` (every
+  outside tool flags its known-bad fixture: 15 rule/file pairs, composite-step line mapped back) and
+  clippy pass; the tamper tests (a bad download sha256, a bad binary sha256, a missing member, a
+  tampered cache entry failing `tools verify` with 1 and `check` with 2, an override at the wrong
+  version) need no network. `tangle check .` on tangle itself: 0 findings with rustfmt, clippy,
+  actionlint, zizmor, shellcheck, osv-scanner and trufflehog — Qlty is gone from CI. Seekless infra
+  harness: 19/19.

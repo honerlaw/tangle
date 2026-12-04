@@ -68,6 +68,9 @@ MUTATIONS = {
     "zizmor-unpinned-uses": ("zizmor/unpinned-uses", lambda: write(
         ".github/workflows/planted.yml", WORKFLOW.replace("      - name: s\n        run: echo \"${HOME}\"\n", "      - name: s\n        uses: actions/checkout@v4\n        with:\n          persist-credentials: false\n"))),
     "checkov-gha-write-all": ("checkov/CKV2_GHA_1", lambda: write(".github/workflows/planted.yml", WORKFLOW.replace("permissions: {}", "permissions: write-all"))),
+    # ci.yml's expression-valued cancel-in-progress made checkov 3.3.29 skip the whole file
+    # (infra_lint never checked it); tangle hands checkov a readable copy.
+    "checkov-gha-in-ci-yml": ("checkov/CKV2_GHA_1", lambda: edit(".github/workflows/ci.yml", "permissions:\n  contents: read\n", "permissions: write-all\n")),
     "shellcheck-script": ("shellcheck/SC2086", lambda: append(".github/scripts/is-descendant.sh", "\nrm -rf $1/tmp\n")),
     "shellcheck-composite-step": ("shellcheck/SC2086", lambda: sub(
         ".github/actions/free-runner-disk/action.yml", r"(      run: \|\n)(        )", r"\1\2echo $UNQUOTED_PLANT\n\2")),

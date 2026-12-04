@@ -687,6 +687,47 @@ struct CheckovOptions {
 
 const FRAMEWORKS: [&str; 4] = ["terraform", "dockerfile", "github_actions", "kubernetes"];
 
+/// Where a checkov finding's file is, and which inputs must each show up in its report.
+///
+/// checkov drops an input it cannot read without counting a parsing error: 3.3.29 skips a
+/// whole workflow whose `cancel-in-progress` is an expression (seekless's `ci.yml` and
+/// `infra.yml` were never checked by infra_lint for this reason). So each workflow, Dockerfile
+/// and rendered root handed to checkov must have at least one check result, or the run fails.
+enum CheckovInputs {
+    /// Terraform directories: a file with no resource (`variables.tf`) legitimately has none.
+    Terraform,
+    /// Dockerfiles, by project path.
+    Dockerfiles(Vec<PathBuf>),
+    /// Workflows copied to `scratch/.github/workflows/`: report path (`/workflows/x.yml`) to
+    /// project path.
+    Workflows(HashMap<String, PathBuf>),
+    /// Rendered roots: rendered file to (kustomization, root dir), and the rendered files that
+    /// hold a built-in object (checkov has no check for a custom resource such as a ScaledJob,
+    /// so a root of only those is legitimately unread).
+    Rendered(HashMap<String, (PathBuf, String)>, std::collections::HashSet<String>),
+}
+
+/// Whether rendered YAML holds an object from a built-in API group (`v1`, `apps/v1`,
+/// `networking.k8s.io/v1`, …) rather than only custom resources.
+fn has_builtin_object(rendered: &str) -> bool {
+    rendered.lines().filter_map(|l| l.strip_prefix("apiVersion:")).any(|v| {
+        let v = v.trim().trim_matches(|c| c == '"' || c == '\'');
+        match v.split_once('/') {
+            None => true,
+            Some((group, _)) => !group.contains('.') || group.ends_with(".k8s.io"),
+        }
+    })
+}
+
+/// A workflow as checkov can read it: an expression-valued `cancel-in-progress`, which no
+/// checkov check reads, becomes `true` on the same line, so line numbers still hold.
+pub(crate) fn checkov_workflow(text: &str) -> String {
+    static CANCEL: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(r"(?m)^(\s*cancel-in-progress:\s*)\$\{\{.*\}\}[ \t]*$").expect("regex")
+    });
+    CANCEL.replace_all(text, "${1}true").into_owned()
+}
+
 fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     let o: CheckovOptions = options("checkov", table)?;
     for f in o.frameworks.iter().flatten().chain(&o.may_evaluate_nothing) {
@@ -712,7 +753,8 @@ fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     };
     let program = catalog::ready("checkov")?.program;
     // An explicit config stops checkov reading ~/.checkov.yaml or a .checkov.yaml in the cwd.
-    let config = write(&ctx.scratch.join("checkov.yaml"), "compact: true\nquiet: true\n")?;
+    // Not `quiet`: passed checks are how each input is shown to have been read.
+    let config = write(&ctx.scratch.join("checkov.yaml"), "compact: true\n")?;
     let base = |framework: &str| -> Vec<String> {
         vec![
             "--framework".into(),
@@ -727,24 +769,28 @@ fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
         ]
     };
     let mut jobs = Vec::new();
-    let mut push = |framework: &'static str,
-                    label: String,
-                    targets: Vec<String>,
-                    origin: Arc<HashMap<String, (PathBuf, String)>>| {
+    let mut push = |framework: &'static str, label: String, targets: Vec<String>, inputs: Arc<CheckovInputs>| {
         let lenient = o.may_evaluate_nothing.iter().any(|f| f == framework);
         let mut args = base(framework);
         args.extend(targets);
-        jobs.push(outside_job(
+        let mut job = outside_job(
             "checkov",
             label,
             ctx,
             program.clone(),
             args,
             60,
-            Arc::new(move |out: &Output<'_>| parse_checkov(out, framework, lenient, &origin)),
-        ));
+            Arc::new(move |out: &Output<'_>| parse_checkov(out, framework, lenient, &inputs)),
+        );
+        // One worker inside tangle's pool: checkov's own runner otherwise starts one per core in
+        // every job (.minerva/knowledge/2026-12-01-constraint-a-linters-own-workers-oversubscribe-a-shared-pool.md).
+        job.env = vec![
+            ("CHECKOV_PARALLELIZATION_TYPE".into(), "none".into()),
+            ("CHECKOV_WORKERS_NUMBER".into(), "1".into()),
+        ];
+        jobs.push(job);
     };
-    let none = Arc::new(HashMap::new());
+    let terraform = Arc::new(CheckovInputs::Terraform);
     if wanted("terraform") {
         if tf_roots.is_empty() {
             return Err(nothing_to_lint("checkov", "Terraform (.tf) file"));
@@ -755,7 +801,7 @@ fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
                 "terraform",
                 format!("checkov terraform in {dir}"),
                 vec!["-d".into(), dir],
-                none.clone(),
+                terraform.clone(),
             );
         }
     }
@@ -764,17 +810,29 @@ fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
             return Err(nothing_to_lint("checkov", "Dockerfile"));
         }
         let targets = dockerfiles.iter().flat_map(|f| ["-f".to_string(), f.clone()]).collect();
-        push("dockerfile", "checkov dockerfile".into(), targets, none.clone());
+        let inputs = CheckovInputs::Dockerfiles(dockerfiles.iter().map(PathBuf::from).collect());
+        push("dockerfile", "checkov dockerfile".into(), targets, Arc::new(inputs));
     }
     if wanted("github_actions") {
         if !has_workflows {
             return Err(nothing_to_lint("checkov", "workflow"));
         }
+        // checkov reads a workflow only under a `.github/workflows/` directory; the copies
+        // live in the run's scratch directory.
+        let dir = ctx.scratch.join("checkov-workflows/.github");
+        std::fs::create_dir_all(dir.join("workflows")).with_context(|| format!("creating {}", dir.display()))?;
+        let mut copies = HashMap::new();
+        for f in ctx.files.iter().filter(|f| is_workflow_file(f)) {
+            let name = f.file_name().expect("a workflow file has a name").to_string_lossy();
+            let text = std::fs::read_to_string(ctx.root.join(f)).with_context(|| format!("reading {}", f.display()))?;
+            write(&dir.join("workflows").join(&*name), &checkov_workflow(&text))?;
+            copies.insert(format!("/workflows/{name}"), f.clone());
+        }
         push(
             "github_actions",
             "checkov github_actions".into(),
-            vec!["-d".into(), ".github".into()],
-            none.clone(),
+            vec!["-d".into(), dir.to_string_lossy().into_owned()],
+            Arc::new(CheckovInputs::Workflows(copies)),
         );
     }
     if wanted("kubernetes") {
@@ -782,13 +840,23 @@ fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
             .k8s
             .ok_or_else(|| anyhow!("[external.checkov] kubernetes needs [external.kustomize] to render the cluster"))?;
         let mut origin = HashMap::new();
+        let mut builtin = std::collections::HashSet::new();
         let mut targets = Vec::new();
         for r in k8s.roots.iter().filter(|r| !r.vendored) {
             let abs = r.file.to_string_lossy().into_owned();
             targets.extend(["-f".to_string(), abs.clone()]);
+            let text = std::fs::read_to_string(&r.file).with_context(|| format!("reading {abs}"))?;
+            if has_builtin_object(&text) {
+                builtin.insert(abs.clone());
+            }
             origin.insert(abs, (r.kustomization.clone(), r.dir.clone()));
         }
-        push("kubernetes", "checkov kubernetes".into(), targets, Arc::new(origin));
+        push(
+            "kubernetes",
+            "checkov kubernetes".into(),
+            targets,
+            Arc::new(CheckovInputs::Rendered(origin, builtin)),
+        );
     }
     if jobs.is_empty() {
         return Err(nothing_to_lint(
@@ -799,12 +867,7 @@ fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     Ok(jobs)
 }
 
-fn parse_checkov(
-    out: &Output<'_>,
-    framework: &str,
-    lenient: bool,
-    origin: &HashMap<String, (PathBuf, String)>,
-) -> Result<Vec<Raw>> {
+fn parse_checkov(out: &Output<'_>, framework: &str, lenient: bool, inputs: &CheckovInputs) -> Result<Vec<Raw>> {
     accept(out, &[0, 1], &format!("checkov {framework}"))?;
     let stdout = out.stdout.trim();
     let parsed: serde_json::Value = if stdout.is_empty() {
@@ -831,25 +894,78 @@ fn parse_checkov(
     if evaluated == 0 && !lenient {
         bail!("checkov {framework} evaluated nothing");
     }
+    // Each check result's file, as the project path (or rendered file) it stands for.
+    let file_of = |c: &serde_json::Value| -> String {
+        match inputs {
+            CheckovInputs::Workflows(copies) => {
+                let rel = c["file_path"].as_str().unwrap_or_default();
+                copies
+                    .get(rel)
+                    .map_or_else(|| rel.to_string(), |p| p.to_string_lossy().into_owned())
+            }
+            CheckovInputs::Rendered(..) => c["file_abs_path"].as_str().unwrap_or_default().to_string(),
+            _ => project_path(c["file_abs_path"].as_str().unwrap_or_default(), out.cwd, out.root)
+                .to_string_lossy()
+                .into_owned(),
+        }
+    };
     let mut raws = Vec::new();
+    let mut seen = std::collections::HashSet::new();
     for r in &reports {
         let Some(results) = r.get("results") else { continue };
         if let Some(errors) = results["parsing_errors"].as_array().filter(|e| !e.is_empty()) {
             bail!("checkov {framework} could not parse {}", serde_json::to_string(errors)?);
         }
+        for kind in ["passed_checks", "skipped_checks"] {
+            for c in results[kind].as_array().into_iter().flatten() {
+                seen.insert(file_of(c));
+            }
+        }
         for c in results["failed_checks"].as_array().into_iter().flatten() {
-            let abs = c["file_abs_path"].as_str().unwrap_or_default();
+            let file = file_of(c);
+            seen.insert(file.clone());
             let id = c["check_id"].as_str().unwrap_or("unknown");
             let name = c["check_name"].as_str().unwrap_or_default();
-            if let Some((kustomization, _root)) = origin.get(abs) {
+            if let CheckovInputs::Rendered(origin, _) = inputs
+                && let Some((kustomization, _root)) = origin.get(&file)
+            {
                 let resource = c["resource"].as_str().unwrap_or_default();
                 let object = resource.replacen('.', "/", 2);
                 raws.push(raw(id, format!("{object}: {name}"), kustomization.clone(), 1, 1));
             } else {
                 let line = c["file_line_range"][0].as_u64().unwrap_or(1);
-                raws.push(raw(id, name, project_path(abs, out.cwd, out.root), line, 1));
+                raws.push(raw(id, name, PathBuf::from(file), line, 1));
             }
         }
+    }
+    let expected: Vec<(String, String)> = match inputs {
+        CheckovInputs::Terraform => Vec::new(),
+        CheckovInputs::Dockerfiles(files) => files
+            .iter()
+            .map(|f| (f.to_string_lossy().into_owned(), f.display().to_string()))
+            .collect(),
+        CheckovInputs::Workflows(copies) => copies
+            .values()
+            .map(|f| (f.to_string_lossy().into_owned(), f.display().to_string()))
+            .collect(),
+        CheckovInputs::Rendered(origin, builtin) => origin
+            .iter()
+            .filter(|(file, _)| builtin.contains(*file))
+            .map(|(file, (_, root))| (file.clone(), format!("the root {root}")))
+            .collect(),
+    };
+    let mut unread: Vec<&String> = expected
+        .iter()
+        .filter(|(k, _)| !seen.contains(k))
+        .map(|(_, l)| l)
+        .collect();
+    unread.sort();
+    if !unread.is_empty() && !lenient {
+        bail!(
+            "checkov {framework} ran no check on {}: checkov skips an input it cannot read without \
+             reporting a parsing error",
+            unread.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
+        );
     }
     Ok(raws)
 }
@@ -1128,9 +1244,16 @@ fn trufflehog(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
         .map(|(i, batch)| {
             // Offline and deterministic: matches are reported whether or not the secret is
             // live, and nothing is sent to the providers to find out.
-            let mut args: Vec<String> = ["filesystem", "--json", "--no-update", "--no-verification", "--no-color"]
-                .map(String::from)
-                .to_vec();
+            let mut args: Vec<String> = [
+                "filesystem",
+                "--json",
+                "--no-update",
+                "--no-verification",
+                "--no-color",
+                "--concurrency=1",
+            ]
+            .map(String::from)
+            .to_vec();
             args.extend(batch.iter().cloned());
             outside_job(
                 "trufflehog",
@@ -1176,6 +1299,31 @@ fn parse_trufflehog(out: &Output<'_>) -> Result<Vec<Raw>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn checkov_reads_a_workflow_with_an_expression_cancel_in_progress() {
+        let text =
+            "concurrency:\n  group: g\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs: {}\n";
+        let copy = checkov_workflow(text);
+        assert_eq!(copy.lines().nth(2), Some("  cancel-in-progress: true"));
+        assert_eq!(copy.lines().count(), text.lines().count(), "line numbers hold");
+        assert_eq!(
+            checkov_workflow("cancel-in-progress: false\n"),
+            "cancel-in-progress: false\n"
+        );
+    }
+
+    #[test]
+    fn only_a_root_with_a_builtin_object_must_be_read_by_checkov() {
+        assert!(has_builtin_object("apiVersion: v1\nkind: ConfigMap\n"));
+        assert!(has_builtin_object("apiVersion: apps/v1\nkind: Deployment\n"));
+        assert!(has_builtin_object(
+            "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\n"
+        ));
+        assert!(!has_builtin_object(
+            "apiVersion: keda.sh/v1alpha1\nkind: ScaledJob\n---\napiVersion: secrets.doppler.com/v1alpha1\n"
+        ));
+    }
 
     #[test]
     fn workflows_and_actions_are_routed() {

@@ -209,5 +209,5 @@ Four phases, past the soft ceiling of three, because each one retires a separate
 
 ## Open Questions
 
-- **Sandbox reachability.** Can a Claude cloud session reach npm, PyPI and proxy.golang.org? Verify once in phase 1 (npm and PyPI) and once in phase 4 (the Go proxy).
-- **Upstream checksums.** Which catalog tools publish per-platform release binaries with checksums? Where none are published, the catalog records sha256s computed by tangle's maintainers. Settle per tool in phase 4.
+- **Sandbox reachability.** Can a Claude cloud session reach npm, PyPI and proxy.golang.org? Verify once in phase 1 (npm and PyPI) and once in phase 4 (the Go proxy). *Phase 4:* not verifiable from a local session. The Go proxy is now only the third source (after the release binary and a PyPI wheel), and every catalog tool has a release binary for each supported platform, so a session that reaches GitHub releases never needs it.
+- **Upstream checksums.** *Settled in phase 4:* every catalog tool publishes per-platform release binaries for macOS and Linux on both CPUs. Seven publish checksum files (actionlint, hadolint, tflint, kubeconform, kustomize, osv-scanner, trufflehog; 39 artifacts verified against them). zizmor, shellcheck and kube-linter (sigstore bundles only) publish none, so their 12 artifacts carry tangle's own measured sha256 (`checked = "measured"` in the catalog). See `.minerva/knowledge/2026-12-03-decision-outside-tools-are-pinned-by-tangle-and-strict-by-tangle.md`.

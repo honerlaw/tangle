@@ -1088,7 +1088,7 @@ dependencies = [
 
 [[package]]
 name = "tangle-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "clap",
@@ -1106,7 +1106,7 @@ dependencies = [
 
 [[package]]
 name = "tangle-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "globset",
@@ -1123,7 +1123,7 @@ dependencies = [
 
 [[package]]
 name = "tangle-declare"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "globset",
@@ -1138,7 +1138,7 @@ dependencies = [
 
 [[package]]
 name = "tangle-external"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "flate2",
@@ -1157,7 +1157,7 @@ dependencies = [
 
 [[package]]
 name = "tangle-lang-python"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "serde",
@@ -1170,7 +1170,7 @@ dependencies = [
 
 [[package]]
 name = "tangle-lang-rust"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "rayon",
@@ -1184,7 +1184,7 @@ dependencies = [
 
 [[package]]
 name = "tangle-lang-typescript"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "oxc_resolver",
@@ -1198,7 +1198,7 @@ dependencies = [
 
 [[package]]
 name = "tangle-rules"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "globset",
@@ -1209,7 +1209,7 @@ dependencies = [
 
 [[package]]
 name = "tangle-select"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "ast-grep-core",
@@ -1227,7 +1227,7 @@ dependencies = [
 
 [[package]]
 name = "tangle-shape"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "anyhow",
  "globset",

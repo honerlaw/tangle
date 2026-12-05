@@ -17,8 +17,8 @@ strip_components = 0
 releases = ["tangle"]
 file_types = ["rust", "typescript", "tsx", "javascript", "jsx", "python"]
 config_files = ["tangle.toml"]
-latest_version = "0.1.0"
-known_good_version = "0.1.0"
+latest_version = "0.2.0"
+known_good_version = "0.2.0"
 version_command = "tangle --version"
 description = "Dependency cycles and architecture analysis across languages"
 

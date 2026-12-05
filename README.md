@@ -33,7 +33,8 @@ The npm package carries one optional dependency per platform (`@onerlaw/tangle-<
 so npm installs only the matching binary and no install script runs. The PyPI wheel is the
 binary alone: a TypeScript-only repository never needs Python, and a Python repository never
 needs Node. Each GitHub release also carries `tangle-<target>.tar.gz` and `SHA256SUMS`.
-Prebuilt platforms: Linux x86_64 and arm64 (static), macOS x86_64 and arm64.
+Prebuilt platforms: Linux x86_64 and arm64 (static), macOS x86_64 and arm64. Releases are cut
+automatically from `main` (see [Releases](#releases)).
 
 ## Usage
 
@@ -596,7 +597,8 @@ version = "0.1.0"
 ```
 
 Qlty downloads the binary from this repository's GitHub releases
-(`tangle-<target>.tar.gz`, built by `.github/workflows/release.yml` on a `v*` tag).
+(`tangle-<target>.tar.gz`, built by `.github/workflows/release.yml` for every release).
+Each release bumps the plugin's `latest_version` and `known_good_version` and this snippet.
 `scripts/qlty-smoke.sh` runs the plugin end to end against a sample repo using a
 local build.
 
@@ -609,6 +611,50 @@ file's edit pushes them over a threshold. Gate CI on `qlty check --all`, or on
 `tangle check` itself. A committed `tangle-baseline.json` is honoured by the plugin
 too.
 
+## Releases
+
+Every push to `main` runs [semantic-release](https://semantic-release.org/) in
+`.github/workflows/release.yml`. It reads the commits since the last `v*` tag and releases
+only when one of them calls for it:
+
+| Commit | Release |
+|---|---|
+| `feat: …` | minor (0.2.0 → 0.3.0) |
+| `fix: …`, `perf: …`, `revert: …` | patch (0.2.0 → 0.2.1) |
+| `!` after the type, or a `BREAKING CHANGE:` footer | major; on 0.x that is 1.0.0 |
+| `ci`, `docs`, `chore`, `refactor`, `test`, `build`, `style` | none |
+
+When it releases, `scripts/set-version.py` sets the version in `Cargo.toml`, `Cargo.lock`, the
+Qlty plugin, this README and `scripts/qlty-smoke.sh`; the change is committed to `main` as
+`chore(release): <version> [skip ci]` and tagged. The same run then builds the tag for every
+platform and publishes the GitHub release, npm and PyPI. semantic-release and its plugins are
+pinned in `tools/release/` (see its README for why two plugins are stubs).
+
+**Write Conventional Commits.** `commits.yml` checks every pull request's title and each
+non-merge commit subject (`<type>(<scope>)?!?: <subject>`). A squash merge lands the title
+alone, so the title sets the version. The check is advisory until it is made a required status
+check; a commit that skips it releases nothing rather than the wrong version.
+
+**Before the first release to npm and PyPI**, register this repository's `release.yml`
+workflow and `release` environment as a trusted publisher: on npmjs.com for
+`@onerlaw/tangle` and the four `@onerlaw/tangle-<os>-<cpu>` packages, and on pypi.org (a
+pending publisher) for `onerlaw-tangle`. npm expects a newly registered trusted publisher to
+publish within two days, so land the first `feat` or `fix` soon after registering.
+
+**Recovery.**
+- A failed npm, PyPI or GitHub-release job keeps its build artifacts: "Re-run failed jobs".
+- After the re-run window, dispatch `release.yml` with `tag: v<version>`. It skips
+  semantic-release and builds and publishes that existing tag. A hand-made pre-release tag
+  (`v0.3.0-rc.1`, with the matching version committed) is published the same way, under npm's
+  `next` dist-tag; semantic-release itself cuts no pre-releases.
+- Two merges in quick succession: the later run waits, and a run that finds `main` moved on
+  releases nothing; the next run releases every commit since the last tag.
+
+**Constraints.** The release job pushes its bump commit with `GITHUB_TOKEN`, so `main` stays
+unprotected, or a ruleset gives GitHub Actions a bypass. npm provenance and PyPI attestations
+name the run's commit, the merge one commit before the version bump the artifacts are built
+from.
+
 ## Development
 
 ```sh
@@ -617,6 +663,7 @@ TANGLE_FETCH_TESTS=1 cargo test --workspace   # also run every outside tool on i
 cargo run --bin tangle -- check .              # rustfmt, clippy, actionlint, zizmor, shellcheck,
                                                # osv-scanner, trufflehog and tangle's own rules
 python3 scripts/pin-tools.py --check           # is any pinned outside tool behind upstream?
+scripts/check-commits.sh --subject 'feat: …'   # is this subject a Conventional Commit?
 ```
 
 CI runs the tests with `TANGLE_FETCH_TESTS=1` and gates on `tangle check .`, so a PR is

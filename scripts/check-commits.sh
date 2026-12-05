@@ -27,9 +27,11 @@ fi
 base=${1:?usage: PR_TITLE=… check-commits.sh <base-sha> <head-sha>}
 head=${2:?usage: PR_TITLE=… check-commits.sh <base-sha> <head-sha>}
 check 'PR title' "${PR_TITLE:?PR_TITLE is not set}"
+subjects=$(git log --no-merges --format='%h %s' "${base}..${head}")
 while IFS= read -r line; do
+  [[ -n ${line} ]] || continue
   check "commit ${line%% *}" "${line#* }"
-done < <(git log --no-merges --format='%h %s' "${base}..${head}")
+done <<<"${subjects}"
 
 if (( bad )); then
   printf 'Use <type>(<scope>)?!?: <subject>, with type one of: %s.\n' "${types//|/, }" >&2

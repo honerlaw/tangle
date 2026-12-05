@@ -27,10 +27,11 @@ unit (a Skeptic review reproduced them with npm 11, pnpm 10, uv 0.10 and Qlty's 
   types) and whose name holds an OS and a CPU token (`x64` counts). Wheel filenames must carry
   platform tags. So `.tgz` is uploaded as `application/x-npm-tarball` and `.whl` as
   `application/x-wheel+zip` through the REST endpoint (`gh release upload` cannot set a type:
-  it would label them x-gtar and octet-stream), the tarballs go up first, and the run ends by
-  asserting the four `tangle-<target>.tar.gz` are the only assets Qlty would consider. GitHub
-  stores the uploader's content type; downloads are served as octet-stream after a 302, which
-  npm, pnpm and uv ignore.
+  it would label them x-gtar and octet-stream), and the run ends by asserting the four
+  `tangle-<target>.tar.gz` are the only assets Qlty would consider. Probed on a throwaway draft
+  release: GitHub stores the uploader's content type verbatim, and lists assets by name, not
+  upload order, so upload order cannot steer Qlty. Downloads are served as octet-stream after a
+  302, which npm, pnpm and uv ignore.
 
 ## Implications
 - Never switch these uploads to `gh release upload --clobber`, and never delete an uploaded asset
@@ -38,8 +39,12 @@ unit (a Skeptic review reproduced them with npm 11, pnpm 10, uv 0.10 and Qlty's 
 - A new asset kind needs a content type in `asset_type` and, if it is platform-named, one Qlty
   does not accept; `release-assets.sh --check-types` (run by `scripts/package-smoke.sh` in CI)
   catches a mapping that lets Qlty see it.
-- If the final assertion fails on a real release, delete the offending assets by hand and
-  re-run.
+- If the final assertion fails because of an asset added by hand, delete it and re-run. A
+  package asset is never deleted to satisfy it: a relabelled one is a choice between Qlty and the
+  consumers that pinned it, for a human to make.
+- The `github` job runs in a per-tag concurrency group, so two runs never upload one tag at once.
+- A release created for a pre-release, or for an older tag a dispatch finishes, is not marked
+  "Latest".
 
 ## Related
 - [[2026-11-29-reference-qlty-plugin-mechanics]] — Qlty's release-asset selection

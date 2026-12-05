@@ -164,6 +164,11 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the release and upload its assets
+    # One uploader per tag: a dispatch or a re-run for the tag a main run is publishing waits,
+    # rather than deleting the other run's in-flight uploads.
+    concurrency:
+      group: release-assets-${{ needs.release.outputs.tag }}
+      cancel-in-progress: false
     env:
       RELEASE_TAG: ${{ needs.release.outputs.tag }}
     steps:

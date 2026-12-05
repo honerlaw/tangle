@@ -18,6 +18,9 @@
 - [rechecked — clean] replan fold-audit: all 10 addressed; nits folded (tarballs upload first, SHA256SUMS wording, old-tag dispatch clause, recovery for a failed Qlty assertion, file-name reason).
 - CI failure on PR #10 (`test`: checkov exit 127, the cached venv's uv Python missing after the first restore of main's tool cache) fixed in this unit: a venv with a dangling interpreter is State::Missing and gets rebuilt. Pre-existing from phase 4; would have failed every later PR.
 
+- [reviewed — clean] completion verification after the replan: Verifier accepted criteria 1–6 at 480c0c5 (fresh release run, scenarios, smoke, CI green; pnpm URL install also checked). Gaps noted: squash-merge required (branch holds a `fix(external):` commit), bash 5 not exercised for the full upload path (Docker daemon not running; script written to 3.2) (tier: reviewer floor — Verifier).
+- [solo] review triage after the replan: 4 FIX (per-tag concurrency on the github job; `--latest=false` unless newest plain tag; recovery docs no longer advise deleting a package asset; bash 3.2 empty-array guard) + 1 verified on GitHub (draft-release probe: custom content types stored verbatim; assets listed by name, not upload order — the "tarballs first helps Qlty" claim removed) (tier: default-solo row — no finding had two defensible dispositions).
+
 ## Work notes
 - semantic-release 26 needs Node ≥ 26.13; 25.0.9 runs on Node 24 (the npm job's existing Node), so the tooling pins 25.0.9.
 - `cargo metadata --locked --offline` fails where wasm-only crates were never downloaded; CI uses it without `--offline`.
@@ -32,3 +35,10 @@ Code review (independent diff reviewer) over main...HEAD; no high-severity findi
 6. FIX — README install line named nonexistent v0.2.0; set to v0.1.0 (set-version.py updates it per release).
 7. Record — proposal says `cargo metadata --locked --offline` and release outputs `version`; promote corrects the proposal.
 - Absorbed fix: .github/workflows/release.yml — npm `view` exit status alone decided "already published"; it now compares the printed version, so a lookup error cannot skip a publish.
+
+## Review triage 2026-12-05 (after replan)
+1. FIX — tag dispatch and main run could upload one tag concurrently (different workflow groups); job-level group `release-assets-<tag>`.
+2. VERIFIED — draft-release probe on honerlaw/tangle (deleted, no tag): content types stored verbatim; assets listed by name. Comment/docs claim about upload order corrected.
+3. FIX — recovery advice contradicted never-replace for relabelled package assets.
+4. FIX — creating an older or pre-release release no longer marks it Latest.
+5. FIX — empty `npm_all` under bash 3.2 `set -u`.

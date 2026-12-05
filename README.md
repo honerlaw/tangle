@@ -687,8 +687,8 @@ four `tangle-<target>.tar.gz` are the only assets Qlty would consider.
   tags cut since release-on-merge (a dispatch runs the tag's own scripts). A hand-made
   pre-release tag (`v0.3.0-rc.1`, with the matching version committed) is published the same
   way, as a GitHub pre-release; semantic-release itself cuts no pre-releases.
-- If the final Qlty check fails (an extra asset, or a content type GitHub did not keep),
-  delete the offending assets from the release by hand and re-run.
+- If the final Qlty check fails because of an asset added by hand, delete it and re-run. A
+  package asset is never deleted to fix the check: consumers may have pinned it.
 - Merges in quick succession: a later run waits (a third replaces the second's pending
   run), a run that finds `main` moved on releases nothing, and the next run releases every
   commit since the last tag. A tag dispatch runs in its own concurrency group.

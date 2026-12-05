@@ -70,7 +70,7 @@ npm_all=("${dist}"/npm/onerlaw-tangle-*.tgz)
 wheels=("${dist}"/pypi/onerlaw_tangle-*.whl)
 shopt -u nullglob
 platform_npm=()
-for f in "${npm_all[@]}"; do
+for f in ${npm_all[@]+"${npm_all[@]}"}; do
   [[ ${f##*/} == "${root}" ]] || platform_npm+=("${f}")
 done
 [[ -f "${dist}/npm/${root}" ]] || { echo "release-assets: ${dist}/npm/${root} is missing" >&2; exit 1; }
@@ -80,8 +80,15 @@ if (( ${#tarballs[@]} != 4 || ${#platform_npm[@]} != 4 || ${#wheels[@]} != 4 ));
 fi
 
 if ! gh release view "${tag}" --repo "${repo}" >/dev/null 2>&1; then
-  prerelease=()
-  case "${version}" in *-*) prerelease=(--prerelease) ;; *) ;; esac
+  # A pre-release, or an older tag finished by a dispatch, must not become "Latest".
+  prerelease=(--latest=false)
+  case "${version}" in
+    *-*) prerelease+=(--prerelease) ;;
+    *)
+      newest=$(gh api --paginate "repos/${repo}/tags" --jq '.[].name' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)
+      [[ ${newest} != "${tag}" ]] || prerelease=(--latest=true)
+      ;;
+  esac
   gh release create "${tag}" --repo "${repo}" --verify-tag --title "${tag}" --generate-notes ${prerelease[@]+"${prerelease[@]}"}
 fi
 id=$(gh api "repos/${repo}/releases/tags/${tag}" --jq .id)
@@ -128,9 +135,9 @@ for file in "${platform_npm[@]}" "${wheels[@]}" "${tarballs[@]}" "${dist}/npm/${
   fi
 done
 
-# Tarballs first (should a content type ever be relabelled, Qlty's first match is still one),
-# then platform packages before the npm root: npm drops an optional URL dependency that 404s
-# without an error and writes a lockfile missing that platform.
+# Platform packages before the npm root: npm drops an optional URL dependency that 404s
+# without an error and writes a lockfile missing that platform. (GitHub lists assets by name,
+# not upload order, so the order is no help to Qlty; the content types are what hide them.)
 for file in "${tarballs[@]}" "${platform_npm[@]}" "${wheels[@]}"; do
   [[ ${done} == *$'\n'"${file##*/}"$'\n'* ]] || upload "${file}"
 done
@@ -173,7 +180,7 @@ want=$(printf '%s\n' "${tarballs[@]##*/}" | sort)
 got=$(printf '%s\n' ${candidates[@]+"${candidates[@]}"} | sort)
 if [[ ${got} != "${want}" ]]; then
   printf 'release-assets: Qlty would choose among:\n%s\nnot exactly:\n%s\n' "${got}" "${want}" >&2
-  echo "Delete the extra or mislabelled assets from the release by hand, then re-run this job." >&2
+  echo "An asset added by hand: delete it and re-run. A package asset GitHub relabelled cannot be fixed without breaking lockfiles that pinned it; see README Releases." >&2
   exit 1
 fi
 echo "release-assets: ${tag} holds ${#all[@]} packages and SHA256SUMS; Qlty sees only the tarballs"

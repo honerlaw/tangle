@@ -53,17 +53,17 @@ The file name stays, because the README, `tools/release/` and the bump commits' 
   - runs `npm pack` on it;
   - runs `scripts/release-assets.sh <tag> dist`.
 
-  There is no npm or PyPI job, no `id-token` permission and no `environment:`.
+  It runs in a per-tag concurrency group, so a dispatch or re-run never uploads alongside another run for the same tag. There is no npm or PyPI job, no `id-token` permission and no `environment:`.
 - **`scripts/release-assets.sh`** (with `GH_TOKEN` from the job):
-  1. Creates the release when it is missing: `--verify-tag --generate-notes`, plus `--prerelease` for a `-` tag.
+  1. Creates the release when it is missing: `--verify-tag --generate-notes`, `--prerelease` for a `-` tag, and `--latest=false` unless the tag is the newest plain `v*` tag.
   2. Lists assets through `gh api` and deletes any whose state is not `uploaded`. Those are interrupted uploads, which were never downloadable.
   3. Downloads each `uploaded` asset over its local copy, so it is kept byte for byte. Consumer lockfiles pin it.
   4. Uploads what is missing, in this order:
-     - the four `tangle-<target>.tar.gz`, then the platform npm packages and the wheels;
+     - the four `tangle-<target>.tar.gz`, the platform npm packages and the wheels;
      - the npm root package, only once every platform package is `uploaded`, because npm silently skips an optional dependency that 404s and writes a lockfile without it;
      - `SHA256SUMS` over everything.
 
-     Uploads go through the REST endpoint with explicit content types: `.tgz` as `application/x-npm-tarball` and `.whl` as `application/x-wheel+zip`, neither of which Qlty treats as a downloadable archive.
+     Uploads go through the REST endpoint with explicit content types: `.tgz` as `application/x-npm-tarball` and `.whl` as `application/x-wheel+zip`, neither of which Qlty treats as a downloadable archive. A probe on a throwaway draft release confirmed that GitHub stores these types verbatim and lists assets by name, so only the types, not the upload order, keep Qlty to the tarballs.
   5. Fails unless every asset is `uploaded` and the four tarballs are the only assets Qlty would consider.
 
   `--check-types <files>` runs the content-type rule offline.

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // Runs the tangle binary from the platform package npm installed alongside this one
-// (@onerlaw/tangle-<os>-<cpu>, an optional dependency pinned to this exact version).
+// (@onerlaw/tangle-<os>-<cpu>, an optional dependency pinned by its release-asset URL).
 "use strict";
 
 const { spawnSync } = require("node:child_process");

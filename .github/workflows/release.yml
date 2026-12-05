@@ -1,34 +1,103 @@
 name: Release
 
-# Pushing a tag like v0.2.0 (or v0.2.0-rc.1) builds tangle for each platform and publishes it
-# through every channel a repository can pin it by version and checksum:
+# Every push to main asks semantic-release (tools/release, configured by .releaserc.json)
+# whether the commits since the last `v*` tag call for a release: `feat` → minor, `fix`,
+# `perf` and `revert` → patch, `!` or `BREAKING CHANGE` → major. If so, it runs
+# scripts/set-version.py, commits the bump as `chore(release): <version> [skip ci]`, tags that
+# commit and pushes both. The jobs below then build the tag and publish everything as assets
+# of its GitHub release, the only place tangle is hosted (no npm or PyPI registry):
 #
-# - GitHub release: one `tangle-<target>.tar.gz` per platform (binary at the archive root)
-#   plus `SHA256SUMS`. No per-asset checksum files: Qlty picks the first asset whose name
-#   contains the OS and CPU, and a `*.sha256` file would match too. `SHA256SUMS` names
-#   neither.
-# - npm: `@onerlaw/tangle` plus one `@onerlaw/tangle-<os>-<cpu>` package per platform.
-# - PyPI: one `onerlaw-tangle` wheel per platform.
+# - `tangle-<target>.tar.gz` per platform (binary at the archive root), what Qlty downloads.
+# - npm: `onerlaw-tangle-<version>.tgz`, whose optional dependencies name one
+#   `onerlaw-tangle-<os>-<cpu>-<version>.tgz` per platform by its asset URL.
+# - Python: one `onerlaw_tangle` wheel per platform.
+# - `SHA256SUMS` over all of them.
 #
-# npm and PyPI publish with OIDC trusted publishing: no registry token is stored. Each
-# registry must list this workflow (`release.yml`, environment `release`) as a trusted
-# publisher before the first tag. A pre-release tag publishes under npm's `next` dist-tag.
+# scripts/release-assets.sh uploads them: platform packages before the npm root, never
+# replacing an asset that finished uploading (consumer lockfiles pin its hash), and with
+# content types that keep Qlty from mistaking a wheel or npm tarball for the binary.
+#
+# The tag is pushed with GITHUB_TOKEN, which starts no workflow, so building and publishing
+# happen here, in the same run. A dispatch with a `tag` skips semantic-release and builds and
+# publishes that existing tag instead: the way to finish a release whose jobs failed after the
+# re-run window closed, or to publish a hand-made pre-release tag. Either path only repairs
+# unfinished uploads and fills gaps.
+#
+# The release job pushes its bump commit to main with GITHUB_TOKEN, so main must stay
+# unprotected or give GitHub Actions a bypass.
 
 on:
   push:
-    tags: ["v*"]
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: An existing v<semver> tag to build and publish, skipping semantic-release
+        required: false
+        default: ""
 
 permissions:
   contents: read
 
-# One release per tag at a time; a second push of the same tag waits rather than racing.
+# One release from main at a time, never cancelled mid-run. GitHub keeps one pending run per
+# group, so a third push replaces the second's pending run; harmless, since a run releases every
+# commit since the last tag. A tag dispatch gets its own group, so a merge cannot cancel it.
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  group: ${{ github.workflow }}-${{ inputs.tag || 'main' }}
   cancel-in-progress: false
 
 jobs:
+  release:
+    name: Decide the release
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the version-bump commit and the tag
+    outputs:
+      tag: ${{ steps.given.outputs.tag || steps.semantic.outputs.tag }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0 # semantic-release reads every commit since the last tag
+          persist-credentials: false # semantic-release pushes with GITHUB_TOKEN itself
+      - name: Use the dispatched tag
+        id: given
+        if: github.event_name == 'workflow_dispatch' && inputs.tag != ''
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          semver='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(-[0-9A-Za-z.-]+)?$'
+          if [[ ! ${TAG} =~ ${semver} ]]; then
+            echo "not a v<semver> tag: ${TAG}" >&2
+            exit 1
+          fi
+          if ! git rev-parse --verify --quiet "refs/tags/${TAG}^{commit}" >/dev/null; then
+            echo "no such tag: ${TAG}" >&2
+            exit 1
+          fi
+          printf 'tag=%s\n' "${TAG}" >> "${GITHUB_OUTPUT}"
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.given.outcome == 'skipped'
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Install semantic-release
+        if: steps.given.outcome == 'skipped'
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/release
+      - name: semantic-release
+        id: semantic
+        if: steps.given.outcome == 'skipped'
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          GIT_AUTHOR_NAME: github-actions[bot]
+          GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+          GIT_COMMITTER_NAME: github-actions[bot]
+          GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+        run: tools/release/node_modules/.bin/semantic-release
+
   build:
     name: Build ${{ matrix.target }}
+    needs: release
+    if: needs.release.outputs.tag != ''
     strategy:
       matrix:
         include:
@@ -44,15 +113,18 @@ jobs:
           - target: aarch64-apple-darwin
             os: macos-latest
     runs-on: ${{ matrix.os }}
+    env:
+      RELEASE_TAG: ${{ needs.release.outputs.tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
+          ref: ${{ needs.release.outputs.tag }}
           persist-credentials: false
       - name: Tag matches the crate version
         run: |
           crate=$(sed -n 's/^version = "\(.*\)"$/\1/p' Cargo.toml | head -1)
-          if [[ "v${crate}" != "${GITHUB_REF_NAME}" ]]; then
-            echo "tag ${GITHUB_REF_NAME} does not match workspace version ${crate}" >&2
+          if [[ "v${crate}" != "${RELEASE_TAG}" ]]; then
+            echo "tag ${RELEASE_TAG} does not match workspace version ${crate}" >&2
             exit 1
           fi
       # rustup is on every runner image; no action is needed to drive it.
@@ -77,8 +149,8 @@ jobs:
           bin="target/${TARGET}/release/tangle"
           mkdir -p dist/github dist/npm dist/pypi
           tar -C "target/${TARGET}/release" -czf "dist/github/tangle-${TARGET}.tar.gz" tangle
-          python3 scripts/package.py npm-platform "${bin}" "${TARGET}" "${GITHUB_REF_NAME}" dist/npm
-          python3 scripts/package.py wheel "${bin}" "${TARGET}" "${GITHUB_REF_NAME}" dist/pypi
+          python3 scripts/package.py npm-platform "${bin}" "${TARGET}" "${RELEASE_TAG}" dist/npm
+          python3 scripts/package.py wheel "${bin}" "${TARGET}" "${RELEASE_TAG}" dist/pypi
           (cd dist/npm && npm pack ./tangle-* && rm -rf ./tangle-*/)
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
@@ -87,75 +159,38 @@ jobs:
 
   github:
     name: GitHub release
-    needs: build
+    needs: [release, build]
+    if: needs.release.outputs.tag != ''
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the release and upload its assets
+    # One uploader per tag: a dispatch or a re-run for the tag a main run is publishing waits,
+    # rather than deleting the other run's in-flight uploads.
+    concurrency:
+      group: release-assets-${{ needs.release.outputs.tag }}
+      cancel-in-progress: false
+    env:
+      RELEASE_TAG: ${{ needs.release.outputs.tag }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: dist-*
-          path: dist
-          merge-multiple: true
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/package.py sums dist/github/*.tar.gz > dist/github/SHA256SUMS
-          cat dist/github/SHA256SUMS
-          prerelease=()
-          case "${GITHUB_REF_NAME}" in *-*) prerelease=(--prerelease) ;; *) ;; esac
-          gh release create "${GITHUB_REF_NAME}" dist/github/* --repo "${GITHUB_REPOSITORY}" \
-            --title "${GITHUB_REF_NAME}" --generate-notes "${prerelease[@]}"
-
-  npm:
-    name: Publish to npm
-    needs: build
-    runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      id-token: write # npm trusted publishing (OIDC) and provenance
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
+          ref: ${{ needs.release.outputs.tag }}
           persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: dist-*
           path: dist
           merge-multiple: true
-      - name: Publish
+      - name: npm root package
         run: |
-          python3 scripts/package.py npm-root "${GITHUB_REF_NAME}" dist/npm
-          (cd dist/npm && npm pack ./tangle)
-          tag=latest
-          case "${GITHUB_REF_NAME}" in *-*) tag=next ;; *) ;; esac
-          # Platform packages first: the root package's optional dependencies name them.
-          for pkg in dist/npm/onerlaw-tangle-{linux,darwin}-*.tgz dist/npm/onerlaw-tangle-[0-9]*.tgz; do
-            npm publish "${pkg}" --access public --provenance --tag "${tag}"
-          done
-
-  pypi:
-    name: Publish to PyPI
-    needs: build
-    runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      id-token: write # PyPI trusted publishing (OIDC)
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: dist-*
-          path: dist
-          merge-multiple: true
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          packages-dir: dist/pypi
+          python3 scripts/package.py npm-root "${RELEASE_TAG}" dist/npm \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
+          (cd dist/npm && npm pack ./tangle && rm -rf ./tangle/)
+      - name: Publish assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-assets.sh "${RELEASE_TAG}" dist

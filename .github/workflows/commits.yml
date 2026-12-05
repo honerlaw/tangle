@@ -1,0 +1,33 @@
+name: Commits
+
+# semantic-release derives each version from the commits that land on main, so a pull request
+# is held to Conventional Commits: its title (a squash merge's subject) and every non-merge
+# commit subject (what a merge or rebase lands). `edited` re-runs the check after a retitle.
+# Advisory until made a required status check.
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  conventional:
+    name: Conventional Commits
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Title and commit subjects
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: scripts/check-commits.sh "${BASE_SHA}" "${HEAD_SHA}"

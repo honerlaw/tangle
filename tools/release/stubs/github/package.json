@@ -1,0 +1,7 @@
+{
+  "name": "@semantic-release/github",
+  "version": "0.0.0-unused",
+  "description": "Stand-in for an unused semantic-release plugin; see tools/release/README.md.",
+  "private": true,
+  "main": "index.js"
+}

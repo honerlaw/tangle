@@ -1,7 +1,7 @@
 # Proposal: semantic-release
 
 **Date**: 2026-12-05
-**Status**: Draft
+**Status**: Shipped (2026-12-05)
 
 ## Goal
 
@@ -27,18 +27,19 @@ The file name and the `release` environment stay the same, because the npm and P
   - `push` to `main`.
   - `workflow_dispatch` with an optional `tag` input. With a tag, the release job skips semantic-release. It checks that the tag exists and matches `v<semver>`, then hands it downstream; this re-publishes a half-finished release. Without a tag, the job runs semantic-release as a push would.
   - The `v*` tag trigger goes away, because tags pushed with `GITHUB_TOKEN` start no workflow. The downstream jobs therefore run in the same workflow.
-  - Concurrency: one group per workflow, no cancel.
+  - Concurrency: never cancelled; pushes to main share one group (GitHub keeps one pending run, so a third push replaces the second's pending run, harmlessly), and each tag dispatch gets its own group so a merge cannot cancel it.
 - **`release` job** (`contents: write`):
+  - a `given` step that, on a tag dispatch, validates and outputs the tag; the remaining steps run only when it is skipped;
   - checkout with `fetch-depth: 0` and `persist-credentials: false` (semantic-release pushes with `GITHUB_TOKEN` itself);
   - SHA-pinned `actions/setup-node` with Node 24 and `package-manager-cache: false`;
   - `npm ci --ignore-scripts --prefix tools/release`;
   - `tools/release/node_modules/.bin/semantic-release` run from the repo root.
 
-  Its outputs, `version` and `tag`, are empty when nothing was released.
+  The job's output `tag` (from the dispatch or from semantic-release's `$GITHUB_OUTPUT`) is empty when nothing was released. semantic-release 25.0.9 rather than 26, which needs Node ≥ 26.13.
 - **`.releaserc.json`** (repo root): `branches: ["main"]` and `tagFormat: "v${version}"`. Plugins, in order:
   1. `@semantic-release/commit-analyzer`, conventionalcommits preset:
      - feat → minor;
-     - fix, perf and revert → patch (commit-analyzer's default rules);
+     - fix and perf → patch; revert → patch through an explicit `releaseRules` entry, because the default revert rule fires only on a body carrying `This reverts commit <sha>.`;
      - `!` or `BREAKING CHANGE` → major. On 0.x that means 1.0.0, semantic-release's default, which is accepted and documented.
   2. `@semantic-release/exec`:
      - `prepareCmd` runs `python3 scripts/set-version.py ${nextRelease.version}`;
@@ -48,7 +49,9 @@ The file name and the `release` environment stay the same, because the npm and P
 - **Downstream jobs** (`build` matrix → `github`, `npm`, `pypi`):
   - each `needs: release`, runs only `if: needs.release.outputs.tag != ''` and checks out the release tag;
   - every former `GITHUB_REF_NAME` use reads `RELEASE_TAG` from `env:`: the tag-match check, both `package.py` calls, `gh release create` with its title and prerelease case, the npm-root call and the npm dist-tag case;
-  - the tag-match check now guards the bump commit.
+  - the tag-match check now guards the bump commit;
+  - every publish step is idempotent: the npm loop skips a package whose version is already published, PyPI uses `skip-existing: true`, and the GitHub job uploads with `--clobber` when the release exists;
+  - npm publishes `next` for a pre-release, `latest` otherwise, and `previous` for a dispatched tag older than npm's current `latest`.
   - If npm or PyPI fails, for example before the trusted publishers are registered, "Re-run failed jobs" retries from the uploaded artifacts. Once that window has passed, the `tag` dispatch does it.
 - **Release tooling** (`tools/release/`):
   - a `package.json` (`"private": true`) with exact devDependencies: semantic-release 25.0.9, @semantic-release/exec 7.1.0, @semantic-release/git 11.0.1 and conventional-changelog-conventionalcommits 10.4.1;
@@ -66,14 +69,15 @@ The file name and the `release` environment stay the same, because the npm and P
   - the Qlty plugin's `latest_version` and `known_good_version`;
   - `README.md`: the `cargo install … --tag v<version>` line and the Qlty snippet's `tag` and `version`;
   - `scripts/qlty-smoke.sh`: the plugin version it enables.
-- CI proves the lockfile stays consistent: bump to a throwaway version, run `cargo metadata --locked --offline`, restore.
+- Each pattern must match its expected count or the script exits, so a drifted file fails the release instead of being skipped.
+- CI proves the lockfile stays consistent: bump to a throwaway version (`99.0.0-ci.1`), run `cargo metadata --locked --format-version 1` (not `--offline`, which fails where wasm-only crates were never downloaded), restore with `git checkout -- .`.
 - CI also runs a clean `npm ci --ignore-scripts --prefix tools/release` under the release job's own SHA-pinned setup-node (Node 24). The lockfile records npm's quirky paths for `file:` overrides, so a runner npm that reads them differently fails on a PR, not at release time.
 
 ### Conventional Commits gate (`.github/workflows/commits.yml`)
 
 - Triggers on `pull_request` with types opened, edited, synchronize and reopened, under `contents: read`.
 - Checks out with `fetch-depth: 0`.
-- `scripts/check-commits.sh` checks the PR title (passed through `env`) and every non-merge commit subject in `base.sha..head.sha` against `type(scope)?!?: subject`. Types: feat, fix, perf, refactor, docs, test, build, ci, chore, revert, style.
+- `scripts/check-commits.sh` checks the PR title (passed through `env`) and every non-merge commit subject in `base.sha..head.sha` against `type(scope)?!?: subject`, or GitHub's `Revert "…"` subject. Types: feat, fix, perf, refactor, docs, test, build, ci, chore, revert, style.
 - Both are checked because the repo allows merge, squash and rebase merges, and the squash title is `COMMIT_OR_PR_TITLE`.
 - The check is advisory until made required.
 
@@ -82,9 +86,9 @@ The file name and the `release` environment stay the same, because the npm and P
 The README's Install, Qlty and Development sections are updated. A new release section covers:
 - release on merge;
 - the commit types and their version effect, including revert → patch and 0.x → 1.0.0 on a breaking change;
-- that a squash merge's title alone sets the version;
+- how this repository's squash default (`COMMIT_OR_PR_TITLE`, body `COMMIT_MESSAGES`) decides the version: a single-commit PR lands its commit's subject, any commit's `BREAKING CHANGE:` footer counts, and the "Pull request title" default would make the title alone decide;
 - the trusted-publisher prerequisite. A new npm trusted publisher must publish within two days, so the first releasable merge has to land soon after registering;
-- recovery: re-run failed jobs, the `tag` dispatch, and a run that loses a concurrency race releasing on the next run;
+- recovery: re-run failed jobs, the `tag` dispatch (idempotent publishing, `previous` for an older tag), and a run that loses a concurrency race releasing on the next run;
 - that pre-releases are not cut automatically (a dispatched pre-release tag still publishes under npm `next`);
 - the lock-in: main stays unprotected, or the release job gets a bypass;
 - that npm provenance and PyPI attestations name the merge commit one before the bump.
@@ -103,7 +107,7 @@ Per merge, semantic-release's native model. Merges without releasable commits re
    - creates `chore(release): 0.2.0 [skip ci]`, changing exactly Cargo.toml, Cargo.lock, plugin.toml, README.md and qlty-smoke.sh;
    - tags it `v0.2.0` and pushes both to the bare remote;
    - writes `version=0.2.0` and `tag=v0.2.0`;
-   - leaves `cargo metadata --locked --offline` passing at the tag.
+   - leaves `cargo metadata --locked` passing at the tag (verified both with and without `--offline`).
 
    With only `ci:`/`docs:` commits since the last tag, it creates no commit or tag and writes no version.
 2. **Commit check script.** `scripts/check-commits.sh` exits 0 on conventional titles and subjects. It exits non-zero, naming the offender, on a non-conventional one (for example "tangle phase 4: …"). `commits.yml` runs on this PR and passes.

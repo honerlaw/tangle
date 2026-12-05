@@ -4,26 +4,24 @@ name: Release
 # whether the commits since the last `v*` tag call for a release: `feat` → minor, `fix`,
 # `perf` and `revert` → patch, `!` or `BREAKING CHANGE` → major. If so, it runs
 # scripts/set-version.py, commits the bump as `chore(release): <version> [skip ci]`, tags that
-# commit and pushes both. The jobs below then build the tag and publish it through every
-# channel a repository can pin tangle by version and checksum:
+# commit and pushes both. The jobs below then build the tag and publish everything as assets
+# of its GitHub release, the only place tangle is hosted (no npm or PyPI registry):
 #
-# - GitHub release: one `tangle-<target>.tar.gz` per platform (binary at the archive root)
-#   plus `SHA256SUMS`. No per-asset checksum files: Qlty picks the first asset whose name
-#   contains the OS and CPU, and a `*.sha256` file would match too. `SHA256SUMS` names
-#   neither.
-# - npm: `@onerlaw/tangle` plus one `@onerlaw/tangle-<os>-<cpu>` package per platform.
-# - PyPI: one `onerlaw-tangle` wheel per platform.
+# - `tangle-<target>.tar.gz` per platform (binary at the archive root), what Qlty downloads.
+# - npm: `onerlaw-tangle-<version>.tgz`, whose optional dependencies name one
+#   `onerlaw-tangle-<os>-<cpu>-<version>.tgz` per platform by its asset URL.
+# - Python: one `onerlaw_tangle` wheel per platform.
+# - `SHA256SUMS` over all of them.
+#
+# scripts/release-assets.sh uploads them: platform packages before the npm root, never
+# replacing an asset that finished uploading (consumer lockfiles pin its hash), and with
+# content types that keep Qlty from mistaking a wheel or npm tarball for the binary.
 #
 # The tag is pushed with GITHUB_TOKEN, which starts no workflow, so building and publishing
 # happen here, in the same run. A dispatch with a `tag` skips semantic-release and builds and
 # publishes that existing tag instead: the way to finish a release whose jobs failed after the
-# re-run window closed, or to publish a hand-made pre-release tag (npm `next`). Every publish
-# step skips what a partial earlier attempt already published.
-#
-# npm and PyPI publish with OIDC trusted publishing: no registry token is stored. Each
-# registry must list this workflow (`release.yml`, environment `release`) as a trusted
-# publisher before the first release. Their provenance names the run's commit, the merge one
-# commit before the version bump the artifacts are built from.
+# re-run window closed, or to publish a hand-made pre-release tag. Either path only repairs
+# unfinished uploads and fills gaps.
 #
 # The release job pushes its bump commit to main with GITHUB_TOKEN, so main must stay
 # unprotected or give GitHub Actions a bypass.
@@ -173,92 +171,21 @@ jobs:
         with:
           ref: ${{ needs.release.outputs.tag }}
           persist-credentials: false
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: dist-*
-          path: dist
-          merge-multiple: true
-      - name: Create release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 scripts/package.py sums dist/github/*.tar.gz > dist/github/SHA256SUMS
-          cat dist/github/SHA256SUMS
-          prerelease=()
-          case "${RELEASE_TAG}" in *-*) prerelease=(--prerelease) ;; *) ;; esac
-          # A re-run or dispatch for a tag whose release exists replaces its assets.
-          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
-            gh release upload "${RELEASE_TAG}" dist/github/* --repo "${GITHUB_REPOSITORY}" --clobber
-          else
-            gh release create "${RELEASE_TAG}" dist/github/* --repo "${GITHUB_REPOSITORY}" \
-              --verify-tag --title "${RELEASE_TAG}" --generate-notes "${prerelease[@]}"
-          fi
-
-  npm:
-    name: Publish to npm
-    needs: [release, build]
-    if: needs.release.outputs.tag != ''
-    runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      id-token: write # npm trusted publishing (OIDC) and provenance
-    env:
-      RELEASE_TAG: ${{ needs.release.outputs.tag }}
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-        with:
-          ref: ${{ needs.release.outputs.tag }}
-          persist-credentials: false
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: 24
-          registry-url: https://registry.npmjs.org
           package-manager-cache: false
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         with:
           pattern: dist-*
           path: dist
           merge-multiple: true
-      - name: Publish
+      - name: npm root package
         run: |
-          python3 scripts/package.py npm-root "${RELEASE_TAG}" dist/npm
-          (cd dist/npm && npm pack ./tangle)
-          version=${RELEASE_TAG#v}
-          tag=latest
-          case "${version}" in *-*) tag=next ;; *) ;; esac
-          # A dispatched older tag must not move `latest` back.
-          current=$(npm view @onerlaw/tangle dist-tags.latest 2>/dev/null || true)
-          if [[ ${tag} == latest && -n ${current} ]]; then
-            newest=$(printf '%s\n%s\n' "${current}" "${version}" | sort -V | tail -n 1)
-            if [[ ${newest} != "${version}" ]]; then tag=previous; fi
-          fi
-          # Platform packages first: the root package's optional dependencies name them. A
-          # package already at this version (a re-run after a partial publish) is skipped.
-          for pkg in dist/npm/onerlaw-tangle-{linux,darwin}-*.tgz dist/npm/onerlaw-tangle-[0-9]*.tgz; do
-            name=$(tar -xzOf "${pkg}" package/package.json | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')
-            published=$(npm view "${name}@${version}" version 2>/dev/null || true)
-            if [[ ${published} == "${version}" ]]; then
-              echo "${name}@${version} is already published"
-              continue
-            fi
-            npm publish "${pkg}" --access public --provenance --tag "${tag}"
-          done
-
-  pypi:
-    name: Publish to PyPI
-    needs: [release, build]
-    if: needs.release.outputs.tag != ''
-    runs-on: ubuntu-latest
-    environment: release
-    permissions:
-      id-token: write # PyPI trusted publishing (OIDC)
-    steps:
-      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
-        with:
-          pattern: dist-*
-          path: dist
-          merge-multiple: true
-      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
-        with:
-          packages-dir: dist/pypi
-          skip-existing: true # a re-run after a partial upload publishes the rest
+          python3 scripts/package.py npm-root "${RELEASE_TAG}" dist/npm \
+            "${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${RELEASE_TAG}"
+          (cd dist/npm && npm pack ./tangle && rm -rf ./tangle/)
+      - name: Publish assets
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: scripts/release-assets.sh "${RELEASE_TAG}" dist

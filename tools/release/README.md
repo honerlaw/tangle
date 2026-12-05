@@ -13,7 +13,8 @@ npm ci --ignore-scripts --prefix tools/release      # what the release job insta
 
 semantic-release depends on `@semantic-release/npm` and `@semantic-release/github` because they
 are among its default plugins. tangle's release uses neither: `.releaserc.json` names its own
-plugin list, and npm and PyPI are published by the workflow's own jobs. But
+plugin list, and every package is published as a GitHub release asset by the workflow's own
+`github` job (`scripts/release-assets.sh`); nothing goes to a registry. But
 `@semantic-release/npm` installs a whole copy of `npm`, whose bundled `tar`, `glob` and
 `minimatch` carry published advisories that `tangle check` (osv-scanner) reports and that
 npm `overrides` cannot reach inside a bundle.

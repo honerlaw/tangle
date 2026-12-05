@@ -17,7 +17,8 @@ name: Release
 # The tag is pushed with GITHUB_TOKEN, which starts no workflow, so building and publishing
 # happen here, in the same run. A dispatch with a `tag` skips semantic-release and builds and
 # publishes that existing tag instead: the way to finish a release whose jobs failed after the
-# re-run window closed, or to publish a hand-made pre-release tag (npm `next`).
+# re-run window closed, or to publish a hand-made pre-release tag (npm `next`). Every publish
+# step skips what a partial earlier attempt already published.
 #
 # npm and PyPI publish with OIDC trusted publishing: no registry token is stored. Each
 # registry must list this workflow (`release.yml`, environment `release`) as a trusted
@@ -40,10 +41,11 @@ on:
 permissions:
   contents: read
 
-# One release at a time, never cancelled: a run that finds main moved on skips its release,
-# and the next run releases every commit since the last tag.
+# One release from main at a time, never cancelled mid-run. GitHub keeps one pending run per
+# group, so a third push replaces the second's pending run; harmless, since a run releases every
+# commit since the last tag. A tag dispatch gets its own group, so a merge cannot cancel it.
 concurrency:
-  group: ${{ github.workflow }}
+  group: ${{ github.workflow }}-${{ inputs.tag || 'main' }}
   cancel-in-progress: false
 
 jobs:
@@ -184,8 +186,13 @@ jobs:
           cat dist/github/SHA256SUMS
           prerelease=()
           case "${RELEASE_TAG}" in *-*) prerelease=(--prerelease) ;; *) ;; esac
-          gh release create "${RELEASE_TAG}" dist/github/* --repo "${GITHUB_REPOSITORY}" \
-            --verify-tag --title "${RELEASE_TAG}" --generate-notes "${prerelease[@]}"
+          # A re-run or dispatch for a tag whose release exists replaces its assets.
+          if gh release view "${RELEASE_TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            gh release upload "${RELEASE_TAG}" dist/github/* --repo "${GITHUB_REPOSITORY}" --clobber
+          else
+            gh release create "${RELEASE_TAG}" dist/github/* --repo "${GITHUB_REPOSITORY}" \
+              --verify-tag --title "${RELEASE_TAG}" --generate-notes "${prerelease[@]}"
+          fi
 
   npm:
     name: Publish to npm
@@ -216,10 +223,24 @@ jobs:
         run: |
           python3 scripts/package.py npm-root "${RELEASE_TAG}" dist/npm
           (cd dist/npm && npm pack ./tangle)
+          version=${RELEASE_TAG#v}
           tag=latest
-          case "${RELEASE_TAG}" in *-*) tag=next ;; *) ;; esac
-          # Platform packages first: the root package's optional dependencies name them.
+          case "${version}" in *-*) tag=next ;; *) ;; esac
+          # A dispatched older tag must not move `latest` back.
+          current=$(npm view @onerlaw/tangle dist-tags.latest 2>/dev/null || true)
+          if [[ ${tag} == latest && -n ${current} ]]; then
+            newest=$(printf '%s\n%s\n' "${current}" "${version}" | sort -V | tail -n 1)
+            if [[ ${newest} != "${version}" ]]; then tag=previous; fi
+          fi
+          # Platform packages first: the root package's optional dependencies name them. A
+          # package already at this version (a re-run after a partial publish) is skipped.
           for pkg in dist/npm/onerlaw-tangle-{linux,darwin}-*.tgz dist/npm/onerlaw-tangle-[0-9]*.tgz; do
+            name=$(tar -xzOf "${pkg}" package/package.json | python3 -c 'import json, sys; print(json.load(sys.stdin)["name"])')
+            published=$(npm view "${name}@${version}" version 2>/dev/null || true)
+            if [[ ${published} == "${version}" ]]; then
+              echo "${name}@${version} is already published"
+              continue
+            fi
             npm publish "${pkg}" --access public --provenance --tag "${tag}"
           done
 
@@ -240,3 +261,4 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
         with:
           packages-dir: dist/pypi
+          skip-existing: true # a re-run after a partial upload publishes the rest

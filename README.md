@@ -26,7 +26,7 @@ Pin tangle by version and checksum through a lockfile the repository already tru
 ```sh
 npm install --save-dev --save-exact @onerlaw/tangle   # package-lock.json records its sha512
 uv add --dev onerlaw-tangle                           # uv.lock records its sha256
-cargo install --git https://github.com/honerlaw/tangle --tag v0.2.0 tangle-cli
+cargo install --git https://github.com/honerlaw/tangle --tag v0.1.0 tangle-cli
 ```
 
 The npm package carries one optional dependency per platform (`@onerlaw/tangle-<os>-<cpu>`),
@@ -620,7 +620,7 @@ only when one of them calls for it:
 | Commit | Release |
 |---|---|
 | `feat: …` | minor (0.2.0 → 0.3.0) |
-| `fix: …`, `perf: …`, `revert: …` | patch (0.2.0 → 0.2.1) |
+| `fix: …`, `perf: …`, `revert: …`, `Revert "…"` | patch (0.2.0 → 0.2.1) |
 | `!` after the type, or a `BREAKING CHANGE:` footer | major; on 0.x that is 1.0.0 |
 | `ci`, `docs`, `chore`, `refactor`, `test`, `build`, `style` | none |
 
@@ -631,9 +631,13 @@ platform and publishes the GitHub release, npm and PyPI. semantic-release and it
 pinned in `tools/release/` (see its README for why two plugins are stubs).
 
 **Write Conventional Commits.** `commits.yml` checks every pull request's title and each
-non-merge commit subject (`<type>(<scope>)?!?: <subject>`). A squash merge lands the title
-alone, so the title sets the version. The check is advisory until it is made a required status
-check; a commit that skips it releases nothing rather than the wrong version.
+non-merge commit subject (`<type>(<scope>)?!?: <subject>`, or GitHub's `Revert "…"`). With
+this repository's squash defaults, a squash merge's subject is the PR title, or the commit's
+own subject when the PR has one commit, and its body carries every commit message, so a
+`BREAKING CHANGE:` footer in any commit makes a major release. Keep the title and the commits
+in agreement; setting the squash default to "Pull request title" makes the title alone decide.
+The check is advisory until it is made a required status check; a commit that skips it releases
+nothing rather than the wrong version.
 
 **Before the first release to npm and PyPI**, register this repository's `release.yml`
 workflow and `release` environment as a trusted publisher: on npmjs.com for
@@ -643,12 +647,16 @@ publish within two days, so land the first `feat` or `fix` soon after registerin
 
 **Recovery.**
 - A failed npm, PyPI or GitHub-release job keeps its build artifacts: "Re-run failed jobs".
+  Every publish step skips what an earlier attempt already published, and a GitHub release
+  that exists gets its assets replaced.
 - After the re-run window, dispatch `release.yml` with `tag: v<version>`. It skips
-  semantic-release and builds and publishes that existing tag. A hand-made pre-release tag
+  semantic-release and builds and publishes that existing tag. An older tag than npm's
+  `latest` is published under the `previous` dist-tag, so `latest` never moves back. A hand-made pre-release tag
   (`v0.3.0-rc.1`, with the matching version committed) is published the same way, under npm's
   `next` dist-tag; semantic-release itself cuts no pre-releases.
-- Two merges in quick succession: the later run waits, and a run that finds `main` moved on
-  releases nothing; the next run releases every commit since the last tag.
+- Merges in quick succession: a later run waits (a third replaces the second's pending
+  run), a run that finds `main` moved on releases nothing, and the next run releases every
+  commit since the last tag. A tag dispatch runs in its own concurrency group.
 
 **Constraints.** The release job pushes its bump commit with `GITHUB_TOKEN`, so `main` stays
 unprotected, or a ruleset gives GitHub Actions a bypass. npm provenance and PyPI attestations

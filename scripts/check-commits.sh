@@ -9,11 +9,13 @@ set -euo pipefail
 
 readonly types='feat|fix|perf|refactor|docs|test|build|ci|chore|revert|style'
 readonly pattern="^(${types})(\([a-z0-9][a-z0-9._/-]*\))?!?: [^ ].*"
+# GitHub's Revert button writes `Revert "<subject>"`, which semantic-release reads as a revert.
+readonly revert_pattern='^Revert ".+"$'
 
 bad=0
 check() {
   local what=$1 line=$2
-  if [[ ! ${line} =~ ${pattern} ]]; then
+  if [[ ! ${line} =~ ${pattern} && ! ${line} =~ ${revert_pattern} ]]; then
     printf '%s is not a Conventional Commit: %s\n' "${what}" "${line}" >&2
     bad=1
   fi

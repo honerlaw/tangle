@@ -226,10 +226,7 @@ pub fn state(name: &str) -> Result<State> {
         return Ok(State::Missing);
     }
     if name == "checkov" {
-        return Ok(match verify_venv(&tool_dir(name)?.join("venv")) {
-            Ok(()) => State::Verified("uv, hash-locked".into()),
-            Err(e) => State::Tampered(format!("{e:#}")),
-        });
+        return Ok(venv_state(&tool_dir(name)?.join("venv")));
     }
     let actual = sha256_file(&binary)?;
     if let Some(a) = pin.for_platform().into_iter().find(|a| a.binary_sha256 == actual) {
@@ -416,6 +413,19 @@ fn go_build(name: &str, version: &str, go: &GoSource, dir: &Path) -> Result<()> 
     })();
     let _ = std::fs::remove_dir_all(&bin);
     result
+}
+
+/// A venv whose interpreter is gone is incomplete, not tampered: its `bin/python` links to a
+/// Python outside the cache (uv's managed interpreters), which a restored CI cache need not
+/// carry. Reporting it missing makes `ready` rebuild it.
+fn venv_state(venv: &Path) -> State {
+    if !venv.join("bin").join("python").exists() {
+        return State::Missing;
+    }
+    match verify_venv(venv) {
+        Ok(()) => State::Verified("uv, hash-locked".into()),
+        Err(e) => State::Tampered(format!("{e:#}")),
+    }
 }
 
 /// checkov's environment: `uv venv` at the catalog's Python, then every requirement installed
@@ -637,6 +647,22 @@ mod tests {
             .collect();
         assert!(leftovers.is_empty(), "temporary files are cleaned up");
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_venv_whose_interpreter_is_gone_is_refetched_not_tampered() {
+        let venv = std::env::temp_dir().join(format!("tangle-venv-test-{}", std::process::id()));
+        let bin = venv.join("bin");
+        std::fs::create_dir_all(&bin).unwrap();
+        std::fs::write(bin.join("checkov"), "#!/bin/sh\n").unwrap();
+        std::os::unix::fs::symlink(venv.join("no-such-python"), bin.join("python")).unwrap();
+        assert!(matches!(venv_state(&venv), State::Missing));
+        // With an interpreter but no site-packages, the venv is not what the catalog installed.
+        std::fs::remove_file(bin.join("python")).unwrap();
+        std::fs::write(bin.join("python"), "").unwrap();
+        assert!(matches!(venv_state(&venv), State::Tampered(_)));
+        std::fs::remove_dir_all(&venv).unwrap();
     }
 
     #[test]

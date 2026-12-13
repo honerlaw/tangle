@@ -53,33 +53,46 @@ fn pinned(cache: &Path, tool: &str, cwd: &Path) -> String {
 
 #[test]
 fn a_tampered_cached_tool_fails_verify_and_check() {
-    let root = dir("tools-tampered");
-    let cache = root.join("cache");
-    let project = root.join("project");
-    write(
-        &project,
+    tampered(
+        "hadolint",
         &[
             ("tangle.toml", "[external.hadolint]\n"),
             ("Dockerfile", "FROM alpine:3.20\n"),
         ],
     );
-    let version = pinned(&cache, "hadolint", &project);
-    let (code, text) = tangle(&cache, &["tools", "verify", "hadolint"], &project);
+    tampered(
+        "squawk",
+        &[
+            ("tangle.toml", "[external.squawk]\nassume-in-transaction = true\n"),
+            ("db/migrations/0001.sql", "SELECT 1;\n"),
+        ],
+    );
+}
+
+/// Neither `tools verify` nor `check` accepts a cached binary whose hash is not the catalog's.
+fn tampered(tool: &str, files: &[(&str, &str)]) {
+    let root = dir(&format!("tools-tampered-{tool}"));
+    let cache = root.join("cache");
+    let project = root.join("project");
+    write(&project, files);
+    let version = pinned(&cache, tool, &project);
+    let (code, text) = tangle(&cache, &["tools", "verify", tool], &project);
     assert_eq!(code, Some(1), "a missing tool does not verify: {text}");
     assert!(text.contains("not fetched"), "{text}");
 
-    let binary = cache.join("tools/hadolint").join(&version).join("hadolint");
-    write(binary.parent().unwrap(), &[("hadolint", "#!/bin/sh\necho tampered\n")]);
+    let binary = cache.join("tools").join(tool).join(&version).join(tool);
+    write(binary.parent().unwrap(), &[(tool, "#!/bin/sh\necho tampered\n")]);
     std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
 
-    let (code, text) = tangle(&cache, &["tools", "verify", "hadolint"], &project);
+    let (code, text) = tangle(&cache, &["tools", "verify", tool], &project);
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("DOES NOT MATCH the catalog"), "{text}");
 
-    let (code, text) = tangle(&cache, &["check", ".", "--only", "hadolint", "--no-baseline"], &project);
+    let (code, text) = tangle(&cache, &["check", ".", "--only", tool, "--no-baseline"], &project);
     assert_eq!(code, Some(2), "a tampered tool is a run error, never run: {text}");
     assert!(
-        text.contains("does not match tangle's catalog") && text.contains("tangle tools fetch --force hadolint"),
+        text.contains("does not match tangle's catalog")
+            && text.contains(&format!("tangle tools fetch --force {tool}")),
         "{text}"
     );
 }

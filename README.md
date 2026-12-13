@@ -754,6 +754,12 @@ python3 scripts/pin-tools.py --check           # is any pinned outside tool behi
 scripts/check-commits.sh --subject 'feat: …'   # is this subject a Conventional Commit?
 ```
 
+`cognitive-complexity` is held to sonarjs by a parity run: after changing the scorer or the
+sonarjs version it mirrors, run
+`python3 scripts/cognitive-parity/compare.py target/release/tangle <node-project> crates/tangle-shape/tests/fixtures/cognitive <a TypeScript repository>`,
+where `<node-project>` has `eslint`, `@typescript-eslint/parser` and `eslint-plugin-sonarjs`
+installed. It must report 0 differences.
+
 CI runs the tests with `TANGLE_FETCH_TESTS=1` and gates on `tangle check .`, so a PR is
 always checked by the tangle it contains. Bumping an outside tool is a change to
 `scripts/pin-tools.py` and a regenerated catalog.

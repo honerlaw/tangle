@@ -436,22 +436,11 @@ impl Walker<'_> {
             };
             self.considered.insert(node.id());
             // Pushed in reverse: operands and operators come off in source order.
-            if node.kind() == "let_chain" {
-                let kids: Vec<Node<'_>> = named_children(node).into_iter().filter(|c| !is_comment(*c)).collect();
-                for (i, c) in kids.iter().enumerate().rev() {
-                    todo.push(Step::Visit(*c));
-                    if i > 0 {
-                        todo.push(Step::Op(op));
-                    }
+            for (i, operand) in operands(node).into_iter().enumerate().rev() {
+                todo.push(Step::Visit(operand));
+                if i > 0 {
+                    todo.push(Step::Op(op));
                 }
-                continue;
-            }
-            if let Some(r) = node.child_by_field_name("right") {
-                todo.push(Step::Visit(r));
-            }
-            todo.push(Step::Op(op));
-            if let Some(l) = node.child_by_field_name("left") {
-                todo.push(Step::Visit(l));
             }
         }
     }
@@ -475,6 +464,17 @@ impl Walker<'_> {
         }
         true
     }
+}
+
+/// A logical expression's operands in source order: a let-chain's conditions, or left and right.
+fn operands(node: Node<'_>) -> Vec<Node<'_>> {
+    if node.kind() == "let_chain" {
+        return named_children(node).into_iter().filter(|c| !is_comment(*c)).collect();
+    }
+    ["left", "right"]
+        .iter()
+        .filter_map(|f| node.child_by_field_name(f))
+        .collect()
 }
 
 fn first_named(node: Node<'_>) -> Option<Node<'_>> {

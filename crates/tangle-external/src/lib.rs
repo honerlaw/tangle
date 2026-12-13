@@ -33,6 +33,7 @@ pub mod directives;
 pub mod install;
 pub mod kustomize;
 pub mod outside;
+pub mod squawk;
 pub mod tools;
 
 use anyhow::{Context as _, Result, anyhow, bail};
@@ -380,7 +381,8 @@ fn run_pool(jobs: Vec<Job>, root: &Path, width: usize) -> Result<Reported> {
 }
 
 /// Variables outside tools read as configuration; a hermetic job runs without them.
-const SCRUBBED_PREFIXES: [&str; 8] = [
+const SCRUBBED_PREFIXES: [&str; 9] = [
+    "SQUAWK_",
     "SHELLCHECK_",
     "HADOLINT_",
     "BC_",

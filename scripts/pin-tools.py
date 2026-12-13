@@ -39,6 +39,13 @@ TRIPLES = {
     "linux-aarch64": "aarch64-unknown-linux-gnu",
 }
 
+SQUAWK_NAMES = {
+    "macos-aarch64": "darwin-arm64",
+    "macos-x86_64": "darwin-x64",
+    "linux-x86_64": "linux-musl-x64",
+    "linux-aarch64": "linux-musl-arm64",
+}
+
 TOOLS = {
     "actionlint": {
         "version": "1.7.12",
@@ -90,6 +97,12 @@ TOOLS = {
         "release": lambda v, p: f"{GH}/google/osv-scanner/releases/download/v{v}/osv-scanner_{GO_NAMES[p][0]}_{GO_NAMES[p][1]}",
         "checksums": lambda v: f"{GH}/google/osv-scanner/releases/download/v{v}/osv-scanner_SHA256SUMS",
         "go": ("github.com/google/osv-scanner/v2", "github.com/google/osv-scanner/v2/cmd/osv-scanner"),
+    },
+    # Raw binaries; the Linux ones are the static musl builds. No upstream checksum file.
+    "squawk": {
+        "version": "2.75.0",
+        "release": lambda v, p: f"{GH}/sbdchd/squawk/releases/download/v{v}/squawk-{SQUAWK_NAMES[p]}",
+        "pypi": ("squawk-cli", "2.75.0"),
     },
     "trufflehog": {
         "version": "3.100.1",

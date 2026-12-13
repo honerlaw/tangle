@@ -1,0 +1,355 @@
+{
+  "version": 2,
+  "findings": [
+    {
+      "rule": "cognitive-complexity",
+      "key": "34da46cef5330dcd87cf7b7d13ec3116",
+      "metric": 35.0,
+      "file": "crates/tangle-cli/src/main.rs",
+      "message": "`run` has cognitive complexity 35 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "9b98cd55bd696f57349fa705c4c036d6",
+      "metric": 20.0,
+      "file": "crates/tangle-cli/src/tools.rs",
+      "message": "`run` has cognitive complexity 20 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "7eba0efd17e91646937ec124153374f0",
+      "metric": 31.0,
+      "file": "crates/tangle-core/src/analyze.rs",
+      "message": "`analyze_in_pool` has cognitive complexity 31 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "ae8cabc01eaeb94fd9161e587bb8d724",
+      "metric": 17.0,
+      "file": "crates/tangle-core/src/baseline.rs",
+      "message": "`Baseline::compare_lenient` has cognitive complexity 17 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "e01acacc7b24db31401ef9a5143f9180",
+      "metric": 28.0,
+      "file": "crates/tangle-core/src/baseline.rs",
+      "message": "`Baseline::compare_exact` has cognitive complexity 28 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "d880c26923284040b57a4de68cf53b36",
+      "metric": 22.0,
+      "file": "crates/tangle-core/src/exempt.rs",
+      "message": "`apply` has cognitive complexity 22 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "464714092882e5a86518fc31dbd8aa3a",
+      "metric": 33.0,
+      "file": "crates/tangle-declare/src/lib.rs",
+      "message": "`from_config` has cognitive complexity 33 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "9a99ce9d22bc278441016acbb5a72b29",
+      "metric": 20.0,
+      "file": "crates/tangle-declare/src/lib.rs",
+      "message": "`Check::files` has cognitive complexity 20 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "ee1afbb108da539b0713ae5169a26d0c",
+      "metric": 77.0,
+      "file": "crates/tangle-declare/src/lib.rs",
+      "message": "`Check::run` has cognitive complexity 77 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "e7171a8dacaca6d794b2208918fad80f",
+      "metric": 24.0,
+      "file": "crates/tangle-external/src/kustomize.rs",
+      "message": "`render` has cognitive complexity 24 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "fa1a7850cac5af74d01e215c37d83043",
+      "metric": 17.0,
+      "file": "crates/tangle-external/src/kustomize.rs",
+      "message": "`write_crd_schemas` has cognitive complexity 17 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "91e3b28a3a09a29dbd827ceefd2eff20",
+      "metric": 22.0,
+      "file": "crates/tangle-external/src/lib.rs",
+      "message": "`External::coverage` has cognitive complexity 22 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "7feafc85e3ce8690e740ec474ea0ea23",
+      "metric": 18.0,
+      "file": "crates/tangle-external/src/outside.rs",
+      "message": "`composite_scripts` has cognitive complexity 18 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "88f83cb7e8f68b04ed8566cdfa0f6334",
+      "metric": 27.0,
+      "file": "crates/tangle-external/src/outside.rs",
+      "message": "`checkov` has cognitive complexity 27 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "9fc7b2e9ceeab170aee32ec3835c2eef",
+      "metric": 24.0,
+      "file": "crates/tangle-external/src/outside.rs",
+      "message": "`parse_checkov` has cognitive complexity 24 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "0197b8428dd2e1a7d1775303691a41cc",
+      "metric": 47.0,
+      "file": "crates/tangle-lang-python/src/extract.rs",
+      "message": "`Walker::walk` has cognitive complexity 47 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "6491a0f9c971701efec9de43b00b4471",
+      "metric": 36.0,
+      "file": "crates/tangle-lang-python/src/lib.rs",
+      "message": "`<PySession as LanguageSession>::resolve` has cognitive complexity 36 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "f9375a4b7b06509f28a0785908ce0bca",
+      "metric": 21.0,
+      "file": "crates/tangle-lang-python/src/lib.rs",
+      "message": "`PySession::new` has cognitive complexity 21 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "4043663efccec0e0dd6ad58dfaeee2c1",
+      "metric": 23.0,
+      "file": "crates/tangle-lang-rust/src/cargo.rs",
+      "message": "`package` has cognitive complexity 23 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "58a11129352a1813a041838c0f5137ac",
+      "metric": 68.0,
+      "file": "crates/tangle-lang-rust/src/lib.rs",
+      "message": "`RustSession::discover` has cognitive complexity 68 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "c6488a52b54d778e827e716d1ba795c7",
+      "metric": 17.0,
+      "file": "crates/tangle-lang-rust/src/lib.rs",
+      "message": "`RustSession::locate` has cognitive complexity 17 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "0c6639189be39f9bcc7e4f87d777a24d",
+      "metric": 20.0,
+      "file": "crates/tangle-lang-rust/src/parse.rs",
+      "message": "`Walker::expand` has cognitive complexity 20 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "3b32df3c09990a156c3fd1e4a5dd4518",
+      "metric": 23.0,
+      "file": "crates/tangle-lang-rust/src/parse.rs",
+      "message": "`Walker::code` has cognitive complexity 23 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "9a4e396f3fe37d1b3b0a7b120065f783",
+      "metric": 19.0,
+      "file": "crates/tangle-lang-rust/src/parse.rs",
+      "message": "`Walker::item` has cognitive complexity 19 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "32dc71ad30f291bb37ac5048133727d4",
+      "metric": 36.0,
+      "file": "crates/tangle-lang-typescript/src/extract.rs",
+      "message": "`Extractor::scan` has cognitive complexity 36 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "683a7c38d7ce869ee5bdb8ad0f1fb19d",
+      "metric": 17.0,
+      "file": "crates/tangle-lang-typescript/src/extract.rs",
+      "message": "`Extractor::import_statement` has cognitive complexity 17 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "c9fb6ab613442fb57c46fad43719214b",
+      "metric": 17.0,
+      "file": "crates/tangle-lang-typescript/src/extract.rs",
+      "message": "`Extractor::finish` has cognitive complexity 17 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "e8665f5ab9baad1345ba39ef0c309f9c",
+      "metric": 37.0,
+      "file": "crates/tangle-lang-typescript/src/extract.rs",
+      "message": "`Extractor::export_statement` has cognitive complexity 37 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "17ac6b06a12ccc939b7f135084249e12",
+      "metric": 17.0,
+      "file": "crates/tangle-lang-typescript/src/lib.rs",
+      "message": "`TsSession::source_for` has cognitive complexity 17 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "3f33eef0945f1d160fc669fbff75b5a8",
+      "metric": 17.0,
+      "file": "crates/tangle-lang-typescript/src/lib.rs",
+      "message": "`TsSession::new` has cognitive complexity 17 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "f0aca48f7f92adf961e65300ffa033dc",
+      "metric": 27.0,
+      "file": "crates/tangle-lang-typescript/src/lib.rs",
+      "message": "`TsSession::workspace_resolve` has cognitive complexity 27 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "912432750f6ed753e3c2d0ddfa507e5b",
+      "metric": 20.0,
+      "file": "crates/tangle-lang-typescript/src/package.rs",
+      "message": "`entry_targets` has cognitive complexity 20 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "5028a03867a22c1fee48585b6f13f300",
+      "metric": 31.0,
+      "file": "crates/tangle-lang-typescript/src/tsconfig.rs",
+      "message": "`Tsconfigs::load` has cognitive complexity 31 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "7e42200cf4aef47a20584d893ef0d6a3",
+      "metric": 28.0,
+      "file": "crates/tangle-lang-typescript/src/tsconfig.rs",
+      "message": "`strip_jsonc` has cognitive complexity 28 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "5619750859ee51c3b6cccf9491c6a246",
+      "metric": 19.0,
+      "file": "crates/tangle-rules/src/bans.rs",
+      "message": "`compile` has cognitive complexity 19 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "f65d8520c033a1635598049f985f0ffb",
+      "metric": 20.0,
+      "file": "crates/tangle-rules/src/bans.rs",
+      "message": "`direct` has cognitive complexity 20 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "f889d1206efc4d8625c0f716f21e53f3",
+      "metric": 17.0,
+      "file": "crates/tangle-rules/src/bans.rs",
+      "message": "`indirect` has cognitive complexity 17 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "4ef74276d183e125d885f031b734c22d",
+      "metric": 33.0,
+      "file": "crates/tangle-rules/src/cycles.rs",
+      "message": "`tarjan` has cognitive complexity 33 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "53bd4ff36e05ae4f3ed0ab6f3490b972",
+      "metric": 18.0,
+      "file": "crates/tangle-rules/src/cycles.rs",
+      "message": "`shortest_cycle` has cognitive complexity 18 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "797e92d2e19aabf9681d280fd3c1a218",
+      "metric": 30.0,
+      "file": "crates/tangle-rules/src/independence.rs",
+      "message": "`<Independence as Rule>::check` has cognitive complexity 30 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "0180868dbdea75b3aa5ea5892b60a108",
+      "metric": 18.0,
+      "file": "crates/tangle-rules/src/structure.rs",
+      "message": "`<Structure as Rule>::check` has cognitive complexity 18 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "bea13552f9976c4368ed2f5c44eddf38",
+      "metric": 22.0,
+      "file": "crates/tangle-select/src/consts.rs",
+      "message": "`items` has cognitive complexity 22 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "3076c849c5f32a28a1552d3012012af9",
+      "metric": 26.0,
+      "file": "crates/tangle-select/src/query.rs",
+      "message": "`Query::parse` has cognitive complexity 26 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "2397b9b03d7516f86e8d77bcb91302d6",
+      "metric": 20.0,
+      "file": "crates/tangle-select/src/selector.rs",
+      "message": "`Selector::new` has cognitive complexity 20 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "ab5dd8abbbd87d0c8a09c6beacf4c226",
+      "metric": 22.0,
+      "file": "crates/tangle-shape/src/copied_code.rs",
+      "message": "`detect` has cognitive complexity 22 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "5c9d33e4eea8a6b3feea6e86d750c359",
+      "metric": 19.0,
+      "file": "crates/tangle-shape/src/lang.rs",
+      "message": "`code_lines` has cognitive complexity 19 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "268beb89470ae7df68dd83ad1c1bd6f2",
+      "metric": 31.0,
+      "file": "crates/tangle-shape/src/one_export.rs",
+      "message": "`typescript_exported_functions` has cognitive complexity 31 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "54dd33a9ae56a6341e69cb633083fcfb",
+      "metric": 23.0,
+      "file": "crates/tangle-shape/src/one_export.rs",
+      "message": "`binding_is_function` has cognitive complexity 23 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "019f446d9b1c910eb22680a4985f46e0",
+      "metric": 17.0,
+      "file": "scripts/pin-tools.py",
+      "message": "`render` has cognitive complexity 17 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "20d240ca0b07966e2449f88dbddd74fb",
+      "metric": 16.0,
+      "file": "scripts/pin-tools.py",
+      "message": "`binary_in` has cognitive complexity 16 (max 15): split it or flatten its branches"
+    }
+  ]
+}

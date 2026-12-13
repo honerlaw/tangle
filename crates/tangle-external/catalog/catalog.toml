@@ -446,6 +446,68 @@ sha256 = "983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81"
 binary-sha256 = "983d22fbad9724514e3fcc6acc83b5fa64c5ffa6b0d9f510028f22c1b223ff81"
 checked = "upstream"
 
+[tools."squawk"]
+version = "2.75.0"
+
+[[tools."squawk".artifacts]]
+platform = "macos-aarch64"
+source = "release"
+url = "https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-darwin-arm64"
+sha256 = "7bf59e81ba20e523cf31bfad4cb2664fec300456bf9014b35cba6d49e5d5c5aa"
+binary-sha256 = "7bf59e81ba20e523cf31bfad4cb2664fec300456bf9014b35cba6d49e5d5c5aa"
+checked = "measured"
+
+[[tools."squawk".artifacts]]
+platform = "macos-aarch64"
+source = "pypi"
+url = "https://files.pythonhosted.org/packages/29/59/7cd695f3ba12f66c41c0e061d82e29665885141351ebc940fccd47cad166/squawk_cli-2.75.0-py3-none-macosx_11_0_arm64.whl"
+sha256 = "0353e73fa6290ae9dc73ac42819b9204035e57d0bc9edcefbb8e15e03225bd55"
+member = "squawk_cli-2.75.0.data/scripts/squawk"
+binary-sha256 = "6ee9d01e1be9f12f9de2c4dcfd7f230a10b2be7a3c909f88fe915166e1a391ba"
+checked = "upstream"
+
+[[tools."squawk".artifacts]]
+platform = "macos-x86_64"
+source = "release"
+url = "https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-darwin-x64"
+sha256 = "d688d4940b29f08a138ffe5a133e781593d790c2b5f8f301865ddbcc4c90fc2f"
+binary-sha256 = "d688d4940b29f08a138ffe5a133e781593d790c2b5f8f301865ddbcc4c90fc2f"
+checked = "measured"
+
+[[tools."squawk".artifacts]]
+platform = "macos-x86_64"
+source = "pypi"
+url = "https://files.pythonhosted.org/packages/d4/5d/baa807a51017e861c831e1091d8537f3e9e31094ecd71959d7b4521a6db3/squawk_cli-2.75.0-py3-none-macosx_10_12_x86_64.whl"
+sha256 = "54873fdfac3a56a1585fbb7a66f2c781d98574637a2413516d7cb0f634dff600"
+member = "squawk_cli-2.75.0.data/scripts/squawk"
+binary-sha256 = "f5e3b9cd0a2954b15d40cb8932a6868eca7a5af6b8957e3c04d7e951f4b7740d"
+checked = "upstream"
+
+[[tools."squawk".artifacts]]
+platform = "linux-x86_64"
+source = "release"
+url = "https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-linux-musl-x64"
+sha256 = "52aca7f94616f2fee276d6815ed96d34f307e74227166a20ff3f7318d56369ca"
+binary-sha256 = "52aca7f94616f2fee276d6815ed96d34f307e74227166a20ff3f7318d56369ca"
+checked = "measured"
+
+[[tools."squawk".artifacts]]
+platform = "linux-x86_64"
+source = "pypi"
+url = "https://files.pythonhosted.org/packages/1e/f4/7b03d75ef89db1902572d74ebc1969aa2fb27da32cf95e1bac23a583a0c7/squawk_cli-2.75.0-py3-none-manylinux_2_28_x86_64.whl"
+sha256 = "267ac78b8e05848338948dc0d73818d870cf2f43d86e802d422dad30f0642710"
+member = "squawk_cli-2.75.0.data/scripts/squawk"
+binary-sha256 = "fe406410a64f4c38707072ea501c38771bbd35a6799a82a67fbcf3ccae463cc9"
+checked = "upstream"
+
+[[tools."squawk".artifacts]]
+platform = "linux-aarch64"
+source = "release"
+url = "https://github.com/sbdchd/squawk/releases/download/v2.75.0/squawk-linux-musl-arm64"
+sha256 = "a41d3d0d4ef76ff2408e03723c90bdd2ee413f51f1103fc0ec2c1f59eee632c0"
+binary-sha256 = "a41d3d0d4ef76ff2408e03723c90bdd2ee413f51f1103fc0ec2c1f59eee632c0"
+checked = "measured"
+
 [tools."trufflehog"]
 version = "3.100.1"
 

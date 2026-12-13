@@ -4,12 +4,13 @@ One conventions engine across languages. tangle builds a module dependency graph
 with [tree-sitter](https://tree-sitter.github.io/) and runs structural rules over
 it (import cycles, coupling, layering, import bans, independence, re-export
 fan-out, complexity × coupling hotspots), plus file-shape rules (one export per
-file, file length, copied code), declarative checks written in `tangle.toml` (values
+file, file length, copied code, per-function cognitive complexity), declarative checks written in `tangle.toml` (values
 that must agree across files, code patterns, coverage lists, required files), and
 the repository's own native linters (Biome, ESLint, tsc, Ruff, ty, rustfmt, clippy)
 at its lockfile versions, and outside linters for workflows, scripts, containers,
-Terraform, Kubernetes, dependencies and secrets (actionlint, zizmor, shellcheck,
-hadolint, tflint, checkov, kube-linter, kubeconform, osv-scanner, trufflehog) at
+Terraform, Kubernetes, Postgres migrations, dependencies and secrets (actionlint, zizmor,
+shellcheck, hadolint, tflint, checkov, kube-linter, kubeconform, squawk, osv-scanner,
+trufflehog) at
 versions tangle pins and verifies by checksum. It reports SARIF, so it runs standalone or as a
 [Qlty](https://qlty.sh) plugin. Every finding is either fixed, accepted for good
 by an exemption that cites its reason, or held by an exact baseline that can
@@ -108,12 +109,13 @@ Exit codes: `0` no error-level findings, `1` error-level findings, `2` tool erro
 | `one-export` | off until configured | A file exporting more functions than `max` (TypeScript: exported functions; Python: public top-level `def`s) |
 | `file-length` | off until configured | A file longer than the limit its glob sets |
 | `copied-code` | off until configured | Copied tokens between two files, or inside one, per file pair |
+| `cognitive-complexity` | off until configured | A function whose cognitive complexity exceeds `max` (15) |
 | `suppression-uncited` | error | An exemption without `permanent:`, a reason of three or more words, or an existing record it cites |
 | `suppression-unused` | error | An exemption that exempts no finding |
 | `baseline` | error | A baseline entry above what is measured, or a `[baseline.ceiling]` that differs from its entries' total |
 
 Families for `--only`: `graph` (the import-graph rules) and `shape` (`one-export`,
-`file-length`, `copied-code`). The `suppression-*` and `baseline` findings always run;
+`file-length`, `copied-code`, `cognitive-complexity`). The `suppression-*` and `baseline` findings always run;
 they judge only the rules that ran.
 
 Each cycle is reported once per strongly connected component, with its
@@ -126,7 +128,8 @@ couples). Fan-in leaves out importers that are test files — by default
 `tangle.toml` to replace the list (`[]` counts every importer). Tests are still
 analyzed: a cycle through a test is reported. Complexity is one number per file from the syntax tree: each `if`,
 loop, `match`/`switch` arm, `catch`/`except` and conditional expression adds
-1 + its nesting depth. Per-function complexity is a linter's job. The default
+1 + its nesting depth. That per-file number feeds only `hotspots`; per-function limits
+are `cognitive-complexity`'s, which scores differently (see File shape). The default
 thresholds were calibrated on a 17k-module TypeScript + Python monorepo, where
 they sit above the 99.9th percentile and flag 12 modules. `tangle metrics` prints the distributions for tuning your own.
 
@@ -257,6 +260,11 @@ extensions = ["ts", "tsx", "py"]
 exclude = ["**/tests/**", "**/*.test.*", "**/gen/**"]
 min-tokens = 100
 min-files = 5000          # a scan that read fewer files is an error, not a pass
+
+[rules.cognitive-complexity]
+paths = ["packages", "services"]   # default: every TypeScript, JavaScript, Python and Rust file
+exclude = ["**/tests/**"]
+max = 15                           # the default, sonarjs's and SonarQube's
 ```
 
 - **`one-export`** keeps two predicates, one per language, and never unifies them.
@@ -285,6 +293,35 @@ min-files = 5000          # a scan that read fewer files is an error, not a pass
     holds that count exactly.
   - **Numbers:** they are tangle's own, not jscpd's, so measure a fresh baseline when
     adopting the rule.
+- **`cognitive-complexity`** replaces `sonarjs/cognitive-complexity` and scores what
+  `eslint-plugin-sonarjs` 4.2.2 scores, in every language tangle reads.
+  - **Units:** every function, method, closure, lambda and arrow function is scored on its
+    own, with nesting starting at 0. A callback's branches count toward the callback, not
+    the function around it. Code outside every function is not scored.
+  - **+1 plus the nesting:** `if`, each loop, `switch`/`match` (once, not per arm),
+    `catch`/`except`, and a conditional expression (`?:`, `x if c else y`).
+  - **+1 flat:** `else if`/`elif`, `else`, a labelled `break` or `continue`, and each `&&`
+    (Python `and`) that starts a run of operators in a logical chain: `a && b && c` adds 1,
+    `a && b || c && d` adds 2. `||`, `or` and `??` never add, so `a || b || c` scores 0.
+    Python adds 1 for a loop's or `try`'s `else`; Rust adds 1 for `let … else`.
+  - **Free:** recursion, `try`/`finally`, `?`, comprehensions, match guards, and a JSX
+    short-circuit (`{a && <X />}`, one operator throughout and no conditional in it).
+  - **Nesting** rises inside an `if`'s branches, loop bodies, each case or arm, a `catch`
+    body and a conditional's results, never in a test or a loop header.
+  - **Names** key the baseline, not lines: `f`, `Class.method`, `Class.get x`,
+    `Outer.Inner.method`, `obj.key`, `Type::method` and `<Type as Trait>::method` (without
+    generics or paths), `outer/inner`, `outer/<anonymous #2>` and `<module>/<anonymous #1>`.
+    An anonymous function's number shifts when another is inserted before it, which re-keys
+    its entry. Each finding carries its score as its metric, so a
+    baselined function that grows is worsened and one that shrinks is stale.
+  - **Oracle:** TypeScript and JavaScript match sonarjs function for function (a parity run
+    over 1,455 functions found no difference). Python and Rust follow the same model by
+    analogy; no outside tool scores them this way.
+  - **Not `hotspots`:** the per-file complexity behind `hotspots` adds every `case` arm and
+    ignores logical operators. The two numbers measure different things and are not
+    comparable.
+  - **Cost:** like the other shape rules it parses every file it selects, about 1 s of wall
+    time per 17,000 files on 8 cores. Keep generated code out with `paths` or `exclude`.
 
 ### Declarative checks
 
@@ -421,6 +458,10 @@ min-roots = 15                      # discovery finding fewer roots is a run err
 [external.kube-linter]
 [external.kubeconform]
 kubernetes-version = "1.36.0"
+[external.squawk]
+assume-in-transaction = true        # required: does your migration runner wrap each file in BEGIN/COMMIT?
+paths = ["db/migrations/**/*.sql"]  # default: **/migrations/**/*.sql
+pg-version = "18"                   # the server's major version, when squawk's rules depend on it
 [external.osv-scanner]
 [external.trufflehog]               # offline and unverified: nothing is sent anywhere
 ```
@@ -439,6 +480,14 @@ kubernetes-version = "1.36.0"
   (`Deployment/ns/name: …`). kubeconform validates custom resources against schemas
   generated from every CRD the renders or `crds` hold, closed the way its own strict core
   schemas are.
+- **squawk** lints Postgres migrations with every rule on, the 26 opt-in ones included
+  (`require-table-schema`, `ban-drop-index`, `ban-add-column`, …). Its options are facts
+  about the repository, never strictness. `assume-in-transaction` has no default because
+  only your migration runner knows the answer, and 14 of squawk's rules read it
+  (`transaction-nesting`, `ban-concurrent-index-creation-in-transaction`,
+  `constraint-missing-not-valid`, `prefer-robust-stmts`, …): a wrong value hides real
+  findings or reports false ones. A `paths` entry that selects no `.sql` file is an error,
+  and `-- squawk-ignore` comments are held to the citation rule.
 - **Nothing read is an error.** A tool configured with nothing to lint, a checkov run that
   left a workflow, Dockerfile or rendered root without a single check result, or a tool
   that printed no report all stop the run.
@@ -493,7 +542,7 @@ Each exemption works as follows:
 Findings waiting to be fixed are **pending**: `tangle baseline` writes them to
 `tangle-baseline.json`, one entry per finding identity (`rule`, `key`) with a `count`.
 The count is how many findings share the key, or for `copied-code` the copied tokens.
-Coupling, cycle and hotspot entries also keep their metric. When the file exists at the
+Coupling, cycle, hotspot and cognitive-complexity entries also keep their metric. When the file exists at the
 project root (or with `--baseline FILE`), `tangle check` holds the findings to it.
 
 Under the default **exact** ratchet, every entry must equal what is measured. A check
@@ -706,6 +755,12 @@ cargo run --bin tangle -- check .              # rustfmt, clippy, actionlint, zi
 python3 scripts/pin-tools.py --check           # is any pinned outside tool behind upstream?
 scripts/check-commits.sh --subject 'feat: …'   # is this subject a Conventional Commit?
 ```
+
+`cognitive-complexity` is held to sonarjs by a parity run: after changing the scorer or the
+sonarjs version it mirrors, run
+`python3 scripts/cognitive-parity/compare.py target/release/tangle <node-project> crates/tangle-shape/tests/fixtures/cognitive <a TypeScript repository>`,
+where `<node-project>` has `eslint`, `@typescript-eslint/parser` and `eslint-plugin-sonarjs`
+installed. It must report 0 differences.
 
 CI runs the tests with `TANGLE_FETCH_TESTS=1` and gates on `tangle check .`, so a PR is
 always checked by the tangle it contains. Bumping an outside tool is a change to

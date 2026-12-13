@@ -10,6 +10,7 @@ rust-version.workspace = true
 [dependencies]
 anyhow = "1.0.105"
 flate2 = "1.1.11"
+globset = "0.4.22"
 memchr = "2.8.3"
 regex = "1.13.2"
 saphyr = "0.4.1"

@@ -1142,6 +1142,7 @@ version = "0.2.0"
 dependencies = [
  "anyhow",
  "flate2",
+ "globset",
  "memchr",
  "regex",
  "saphyr",

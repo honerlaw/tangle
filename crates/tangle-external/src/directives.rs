@@ -131,6 +131,8 @@ static KUBE_LINTER_RE: LazyLock<Regex> =
 static ZIZMOR_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#\s*zizmor:\s*ignore\b").expect("regex"));
 // Spelled with a class so this line is not itself a trufflehog directive.
 static TRUFFLEHOG_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"trufflehog[:]ignore\b").expect("regex"));
+static SQUAWK_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"--\s*squawk-(?:ignore(?:-file)?|disable-assume-in-transaction)\b").expect("regex"));
 static NEVER_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[^\s\S]").expect("regex"));
 
 pub static SHELLCHECK: Directives = Directives {
@@ -173,6 +175,12 @@ pub static TRUFFLEHOG: Directives = Directives {
     extensions: NONE,
     also: any_file,
     pattern: &TRUFFLEHOG_RE,
+    place: Place::Anywhere,
+};
+pub static SQUAWK: Directives = Directives {
+    extensions: &["sql"],
+    also: nothing,
+    pattern: &SQUAWK_RE,
     place: Place::Anywhere,
 };
 /// A tool with no inline directive of its own (actionlint, kubeconform, osv-scanner).

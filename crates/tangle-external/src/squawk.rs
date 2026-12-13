@@ -155,6 +155,8 @@ pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
                     "--no-assume-in-transaction".into()
                 },
             ];
+            // A migration path starting with `-` must not read as a flag.
+            args.push("--".into());
             args.extend(batch.iter().cloned());
             outside_job(
                 "squawk",

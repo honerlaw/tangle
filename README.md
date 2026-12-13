@@ -308,9 +308,11 @@ max = 15                           # the default, sonarjs's and SonarQube's
     short-circuit (`{a && <X />}`, one operator throughout and no conditional in it).
   - **Nesting** rises inside an `if`'s branches, loop bodies, each case or arm, a `catch`
     body and a conditional's results, never in a test or a loop header.
-  - **Names** key the baseline, not lines: `f`, `Class.method`, `obj.key`, `Type::method`
-    (without the impl's generics), `outer/inner`, `outer/<anonymous #2>` and
-    `<module>/<anonymous #1>`. Each finding carries its score as its metric, so a
+  - **Names** key the baseline, not lines: `f`, `Class.method`, `Class.get x`,
+    `Outer.Inner.method`, `obj.key`, `Type::method` and `<Type as Trait>::method` (without
+    generics or paths), `outer/inner`, `outer/<anonymous #2>` and `<module>/<anonymous #1>`.
+    An anonymous function's number shifts when another is inserted before it, which re-keys
+    its entry. Each finding carries its score as its metric, so a
     baselined function that grows is worsened and one that shrinks is stale.
   - **Oracle:** TypeScript and JavaScript match sonarjs function for function (a parity run
     over 1,455 functions found no difference). Python and Rust follow the same model by

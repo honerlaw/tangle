@@ -48,6 +48,7 @@ pub fn score(lang: Lang, source: &str) -> Option<Vec<UnitScore>> {
         lang,
         src: source.as_bytes(),
         considered: HashSet::new(),
+        chained_ifs: HashSet::new(),
     };
     Some(w.run(tree.root_node()))
 }
@@ -69,6 +70,8 @@ struct Walker<'s> {
     src: &'s [u8],
     /// Logical expressions already scored as part of the chain above them.
     considered: HashSet<usize>,
+    /// `if`s that are an `else if`: seen from their else clause, since `parent()` costs depth.
+    chained_ifs: HashSet<usize>,
 }
 
 impl Walker<'_> {
@@ -119,10 +122,14 @@ impl Walker<'_> {
             }
             let (add, deeper) = self.step(node, nesting);
             if let Some(f) = units.last_mut() {
-                f.score += add;
+                f.score = f.score.saturating_add(add);
             }
             self.children(node, deeper, &mut buf);
-            stack.extend(buf.drain(..).rev().map(|(c, d)| Item::Enter(c, nesting + u32::from(d))));
+            stack.extend(
+                buf.drain(..)
+                    .rev()
+                    .map(|(c, d)| Item::Enter(c, nesting.saturating_add(u32::from(d)))),
+            );
         }
         out.sort_by_key(|u| (u.span.start_line, u.span.start_column));
         out
@@ -172,6 +179,10 @@ impl Walker<'_> {
             }
             "method_definition" => {
                 let key = self.field_text(node, "name")?;
+                // `get x` and `set x` are two functions with one key.
+                let mut c = node.walk();
+                let accessor = node.children(&mut c).find(|t| matches!(t.kind(), "get" | "set"));
+                let key = accessor.map_or(key.clone(), |a| format!("{} {key}", a.kind()));
                 Some(format!("{}.{key}", self.ts_holder(node)))
             }
             _ => {
@@ -180,7 +191,7 @@ impl Walker<'_> {
                 }
                 let parent = skip_parens_up(node)?;
                 match parent.kind() {
-                    "variable_declarator" => self.field_text(parent, "name"),
+                    "variable_declarator" => self.ident(parent, "name"),
                     "pair" => Some(format!(
                         "{}.{}",
                         self.ts_holder(parent),
@@ -191,7 +202,7 @@ impl Walker<'_> {
                         self.ts_holder(parent),
                         self.field_text(parent, "name")?
                     )),
-                    "assignment_expression" => self.field_text(parent, "left"),
+                    "assignment_expression" => self.ident(parent, "left"),
                     _ => None,
                 }
             }
@@ -206,15 +217,22 @@ impl Walker<'_> {
         match owner.kind() {
             "class_body" => owner
                 .parent()
-                .and_then(|c| self.field_text(c, "name"))
+                .and_then(|c| {
+                    // `const K = class { … }` is named by its declarator.
+                    self.field_text(c, "name").or_else(|| {
+                        skip_parens_up(c)
+                            .filter(|p| p.kind() == "variable_declarator")
+                            .and_then(|p| self.ident(p, "name"))
+                    })
+                })
                 .unwrap_or_else(|| "<class>".into()),
             "object" => match skip_parens_up(owner) {
                 Some(p) if p.kind() == "variable_declarator" => {
-                    self.field_text(p, "name").unwrap_or_else(|| "<object>".into())
+                    self.ident(p, "name").unwrap_or_else(|| "<object>".into())
                 }
                 Some(p) if p.kind() == "pair" => self.field_text(p, "key").unwrap_or_else(|| "<object>".into()),
                 Some(p) if p.kind() == "assignment_expression" => {
-                    self.field_text(p, "left").unwrap_or_else(|| "<object>".into())
+                    self.ident(p, "left").unwrap_or_else(|| "<object>".into())
                 }
                 _ => "<object>".into(),
             },
@@ -226,17 +244,18 @@ impl Walker<'_> {
         if node.kind() == "lambda" {
             let parent = skip_parens_up(node)?;
             return (parent.kind() == "assignment")
-                .then(|| self.field_text(parent, "left"))
+                .then(|| self.ident(parent, "left"))
                 .flatten();
         }
-        let name = self.field_text(node, "name")?;
-        // A method: the function's block sits in a class body.
+        let mut name = self.field_text(node, "name")?;
+        // A method: the function's block sits in a class body, perhaps in another class's.
         let mut up = node.parent();
         while let Some(p) = up {
             match p.kind() {
                 "decorated_definition" | "block" => up = p.parent(),
                 "class_definition" => {
-                    return Some(format!("{}.{name}", self.field_text(p, "name").unwrap_or_default()));
+                    name = format!("{}.{name}", self.field_text(p, "name").unwrap_or_default());
+                    up = p.parent();
                 }
                 _ => break,
             }
@@ -248,7 +267,7 @@ impl Walker<'_> {
         if node.kind() == "closure_expression" {
             let parent = skip_parens_up(node)?;
             return (parent.kind() == "let_declaration")
-                .then(|| self.field_text(parent, "pattern"))
+                .then(|| self.ident(parent, "pattern"))
                 .flatten();
         }
         let name = self.field_text(node, "name")?;
@@ -257,7 +276,11 @@ impl Walker<'_> {
             .filter(|p| p.kind() == "declaration_list")
             .and_then(|d| d.parent());
         Some(match owner {
-            Some(o) if o.kind() == "impl_item" => format!("{}::{name}", self.rs_type_name(o)),
+            // `impl Display for X` and `impl Debug for X` both define `fmt`.
+            Some(o) if o.kind() == "impl_item" => match o.child_by_field_name("trait") {
+                Some(t) => format!("<{} as {}>::{name}", self.rs_type_name(o), bare_type(&self.text(t))),
+                None => format!("{}::{name}", self.rs_type_name(o)),
+            },
             Some(o) if o.kind() == "trait_item" => {
                 format!("{}::{name}", self.field_text(o, "name").unwrap_or_default())
             }
@@ -268,9 +291,14 @@ impl Walker<'_> {
     /// An impl's type without its arguments or path: `impl<'a> m::Walker<'a>` is `Walker`, so
     /// renaming a lifetime or a module does not re-key the impl's functions.
     fn rs_type_name(&self, impl_item: Node<'_>) -> String {
-        let full = self.field_text(impl_item, "type").unwrap_or_default();
-        let bare = full.split('<').next().unwrap_or(&full);
-        bare.rsplit("::").next().unwrap_or(bare).trim().to_string()
+        bare_type(&self.field_text(impl_item, "type").unwrap_or_default())
+    }
+
+    /// A field's text when it is a plain name (an identifier, or a member/attribute access),
+    /// not a destructuring pattern.
+    fn ident(&self, node: Node<'_>, field: &str) -> Option<String> {
+        let n = node.child_by_field_name(field)?;
+        matches!(n.kind(), "identifier" | "member_expression" | "attribute").then(|| self.text(n))
     }
 
     /// The token sonarjs reports a function at (`getMainFunctionTokenLocation`).
@@ -297,7 +325,7 @@ impl Walker<'_> {
 
     /// What `node` adds, and which of its named children sit one level deeper.
     fn step(&mut self, node: Node<'_>, nesting: u32) -> (u32, Deeper) {
-        let structural = 1 + nesting;
+        let structural = nesting.saturating_add(1);
         let lang = self.lang;
         let ts = matches!(lang, Lang::TypeScript | Lang::Tsx);
         let py = lang == Lang::Python;
@@ -305,14 +333,17 @@ impl Walker<'_> {
         match node.kind() {
             "if_statement" | "if_expression" => {
                 // `else if` is flat: the `if` is the else clause's only statement.
-                let chained = !py && node.parent().is_some_and(|p| p.kind() == "else_clause");
+                let chained = self.chained_ifs.contains(&node.id());
                 (if chained { 1 } else { structural }, Deeper::Fields(&["consequence"]))
             }
             "elif_clause" => (1, Deeper::Fields(&["consequence"])),
-            "else_clause" => {
-                let chained = first_named(node).is_some_and(|c| matches!(c.kind(), "if_statement" | "if_expression"));
-                if chained { (0, Deeper::None) } else { (1, Deeper::All) }
-            }
+            "else_clause" => match first_named(node).filter(|c| matches!(c.kind(), "if_statement" | "if_expression")) {
+                Some(chained) => {
+                    self.chained_ifs.insert(chained.id());
+                    (0, Deeper::None)
+                }
+                None => (1, Deeper::All),
+            },
             "for_statement" | "for_in_statement" | "while_statement" | "do_statement" if ts || py => {
                 (structural, Deeper::Fields(&["body"]))
             }
@@ -464,6 +495,12 @@ impl Walker<'_> {
         }
         true
     }
+}
+
+/// A type without its arguments or path: `m::Walker<'a>` is `Walker`.
+fn bare_type(full: &str) -> String {
+    let bare = full.split('<').next().unwrap_or(full);
+    bare.rsplit("::").next().unwrap_or(bare).trim().to_string()
 }
 
 /// A logical expression's operands in source order: a let-chain's conditions, or left and right.

@@ -189,12 +189,49 @@ fn names_qualify_methods_and_number_anonymous_functions() {
             "<module>/<anonymous #2>"
         ]
     );
-    let py = "class A:\n    def m(self):\n        pass\n\n    @staticmethod\n    def s():\n        pass\n";
+    let py = "class A:\n    def m(self):\n        pass\n\n    @staticmethod\n    def s():\n        pass\n\n    class Meta:\n        def get(self):\n            pass\n";
     let names: Vec<String> = scores(Lang::Python, py).into_iter().map(|(n, _)| n).collect();
-    assert_eq!(names, ["A.m", "A.s"]);
-    let rs = "struct S;\nimpl S { fn new() -> S { S } }\ntrait T { fn t(&self) {} fn sig(&self); }\nfn free() {}\nimpl<'a> m::W<'a> { fn w(&self) {} }\n";
+    assert_eq!(names, ["A.m", "A.s", "A.Meta.get"]);
+    let rs = "struct S;\nimpl S { fn new() -> S { S } }\ntrait T { fn t(&self) {} fn sig(&self); }\nfn free() {}\nimpl<'a> m::W<'a> { fn w(&self) {} }\nimpl fmt::Display for S { fn fmt(&self) {} }\nimpl fmt::Debug for S { fn fmt(&self) {} }\nfn g() { let (a, b) = (|| 1, || 2); }\n";
     let names: Vec<String> = scores(Lang::Rust, rs).into_iter().map(|(n, _)| n).collect();
-    assert_eq!(names, ["S::new", "T::t", "free", "W::w"]);
+    assert_eq!(
+        names,
+        [
+            "S::new",
+            "T::t",
+            "free",
+            "W::w",
+            "<S as Display>::fmt",
+            "<S as Debug>::fmt",
+            "g",
+            "g/<anonymous #1>",
+            "g/<anonymous #2>"
+        ]
+    );
+}
+
+#[test]
+fn accessors_class_expressions_and_patterns_name_as_written() {
+    let ts = "class A { get x() { return 1; } set x(v) {} }\nconst K = class { m() {} };\nconst { a, b } = () => 1;\n";
+    let names: Vec<String> = scores(Lang::TypeScript, ts).into_iter().map(|(n, _)| n).collect();
+    assert_eq!(names, ["A.get x", "A.set x", "K.m", "<module>/<anonymous #1>"]);
+}
+
+#[test]
+fn a_deep_else_if_chain_is_flat_and_fast() {
+    // 5,000 `else if`s: each +1, found without walking up the tree from every `if`.
+    let mut src = String::from("function f(a: number) {\n  if (a === 0) {}\n");
+    for i in 1..=5_000 {
+        src.push_str(&format!("  else if (a === {i}) {{}}\n"));
+    }
+    src.push_str("}\n");
+    let started = std::time::Instant::now();
+    assert_eq!(one(Lang::TypeScript, &src), 5_001);
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
 }
 
 #[test]

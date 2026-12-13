@@ -115,10 +115,10 @@
     },
     {
       "rule": "cognitive-complexity",
-      "key": "356a3ee0a1b80e73f0ac8964b8050d60",
+      "key": "6491a0f9c971701efec9de43b00b4471",
       "metric": 36.0,
       "file": "crates/tangle-lang-python/src/lib.rs",
-      "message": "`PySession::resolve` has cognitive complexity 36 (max 15): split it or flatten its branches"
+      "message": "`<PySession as LanguageSession>::resolve` has cognitive complexity 36 (max 15): split it or flatten its branches"
     },
     {
       "rule": "cognitive-complexity",
@@ -276,17 +276,17 @@
     },
     {
       "rule": "cognitive-complexity",
-      "key": "8202cafc75d2fcf3e3e59d511484dc50",
+      "key": "797e92d2e19aabf9681d280fd3c1a218",
       "metric": 30.0,
       "file": "crates/tangle-rules/src/independence.rs",
-      "message": "`Independence::check` has cognitive complexity 30 (max 15): split it or flatten its branches"
+      "message": "`<Independence as Rule>::check` has cognitive complexity 30 (max 15): split it or flatten its branches"
     },
     {
       "rule": "cognitive-complexity",
-      "key": "274438594f0afaad6b30687c19c4941b",
+      "key": "0180868dbdea75b3aa5ea5892b60a108",
       "metric": 18.0,
       "file": "crates/tangle-rules/src/structure.rs",
-      "message": "`Structure::check` has cognitive complexity 18 (max 15): split it or flatten its branches"
+      "message": "`<Structure as Rule>::check` has cognitive complexity 18 (max 15): split it or flatten its branches"
     },
     {
       "rule": "cognitive-complexity",

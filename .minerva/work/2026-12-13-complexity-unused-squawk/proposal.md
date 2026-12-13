@@ -41,23 +41,25 @@ documents, self-enables and records only what that phase ships.
 `shape`; off until configured, like the other shape rules):
 
 - Options: `paths`, `exclude`, `max` (default 15, SonarSource's default).
-- Scoring follows the SonarSource Cognitive Complexity whitepaper (G. Ann Campbell, v1.7):
-  - +1 for each `if`, `else if`, `else`, conditional expression, `switch`/`match` (once per
-    statement, not per arm), loop (`for`, `for…in/of`, `while`, `do`, `loop`), `catch`/`except`,
-    labelled `break`/`continue`, and each **sequence** of like boolean operators (`a && b && c`
-    is +1, `a && b || c` is +2); a direct recursive call by simple name is +1.
-  - Nesting increment (+current nesting) on `if`, conditional expression, `switch`/`match`,
-    loops and `catch`/`except`; not on `else`/`else if`.
-  - Nesting level rises inside those structures and inside nested functions, closures, lambdas
-    and arrow functions, whose complexity counts toward the enclosing function.
-  - Each function at the top level of a file, a class/impl/trait body or a module is its own
-    unit and starts at nesting 0 (a top-level `const f = () => …` is unit `f`).
-  - Per-language node tables: Python adds `elif` (like `else if`), `match` statements, and
-    comprehension `if`/`for` clauses; Rust adds `if let`/`while let`/`loop`/`match`, and the `?`
-    operator does not count.
-  - TypeScript/JavaScript scoring matches `eslint-plugin-sonarjs`'s `cognitive-complexity`
-    exactly (the parity criterion below). Python and Rust have no external oracle: their tables
-    rest on the whitepaper's examples and fixtures, and the README says so.
+- Scoring follows `eslint-plugin-sonarjs` 4.2.2's per-function model in all three languages
+  (see `replan.md`, 2026-12-13): every function, method, closure, lambda and arrow function is
+  its own unit with nesting starting at 0, and a nested function's increments are not added to
+  its enclosing function.
+  - Structural (+1 + nesting): `if`, loops, `switch`/`match` (once per statement),
+    `catch`/`except`, conditional expressions. +1 without nesting: `else if`, `else`, labelled
+    `break`/`continue`, and each `&&`/`and` that starts a new operator run in a flattened logical
+    chain (parentheses seen through). `||`, `or` and `??` never score; there is no recursion
+    increment.
+  - Nesting nodes: an `if`'s consequent and non-`if` alternate, loop bodies, each `switch` case /
+    `match` arm, a `catch` body, a conditional's consequent and alternate.
+  - Python: `elif` = `else if`; `match` = `switch`; `a if c else b` structural; `except` =
+    `catch`; loop `else` clauses +1; comprehensions are not scored; `lambda` is a unit. Rust:
+    `if`/`if let`, `else`, `match` (once), `loop`/`while`/`while let`/`for`, closures are units,
+    labelled `break`/`continue` +1, `?` not scored. TypeScript/JavaScript: JSX short-circuits
+    are free exactly as sonarjs decides it.
+  - TypeScript/JavaScript scoring matches sonarjs exactly (the parity criterion below). Python
+    and Rust have no external oracle: their tables rest on fixtures, and the README says so. It
+    also says the per-file `complexity` behind `hotspots` is a different, unchanged model.
 - One finding per function over `max`, at the function's name, message
   `` `<qualified name>` has cognitive complexity N (max M) ``. Fingerprint = file + qualified
   name (`Class.method`, `Type::fn`), never the line, so edits elsewhere keep a baseline entry
@@ -157,15 +159,19 @@ until configured:
 - `cargo test --workspace` and `cargo clippy --all-targets -- -D warnings` pass; tangle's CI
   (`tangle check .` on itself, with the rules that exist in that phase enabled) is green on each
   phase's PR.
-- `cognitive-complexity` reproduces the SonarSource whitepaper's worked examples exactly
-  (`sumOfPrimes` = 7, `getWords` = 1, and the others it scores), in each language, as unit
-  tests; each increment kind has a two-sided fixture (counted / not counted).
+- `cognitive-complexity`: the whitepaper's worked examples, translated into each language, score
+  what sonarjs 4.2.2 gives their TypeScript versions (`sumOfPrimes` 7, `getWords` 1, …), as unit
+  tests; each increment kind has a two-sided fixture (counted / not counted), including `&&`
+  versus `||`/`??`, JSX free versus mixed, no recursion increment and nesting reset in a nested
+  function.
 - TypeScript parity, **zero differences**: on lorestrom's TypeScript sources plus a committed
-  high-complexity fixture set (nested callbacks, deep nesting, mixed boolean sequences,
-  recursion, labelled jumps), every top-level function's tangle score equals the score
-  `eslint-plugin-sonarjs` 4.2.2's `cognitive-complexity` reports at threshold 0 (a function it
-  does not report scores 0). The comparison script and its output are recorded in the
-  scratchpad.
+  fixture set (nested callbacks followed by more control flow in the enclosing function, deep
+  nesting, mixed `&&`/`||`/`??` chains with and without parentheses, JSX short-circuits mixed
+  and unmixed, labelled jumps, recursion), every function's tangle score (run with `max = 0`)
+  equals the score `eslint-plugin-sonarjs` 4.2.2's `cognitive-complexity` reports at threshold
+  0, with only that rule enabled and inline config off (a function it does not report scores 0),
+  joined by the function's start position. The comparison script and its output are recorded in
+  the scratchpad.
 - squawk: `tangle tools fetch squawk` checks the measured hash on download, and every
   `tangle check` re-hashes the cached binary; a tampered cached binary fails
   `tangle tools verify` and `tangle check`. A fixture migration adding a `NOT NULL` column
@@ -198,7 +204,7 @@ until configured:
 
 1. **Function complexity and squawk** — `cognitive-complexity` and `[external.squawk]` as
    described under Phase 1 above, with the README, self-enable and records for them. Its
-   criteria: the CI, whitepaper, TypeScript parity, both squawk criteria, release and
+   criteria: the CI, worked-example and fixture, TypeScript parity, both squawk criteria, release and
    performance criteria above.
 2. **Unused code** — the graph model change and the `unused` rule family under Phase 2 above.
    Its criteria: the CI, unused-code fixtures, knip parity, graph stability, adoption, release

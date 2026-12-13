@@ -67,8 +67,8 @@ documents, self-enables and records only what that phase ships.
   (`2026-12-01-decision-pending-findings-are-held-by-an-exact-ratchet`) treats a higher score
   as worsened and a lower one as a stale entry for `tangle baseline --lower`. Two same-named
   functions in one file share a fingerprint and are held by the baseline entry's `count`.
-- Reuses `tangle-shape`'s `Lang` and parse; files are parsed once per shape run, in the existing
-  rayon pool.
+- Reuses `tangle-shape`'s `Lang` and parse in the existing rayon pool; like the other shape
+  rules it parses each file it selects (see replan 2026-12-13, performance).
 - A renamed or moved function is a new fingerprint (the old baseline entry goes stale and the
   new one is a new finding). Same-named functions in one file share one entry: its `count` is
   how many exceed `max`, and its metric is the highest score among them, so either more of them
@@ -196,9 +196,12 @@ until configured:
   what is truly unused.
 - Each phase's merge produces a GitHub release with every asset (tarballs, npm packages, wheels,
   `SHA256SUMS`), and tryanllm installs it by URL.
-- Performance on seekless (8 cores): before Phase 1, the graph, shape and declarative run time
-  is measured and recorded; after each phase, with that phase's rules enabled, it is at most 10%
-  above that pre-Phase-1 measurement per phase (so at most 20% after Phase 2) and within 15 s.
+- Performance on seekless (8 cores; replan 2026-12-13, "the performance criterion states the new
+  rule's parse cost"): medians of 5 runs after a discarded warm-up, release build, same machine
+  and scratch copy, of `tangle check --only graph,shape,declarative`, against the pre-Phase-1
+  baseline of 5.0 s. Existing configuration, no new rule configured: at most 5.5 s after each
+  phase. After Phase 1, with `[rules.cognitive-complexity]` on every file: at most 6.25 s. After
+  Phase 2, with that plus Phase 2's rules: at most 6.75 s. Every configuration within 15 s.
 
 ## Phases
 

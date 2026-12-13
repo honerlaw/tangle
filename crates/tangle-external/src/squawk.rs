@@ -8,8 +8,10 @@
 //! the repository knows it, so it has no default.
 
 use crate::catalog;
-use crate::outside::{json, nothing_to_lint, outside_job, raw, routed, write};
-use crate::tools::{Ctx, Job, Output, Raw, accept, here, options, project_path, tail};
+use crate::tools::{
+    Ctx, Job, Output, Raw, accept, here, json, nothing_to_lint, options, outside_job, project_path, raw, routed, tail,
+    write,
+};
 use anyhow::{Context, Result, bail};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use serde::Deserialize;

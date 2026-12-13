@@ -833,6 +833,67 @@ fn parse_clippy(out: &Output<'_>) -> Result<Vec<Raw>> {
     Ok(raws)
 }
 
+// ---- helpers the outside tools share ----
+
+pub(crate) fn slash(p: &Path) -> String {
+    p.to_string_lossy().replace('\\', "/")
+}
+
+/// The workspace files a predicate routes to a tool, project-relative and sorted.
+pub(crate) fn routed(ctx: &Ctx<'_>, pred: impl Fn(&Path) -> bool) -> Vec<String> {
+    let mut out: Vec<String> = ctx.files.iter().filter(|f| pred(f)).map(|f| slash(f)).collect();
+    out.sort();
+    out
+}
+
+pub(crate) fn nothing_to_lint(tool: &str, what: &str) -> anyhow::Error {
+    anyhow!("[external.{tool}] is configured but the repository has no {what} for it to lint")
+}
+
+pub(crate) fn outside_job(
+    tool: &'static str,
+    label: String,
+    ctx: &Ctx<'_>,
+    program: PathBuf,
+    args: Vec<String>,
+    weight: u32,
+    parse: Parser,
+) -> Job {
+    Job {
+        tool,
+        label,
+        cwd: ctx.root.to_path_buf(),
+        program,
+        args,
+        weight,
+        parse,
+        warnings: true,
+        env: Vec::new(),
+        hermetic: true,
+    }
+}
+
+pub(crate) fn write(path: &Path, text: &str) -> Result<String> {
+    std::fs::write(path, text).with_context(|| format!("cannot write {}", path.display()))?;
+    Ok(path.to_string_lossy().into_owned())
+}
+
+pub(crate) fn json(out: &Output<'_>, what: &str) -> Result<serde_json::Value> {
+    serde_json::from_str(out.stdout.trim())
+        .with_context(|| format!("{what} printed no JSON report: {}", tail(out.stderr, out.stdout)))
+}
+
+pub(crate) fn raw(code: impl Into<String>, message: impl Into<String>, file: PathBuf, line: u64, column: u64) -> Raw {
+    Raw {
+        code: code.into(),
+        message: message.into(),
+        file,
+        line: (line as u32).max(1),
+        column: (column as u32).max(1),
+        warning: false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

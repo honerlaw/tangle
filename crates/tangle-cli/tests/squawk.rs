@@ -11,7 +11,10 @@ const CONFIG: &str = "[external.squawk]\nassume-in-transaction = true\npg-versio
 
 /// `files` written into a fresh project; the findings `tangle check --only squawk` reports,
 /// as (rule, file, line), and its exit code.
-fn check(name: &str, files: &[(&str, &str)]) -> Option<(Vec<(String, String, u64)>, Option<i32>)> {
+/// A finding as (rule, file, line).
+type Found = Vec<(String, String, u64)>;
+
+fn check(name: &str, files: &[(&str, &str)]) -> Option<(Found, Option<i32>)> {
     if std::env::var_os("TANGLE_FETCH_TESTS").is_none() {
         eprintln!("skipped: set TANGLE_FETCH_TESTS=1 to fetch squawk and run it");
         return None;

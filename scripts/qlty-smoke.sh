@@ -57,7 +57,7 @@ directory = "${work}/source"
 
 [[plugin]]
 name = "tangle"
-version = "1.0.0"
+version = "2.0.0"
 TOML
 
 cd "${sample}"

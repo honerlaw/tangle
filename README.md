@@ -31,7 +31,7 @@ repository already trusts.
 **npm** (pnpm works the same way). `package-lock.json` records the URL and its sha512:
 
 ```sh
-npm install --save-dev https://github.com/honerlaw/tangle/releases/download/v1.0.0/onerlaw-tangle-1.0.0.tgz
+npm install --save-dev https://github.com/honerlaw/tangle/releases/download/v2.0.0/onerlaw-tangle-2.0.0.tgz
 ```
 
 The package's optional dependencies name one platform package per OS and CPU
@@ -45,10 +45,10 @@ uv installs the one matching the machine:
 ```toml
 [dependency-groups]
 dev = [
-  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v1.0.0/onerlaw_tangle-1.0.0-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
-  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v1.0.0/onerlaw_tangle-1.0.0-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl ; sys_platform == 'linux' and platform_machine == 'aarch64'",
-  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v1.0.0/onerlaw_tangle-1.0.0-py3-none-macosx_10_12_x86_64.whl ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
-  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v1.0.0/onerlaw_tangle-1.0.0-py3-none-macosx_11_0_arm64.whl ; sys_platform == 'darwin' and platform_machine == 'arm64'",
+  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v2.0.0/onerlaw_tangle-2.0.0-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
+  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v2.0.0/onerlaw_tangle-2.0.0-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl ; sys_platform == 'linux' and platform_machine == 'aarch64'",
+  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v2.0.0/onerlaw_tangle-2.0.0-py3-none-macosx_10_12_x86_64.whl ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
+  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v2.0.0/onerlaw_tangle-2.0.0-py3-none-macosx_11_0_arm64.whl ; sys_platform == 'darwin' and platform_machine == 'arm64'",
 ]
 ```
 
@@ -59,7 +59,7 @@ repository never needs Python, and a Python repository never needs Node.
 **Rust:**
 
 ```sh
-cargo install --git https://github.com/honerlaw/tangle --tag v1.0.0 tangle-cli
+cargo install --git https://github.com/honerlaw/tangle --tag v2.0.0 tangle-cli
 ```
 
 Each release also carries `tangle-<target>.tar.gz` (what the [Qlty plugin](#qlty-plugin)
@@ -874,11 +874,11 @@ of a file other than the one you edited). Add to `.qlty/qlty.toml`:
 [[source]]
 name = "tangle"
 repository = "https://github.com/honerlaw/tangle"
-tag = "v1.0.0"
+tag = "v2.0.0"
 
 [[plugin]]
 name = "tangle"
-version = "1.0.0"
+version = "2.0.0"
 ```
 
 Qlty downloads the binary from this repository's GitHub releases

@@ -88,3 +88,43 @@ Criteria unchanged. Close the gaps in implementation:
      binary. Their finding, exemption and baseline counts go into the reference knowledge entry.
    - **Timing.** Re-time with that same binary, as in step 2.
 6. **Then** completion verification and code review run again on the final diff.
+
+## 2026-12-14 — Phase 3: tangle embedded in Qlty must not start detecting tools
+
+**Trigger.** A divergence confirmation (Skeptic, `confirmed`), raised before any detection code was
+written.
+- The Qlty plugin this repository ships runs `tangle check ${target} --format sarif` on Rust,
+  TypeScript and Python files.
+- Under Phase 3's detection, every Qlty user's tangle run would start clippy, rustfmt, Ruff, ty,
+  Biome and tsc. Qlty runs those through its own plugins, so they would run twice, and each needs a
+  repository install or a network fetch.
+- The plan never mentioned the plugin. tangle's own CLI integration tests (about 40 `tangle check`
+  invocations on fixtures with source files) would also start tools they never meant to test.
+
+### Original plan
+Phase 3 as written. Without an `[external.<tool>]` section, tangle enables each language's tools
+from what it finds. A detected tool is switched off only by `enabled = false` with a cited reason.
+
+### What changed
+- An invocation that embeds tangle for its graph and shape rules is a context the plan did not
+  cover.
+- The author's first draft added a `--no-detect` flag. The Skeptic showed it would be:
+  - a new public interface;
+  - an uncited off-switch any CI script could pass, undoing "switched off only with a cited reason".
+- `check --only` already selects rule families, and `from_config` already leaves a tool out of the
+  run, and out of the fetch, when `--only` does not select it.
+
+### New plan
+Detection, `enabled = false` and the criteria stay as written. The folds:
+1. No `--no-detect` flag.
+2. The Qlty plugin's script becomes `tangle check ${target} --only graph,unused,shape,declarative
+   --format sarif`. `scripts/set-version.py` already bumps the plugin's versions at release.
+3. A test asserts that `check --only` without `external` detects nothing: no tool spawned, no
+   fetch, no `external-coverage`.
+4. The CLI test helpers pass a default `--only` for the non-external families, and tests of
+   detection or `[external]` opt out. `baseline` and `sync` take no `--only`, and an `[external]`
+   section does not stop other languages from being detected. A fixture behind those commands
+   therefore switches its detected tools off the way a repository does, with `enabled = false` and
+   a reason citing a record the fixture contains. No new interface is added for tests.
+5. README "Upgrading to 3.0" states the Qlty change: Qlty runs the language linters itself, so
+   tangle under Qlty runs only its own rules, even with `[external]` sections.

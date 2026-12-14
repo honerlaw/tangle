@@ -30,6 +30,7 @@
 
 pub mod biome;
 pub mod catalog;
+pub mod detect;
 pub mod directives;
 pub mod install;
 pub mod kustomize;
@@ -61,8 +62,11 @@ pub struct External {
     coverage: bool,
     /// Whether `external-config` runs: a tool tangle owns is enabled and `--only` keeps it.
     owned_config: bool,
-    /// The config, for the tools tangle owns: its excludes and exemptions go into their configs.
+    /// The config with detection applied, for the tools tangle owns: its excludes and
+    /// exemptions go into their configs.
     config: Config,
+    /// The tools `enabled = false` names, cited or not.
+    disabled: Vec<detect::Disabled>,
     jobs: usize,
 }
 
@@ -80,10 +84,15 @@ pub const COVERAGE: RuleInfo = RuleInfo {
     options: &[],
 };
 
-/// The catalog tools a config needs fetched: every enabled outside tool, plus the tools those
-/// run (actionlint runs shellcheck on `run:` blocks).
-pub fn fetched_tools(config: &Config) -> Vec<String> {
+/// The catalog tools a project needs fetched: every enabled outside tool, detected or
+/// configured, plus the tools those run (actionlint runs shellcheck on `run:` blocks).
+///
+/// # Errors
+///
+/// When an `[external.<tool>]` section's `enabled` or `reason` is malformed.
+pub fn fetched_tools(config: &Config, root: &Path, files: &[PathBuf]) -> Result<Vec<String>> {
     let catalog = catalog::catalog();
+    let config = detect::resolve(config, root, files)?.config;
     let mut out: Vec<String> = config
         .external
         .keys()
@@ -94,7 +103,7 @@ pub fn fetched_tools(config: &Config) -> Vec<String> {
         out.push("shellcheck".into());
     }
     out.sort();
-    out
+    Ok(out)
 }
 
 fn tool_named(name: &str) -> Option<&'static Tool> {
@@ -105,22 +114,21 @@ fn tool_named(name: &str) -> Option<&'static Tool> {
         .find(|t| t.name == name)
 }
 
-/// The tools `[external.<name>]` sections enable. `jobs` is the pool width; `only` (the
-/// `--only` list, empty for everything) keeps the tools it names, by tool name, rule family
-/// or `external`, so an unselected tool is never fetched or run.
-pub fn from_config(config: &Config, jobs: usize, only: &[String]) -> Result<External> {
+/// The tools detection over `files` (root-relative) and the `[external.<name>]` sections
+/// enable. `jobs` is the pool width; `only` (the `--only` list, empty for everything) keeps the
+/// tools it names, by tool name, rule family or `external`, so an unselected tool is never
+/// fetched or run.
+pub fn from_config(config: &Config, root: &Path, files: &[PathBuf], jobs: usize, only: &[String]) -> Result<External> {
+    let detect::Resolved { config, disabled } = detect::resolve(config, root, files)?;
+    let config = &config;
     let wanted =
         |names: &[&str]| only.is_empty() || only.iter().any(|o| o == "external" || names.contains(&o.as_str()));
     let mut tools = Vec::new();
     let mut configured = Vec::new();
     let mut kustomize = None;
-    for (name, table) in &config.external {
-        if name == "kustomize" {
-            kustomize::options(table)?;
-            kustomize = Some(table.clone());
-            continue;
-        }
-        let Some(tool) = tool_named(name) else {
+    let names = disabled.iter().map(|d| d.tool.as_str());
+    for name in config.external.keys().map(String::as_str).chain(names) {
+        if name != "kustomize" && tool_named(name).is_none() {
             let mut known: Vec<&str> = NATIVE
                 .iter()
                 .chain(sync::OWNED_TOOLS)
@@ -130,6 +138,16 @@ pub fn from_config(config: &Config, jobs: usize, only: &[String]) -> Result<Exte
             known.push("kustomize");
             known.sort_unstable();
             bail!("[external.{name}]: unknown tool (known: {})", known.join(", "));
+        }
+    }
+    for (name, table) in &config.external {
+        if name == "kustomize" {
+            kustomize::options(table)?;
+            kustomize = Some(table.clone());
+            continue;
+        }
+        let Some(tool) = tool_named(name) else {
+            unreachable!("every name was checked above");
         };
         // Reading the scope validates the table's shape before anything runs.
         (tool.scope)(table)?;
@@ -146,6 +164,7 @@ pub fn from_config(config: &Config, jobs: usize, only: &[String]) -> Result<Exte
         coverage: any && wanted(&[COVERAGE.id]),
         owned_config: sync::OWNED.iter().any(|t| config.external.contains_key(*t)) && wanted(&[CONFIG.id]),
         config: config.clone(),
+        disabled,
         jobs: jobs.max(1),
     })
 }
@@ -222,6 +241,7 @@ impl Rule for External {
             .map(|(tool, raw)| finding(tool, raw))
             .collect();
         findings.extend(uncited?);
+        findings.extend(self.uncited_switches(ws));
         if self.owned_config {
             findings.extend(self.owned_config(ws)?);
         }
@@ -298,6 +318,7 @@ impl External {
                 );
             }
         }
+        out.extend(self.source_coverage(ws));
         if let Some(k8s) = k8s {
             let crds: Vec<&str> = k8s
                 .options
@@ -331,6 +352,78 @@ impl External {
             }
         }
         out
+    }
+
+    /// A finding for each source file no tool of its language covers.
+    fn source_coverage(&self, ws: &Workspace<'_>) -> Vec<Finding> {
+        ws.files()
+            .iter()
+            .filter_map(|rel| {
+                let (what, langs) = detect::language_tools(rel)?;
+                if langs.iter().any(|t| self.covers(t, rel)) {
+                    return None;
+                }
+                let sections: Vec<String> = langs.iter().map(|t| format!("[external.{t}]")).collect();
+                Some(coverage_finding(
+                    rel,
+                    format!(
+                        "{what} that no enabled tool lints: enable {} with a root above it, or exempt it with a cited reason",
+                        sections.join(" or ")
+                    ),
+                ))
+            })
+            .collect()
+    }
+
+    /// Whether `tool` covers `rel`: it is enabled with a root above it, or a cited
+    /// `enabled = false` switched it off (the citation is the recorded decision).
+    fn covers(&self, tool: &str, rel: &Path) -> bool {
+        self.disabled.iter().any(|d| d.tool == tool && d.problem.is_none())
+            || self.configured.iter().any(|(t, table)| {
+                t.name == tool
+                    && (t.scope)(table).is_ok_and(|dirs| {
+                        dirs.iter().any(|d| {
+                            let d = d.trim_start_matches("./").trim_end_matches('/');
+                            d.is_empty() || d == "." || rel.starts_with(d)
+                        })
+                    })
+            })
+    }
+
+    /// A `suppression-uncited` finding for each `enabled = false` whose reason cites no
+    /// record: the tool still runs.
+    fn uncited_switches(&self, ws: &Workspace<'_>) -> Vec<Finding> {
+        let file = ws
+            .project()
+            .config_file()
+            .map_or_else(|| "tangle.toml".into(), Path::to_path_buf);
+        let text = std::fs::read_to_string(ws.root().join(&file)).unwrap_or_default();
+        self.disabled
+            .iter()
+            .filter_map(|d| {
+                let why = d.problem.as_ref()?;
+                let header = format!("[external.{}]", d.tool);
+                let line = text
+                    .lines()
+                    .position(|l| l.trim() == header)
+                    .and_then(|i| u32::try_from(i + 1).ok())
+                    .unwrap_or(1);
+                let site = Site {
+                    file: file.clone(),
+                    span: Span {
+                        start_line: line,
+                        start_column: 1,
+                        end_line: line,
+                        end_column: 1,
+                    },
+                };
+                Some(tangle_core::exempt::uncited(
+                    &site,
+                    format!("`enabled = false` for {} {why}: {} still runs", d.tool, d.tool),
+                    &format!("config:external:{}", d.tool),
+                ))
+            })
+            .collect()
     }
 
     fn uncited_directives(&self, ws: &Workspace<'_>) -> Result<Vec<Finding>> {

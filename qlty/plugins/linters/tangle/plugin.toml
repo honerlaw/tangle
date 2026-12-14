@@ -23,7 +23,7 @@ version_command = "tangle --version"
 description = "Dependency cycles and architecture analysis across languages"
 
 [plugins.definitions.tangle.drivers.lint]
-script = "tangle check ${target} --format sarif"
+script = "tangle check ${target} --only graph,unused,shape,declarative --format sarif"
 target = { type = "literal", path = "." }
 runs_from = { type = "root" }
 batch = false

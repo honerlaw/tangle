@@ -1,5 +1,6 @@
-# tangle's own configuration: test fixtures contain deliberate cycles.
-exclude = ["crates/*/tests/fixtures/**"]
+# tangle's own configuration: test fixtures contain deliberate cycles, and work-unit records
+# (`.minerva/work/`) keep the scripts a unit ran as they were run, never maintained after.
+exclude = ["crates/*/tests/fixtures/**", ".minerva/work/**"]
 
 # The whole gate in one `tangle check`, as CI runs it.
 
@@ -18,10 +19,10 @@ entries = ["scripts/**", ".minerva/**"]
 
 [rules.undeclared-dependency]
 
+# Rust, Python, TypeScript and JavaScript are linted by the tools tangle detects for them;
+# this section only supplies a fact.
 [external.rustfmt.style]
 max_width = 120
-
-[external.clippy]
 
 [external.actionlint]
 

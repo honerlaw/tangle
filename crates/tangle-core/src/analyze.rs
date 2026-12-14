@@ -41,6 +41,8 @@ struct Resolved {
     reexport: bool,
     /// The name a re-export passes on under (`b` in `export { a as b } from`).
     alias: Option<String>,
+    /// Runs the module without using an export.
+    side_effect: bool,
 }
 
 /// The specifier exactly as the source spells it.
@@ -223,6 +225,7 @@ fn internal(
         names: imported_names(imp),
         reexport: imp.reexport,
         alias,
+        side_effect: imp.side_effect,
     }
 }
 
@@ -263,12 +266,16 @@ fn merge_edges(graph: &mut Graph, exports: &[Exports<'_>], resolved: Vec<Resolve
     let mut merged: BTreeMap<EdgeKey, MergedEdge> = BTreeMap::new();
     for r in resolved {
         let (to, via, symbol) = follow(exports, r.target, r.symbol);
-        if r.reexport {
+        if r.side_effect {
+            // Loads the module (the edge stays) but takes none of its names.
+        } else if r.reexport {
+            // `export * from` (no name, no alias) passes on everything but `default`.
+            let star = symbol.is_none() && r.alias.is_none();
             let mut p = Reached::default();
-            p.mark(exports, to, symbol);
+            p.mark(exports, to, symbol, star);
             passed.entry(r.from).or_default().push((r.alias, p));
         } else {
-            reached.mark(exports, to, symbol);
+            reached.mark(exports, to, symbol, false);
         }
         if to == r.from {
             continue;
@@ -296,11 +303,10 @@ fn merge_edges(graph: &mut Graph, exports: &[Exports<'_>], resolved: Vec<Resolve
 fn bind_exports(graph: &mut Graph, facts: &[FileFacts], reached: &Reached) {
     for (module, f) in graph.modules.iter_mut().zip(facts) {
         let id = module.id;
-        let whole = reached.whole.contains(&id);
         let mut used: HashSet<&str> = f
             .exports
             .iter()
-            .filter(|e| whole || reached.names.contains(&(id, e.name.clone())))
+            .filter(|e| reached.takes(id, &e.name))
             .map(|e| e.name.as_str())
             .collect();
         // A used export's signature uses the exported types it names (one level, as knip).
@@ -319,6 +325,7 @@ fn bind_exports(graph: &mut Graph, facts: &[FileFacts], reached: &Reached) {
                 type_only: e.type_only,
                 span: e.span,
                 reached: used.contains(e.name.as_str()),
+                uses: e.uses.clone(),
             })
             .collect();
     }
@@ -334,6 +341,14 @@ fn bind_reexports(graph: &mut Graph, facts: &[FileFacts], passed: Passed) {
                 .whole
                 .into_iter()
                 .flat_map(|w| facts[w].exports.iter().map(move |e| (w, e.name.clone())));
+            let star = p.star.into_iter().flat_map(|w| {
+                facts[w]
+                    .exports
+                    .iter()
+                    .filter(|e| e.name != "default")
+                    .map(move |e| (w, e.name.clone()))
+            });
+            let whole = whole.chain(star);
             for (d, n) in named.chain(whole) {
                 pairs.push((alias.clone().unwrap_or_else(|| n.clone()), d, n));
             }
@@ -349,29 +364,47 @@ fn bind_reexports(graph: &mut Graph, facts: &[FileFacts], passed: Passed) {
 struct Reached {
     names: HashSet<(ModuleId, String)>,
     whole: HashSet<ModuleId>,
+    /// Taken whole through `export *`, which never passes `default` on.
+    star: HashSet<ModuleId>,
 }
 
 impl Reached {
     /// An import landed on `module` (after re-exports) naming `symbol`, or the whole module.
-    fn mark(&mut self, exports: &[Exports<'_>], module: ModuleId, symbol: Option<String>) {
-        let mut todo = vec![(module, symbol)];
-        while let Some((m, sym)) = todo.pop() {
+    /// `star`: the whole module is taken through `export *`, so without its `default`.
+    fn mark(&mut self, exports: &[Exports<'_>], module: ModuleId, symbol: Option<String>, star: bool) {
+        let mut todo = vec![(module, symbol, star)];
+        while let Some((m, sym, star)) = todo.pop() {
             if let Some(s) = sym {
                 self.names.insert((m, s));
                 continue;
             }
             // A whole module (`import * as ns`, `require`, `import()`) takes every name it
             // offers, including the ones it only passes on.
-            if !self.whole.insert(m) {
+            let new = if star {
+                !self.whole.contains(&m) && self.star.insert(m)
+            } else {
+                self.whole.insert(m)
+            };
+            if !new {
                 continue;
             }
             let ex = &exports[m];
-            for (target, target_sym) in ex.named.values() {
+            for (name, (target, target_sym)) in &ex.named {
+                if star && name == "default" {
+                    continue;
+                }
                 let (to, _, s) = follow(exports, *target, target_sym.clone());
-                todo.push((to, s));
+                todo.push((to, s, false));
             }
-            todo.extend(ex.globs.iter().map(|g| (*g, None)));
+            todo.extend(ex.globs.iter().map(|g| (*g, None, true)));
         }
+    }
+
+    /// Whether the export `name` of `module` is taken.
+    fn takes(&self, module: ModuleId, name: &str) -> bool {
+        self.whole.contains(&module)
+            || (name != "default" && self.star.contains(&module))
+            || self.names.contains(&(module, name.to_string()))
     }
 }
 

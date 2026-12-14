@@ -43,6 +43,8 @@ pub struct Import {
     /// Only passes names on (`export { a } from './x'`, `export * from`): it makes them
     /// available to importers of this module without using them here.
     pub reexport: bool,
+    /// Only runs the module (`import './polyfill'`): it loads the file but uses no export.
+    pub side_effect: bool,
 }
 
 /// The language-specific part of an import.

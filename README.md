@@ -350,7 +350,9 @@ entries = ["apps/web/src/app/**", "vitest.config.ts", "scripts/**"]
   - tests (the `tests` globs), and the globs given as `entries`;
   - every target a `package.json` names (`exports`, `main`, `module`, `types`, `typings`,
     `bin`), mapped from `dist` back to source as imports are, and every file a `scripts`
-    command names;
+    command names. A subpath pattern (`"./x/*": "./src/x/*.ts"`) makes every source file it
+    matches an entry; a pattern into build output (`./dist/x/*.js`) is not expanded, so list
+    its files in `entries`;
   - declaration files (`.d.ts`);
   - Python `__main__.py`, `conftest.py`, a module with a top-level
     `if __name__ == "__main__":`, and the targets of `pyproject.toml`'s
@@ -360,14 +362,17 @@ entries = ["apps/web/src/app/**", "vitest.config.ts", "scripts/**"]
   Framework conventions (file-based routes, tool config files) are not known: list them in
   `entries`.
 - **`unused-file`**: a TypeScript, JavaScript or Python module that no entry reaches over
-  imports of any kind (type-only included), and a `.rs` file inside a crate that is in no
-  `mod` tree and is not the build script. A barrel an import is seen through is reached, a
+  imports of any kind (type-only included, and `import './x'`), and a `.rs` file inside a
+  package (a `Cargo.toml` with `[package]`, not a virtual workspace) that is in no `mod` tree
+  and is not the build script. A barrel an import is seen through is reached, a
   Python package's `__init__.py` is reached with any module inside it, and a React Native
   platform variant (`x.web.tsx`, `.ios`, `.android`, `.native`) is reached with `x`.
 - **`unused-export`**: an export of a reached, non-entry module that no other module
   imports. It follows re-exports, aliases (`export { a as b } from`) and namespace imports;
-  `import * as ns` or `require` uses every export. An entry's re-exports are its public API,
-  so they count as used. An export used only inside its own file is still reported. A used
+  `import * as ns`, `require` or `import()` uses every export; `import './x'` uses none;
+  `export * from` passes on every export but `default`. An entry's re-exports are its public API,
+  so they count as used, with the types their signatures name. An export used only inside
+  its own file is still reported. Overloads and a value merged with a type are one export. A used
   function, class or variable uses the exported types its signature names (parameters,
   return type, members, initializer; not its body), as knip does; a type alias or interface
   does not pass its own uses on. A platform variant's export is used when `x`'s
@@ -379,23 +384,24 @@ entries = ["apps/web/src/app/**", "vitest.config.ts", "scripts/**"]
   - no `scripts` command runs, by package name, last name segment, or its known command
     (`typescript` runs `tsc`). A root dependency also serves the scripts of workspace
     packages that do not declare it;
-  - no JSON config file in the package directory, or a non-dependency field of its
+  - no JSON config file in the package directory (lockfiles excluded), or a non-dependency field of its
     `package.json`, names as a string (`"dep"` or `"dep/…"`);
-  - is not an `@types/x` whose `x` is imported or listed in a tsconfig `types`
-    (`@types/node`: when a Node built-in is imported);
+  - is not an `@types/x` whose `x` the package imports (declared or not) or lists in a
+    tsconfig `types` (`@types/node`: when a Node built-in is imported; the root's, when any
+    package imports `x`);
   - is not a peer dependency of a used dependency. Peers come from the committed lockfile
     (`package-lock.json`, `npm-shrinkwrap.json` or `pnpm-lock.yaml`, the nearest above the
     package), resolved as Node resolves them, and peers of peers follow. Optional peers
-    count. Under pnpm, a dependency's peers are read at the version the package's own
+    count. A workspace package's peers come from its own `package.json`. Under pnpm, a dependency's peers are read at the version the package's own
     importer entry lists, so a peer the package does not declare is not followed further.
-    With no lockfile, or a yarn one, peers are not known and a dependency used only as a
-    peer is reported.
+    With no lockfile, or a yarn one, peers of registry packages are not known and a
+    dependency used only as such a peer is reported.
 
   A workspace package's use of a name only the root declares counts for the root.
   `node_modules` is never read, so the answer is the same installed or not.
 - **`undeclared-dependency`**: a bare import of a package that neither the importing file's
   package nor the workspace root declares. Node built-ins, relative and `#` imports are
-  skipped. One finding per package and dependency, at its first import.
+  skipped, and a type-only import of `x` is satisfied by a declared `@types/x`. One finding per package and dependency, at its first import.
 - **Keys:** a file by its path, an export by file and name, a dependency by manifest and
   name, so a baseline survives moved lines.
 

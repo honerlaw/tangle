@@ -52,6 +52,8 @@ struct Raw {
     kind: Option<EdgeKind>,
     binding: Option<Binding>,
     span: Span,
+    /// `import './x'`: runs the module, uses none of its exports.
+    side_effect: bool,
 }
 
 /// How a local name is used in the file.
@@ -232,6 +234,7 @@ impl Extractor<'_> {
                 kind: explicit,
                 binding: None,
                 span: self.span(*req),
+                side_effect: false,
             });
             return;
         }
@@ -250,6 +253,7 @@ impl Extractor<'_> {
                 kind: Some(EdgeKind::Runtime),
                 binding: None,
                 span: self.span(source_node),
+                side_effect: true,
             });
             return;
         };
@@ -264,6 +268,7 @@ impl Extractor<'_> {
                     kind: explicit,
                     binding: None,
                     span: self.span(part),
+                    side_effect: false,
                 }),
                 "namespace_import" => {
                     let mut nc = part.walk();
@@ -275,6 +280,7 @@ impl Extractor<'_> {
                         kind: explicit,
                         binding: None,
                         span: self.span(part),
+                        side_effect: false,
                     });
                 }
                 "named_imports" => {
@@ -303,6 +309,7 @@ impl Extractor<'_> {
                             kind,
                             binding: None,
                             span: self.span(spec),
+                            side_effect: false,
                         });
                     }
                 }
@@ -376,6 +383,7 @@ impl Extractor<'_> {
                         kind: Some(base_kind),
                         binding: alias.map(Binding::Name),
                         span: self.span(*child),
+                        side_effect: false,
                     });
                     any = true;
                 }
@@ -390,6 +398,7 @@ impl Extractor<'_> {
                 kind: Some(base_kind),
                 binding: Some(Binding::Glob),
                 span: self.span(source_node),
+                side_effect: false,
             });
         }
     }
@@ -422,6 +431,7 @@ impl Extractor<'_> {
                 kind: Some(kind),
                 binding: Some(Binding::Name(alias)),
                 span: self.span(s),
+                side_effect: false,
             });
             any = true;
         }
@@ -581,6 +591,12 @@ impl Extractor<'_> {
                 span: self.span(node),
                 uses: Vec::new(),
             }),
+            // `a = fallback` / `{ a = fallback }`: only the left side is bound.
+            "assignment_pattern" | "object_assignment_pattern" => {
+                if let Some(left) = node.child_by_field_name("left") {
+                    self.pattern_exports(left, out);
+                }
+            }
             _ => {
                 let key = (node.kind() == "pair_pattern")
                     .then(|| node.child_by_field_name("key"))
@@ -759,6 +775,7 @@ impl Extractor<'_> {
             kind: Some(kind),
             binding: None,
             span: self.span(first),
+            side_effect: false,
         })
     }
 
@@ -840,12 +857,28 @@ impl Extractor<'_> {
                     report_unresolved: true,
                     // `export … from`: the only raws that carry a binding of their own.
                     reexport: raw.binding.is_some(),
+                    side_effect: raw.side_effect,
                 });
             }
         }
+        // One export per name: overloads and merged declarations (`const K` + `type K`) are one
+        // binding, at its first declaration, a value when any declaration is.
+        self.exports
+            .sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.span.cmp(&b.span)));
+        self.exports.dedup_by(|later, first| {
+            let same = later.name == first.name;
+            if same {
+                first.type_only &= later.type_only;
+                first.uses.append(&mut later.uses);
+            }
+            same
+        });
+        for e in &mut self.exports {
+            e.uses.sort();
+            e.uses.dedup();
+        }
         self.exports
             .sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
-        self.exports.dedup();
         FileFacts {
             imports,
             defined: self.defined,

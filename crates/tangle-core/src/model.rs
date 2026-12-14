@@ -118,6 +118,8 @@ pub struct ExportBinding {
     pub span: Span,
     /// An import names it (through any chain of re-exports), or takes its whole module.
     pub reached: bool,
+    /// The file's exported types its signature names: used whenever it is.
+    pub uses: Vec<String>,
 }
 
 /// A dependency between two modules, merged across all import sites.

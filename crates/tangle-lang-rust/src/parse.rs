@@ -143,6 +143,7 @@ impl Walker<'_> {
                             binding: if in_fn { None } else { binding },
                             report_unresolved: true,
                             reexport: false,
+                            side_effect: false,
                         });
                     }
                 }
@@ -213,6 +214,7 @@ impl Walker<'_> {
                         binding: None,
                         report_unresolved: false,
                         reexport: false,
+                        side_effect: false,
                     });
                 }
                 // The prefix was captured as part of this path; still visit what it nests
@@ -305,6 +307,7 @@ impl Walker<'_> {
                 binding: None,
                 report_unresolved: false,
                 reexport: false,
+                side_effect: false,
             });
         }
     }

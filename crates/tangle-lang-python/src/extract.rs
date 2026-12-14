@@ -109,6 +109,7 @@ impl Walker<'_> {
             binding: if ctx.module_level { binding } else { None },
             report_unresolved: true,
             reexport: false,
+            side_effect: false,
         });
     }
 

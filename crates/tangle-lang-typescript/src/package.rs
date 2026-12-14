@@ -61,7 +61,8 @@ pub fn all_targets(manifest: &Value) -> Vec<String> {
             out.extend(tangle_core::npm::script_paths(command));
         }
     }
-    out.retain(|t| !t.contains('*'));
+    // A subpath pattern has one `*` (Node's rule); scripts' globs are not targets.
+    out.retain(|t| t.matches('*').count() <= 1);
     out
 }
 

@@ -75,13 +75,13 @@ fn typescript_exports_through_barrels_aliases_namespaces_and_types() {
             // Entry: its own exports and its re-exports are public API.
             (
                 "src/main.ts",
-                "import { b } from './barrel';\nimport * as ns from './whole';\nimport type { Shape } from './types';\n\
+                "import { b, g } from './barrel';\nimport * as ns from './whole';\nimport { x2 } from './named';\nimport type { Shape } from './types';\n\
                  export { pub } from './public';\nexport const api = 1;\n\
-                 const s: Shape = { w: b + ns.x };\nconsole.log(s, render(1));\nimport { render } from './sig';\n",
+                 const s: Shape = { w: b + g + x2 + ns.x };\nconsole.log(s, render(1));\nimport { render } from './sig';\n",
             ),
             (
                 "src/barrel.ts",
-                "export * from './inner';\nexport { a as b } from './aliased';\n",
+                "export * from './inner';\nexport * from './globbed';\nexport { a as b } from './aliased';\n",
             ),
             ("src/inner.ts", "export const fromGlob = 1;\n"),
             (
@@ -89,6 +89,8 @@ fn typescript_exports_through_barrels_aliases_namespaces_and_types() {
                 "export const a = 1;\nexport const aliasedUnused = 2;\n",
             ),
             ("src/whole.ts", "export const x = 1;\nexport const y = 2;\n"),
+            ("src/globbed.ts", "export const g = 1;\nexport const h = 2;\n"),
+            ("src/named.ts", "export const x2 = 1;\nexport const y2 = 2;\n"),
             (
                 "src/types.ts",
                 "export interface Shape { w: number }\nexport type Unused = string;\n",
@@ -109,12 +111,15 @@ fn typescript_exports_through_barrels_aliases_namespaces_and_types() {
         pairs(&[
             ("unused-export", "aliasedUnused"),
             ("unused-export", "fromGlob"),
+            ("unused-export", "h"),
             ("unused-export", "InBody"),
             ("unused-export", "notPassedOn"),
             ("unused-export", "Unused"),
+            ("unused-export", "y2"),
         ]),
-        "`fromGlob` is only passed on by a barrel nobody imports it from; `b` reaches `a`; a \
-         namespace import uses all of `whole`; `Opts` is in a used signature, `InBody` only in a body"
+        "`fromGlob` is only passed on by a barrel nobody imports it from; `g` is used through \
+         `export *` and `h` is not; `b` reaches `a`; a namespace import uses all of `whole`, a \
+         named import only `x2`; `Opts` is in a used signature, `InBody` only in a body"
     );
 }
 
@@ -197,9 +202,22 @@ fn rust_files_outside_every_mod_tree() {
             ("src/a.rs", ""),
             ("src/stray.rs", ""),
             ("tests/it.rs", ""),
+            ("src/main.rs", "mod m;\nfn main() {}\n"),
+            ("src/m.rs", ""),
+            ("src/bin/tool.rs", "fn main() {}\n"),
+            ("examples/demo.rs", "fn main() {}\n"),
+            ("benches/speed.rs", "fn main() {}\n"),
+            ("src/bin/helpers/unwired.rs", ""),
         ],
     );
-    assert_eq!(findings(&dir, "unused-file"), pairs(&[("unused-file", "src/stray.rs")]));
+    assert_eq!(
+        findings(&dir, "unused-file"),
+        pairs(&[
+            ("unused-file", "src/bin/helpers/unwired.rs"),
+            ("unused-file", "src/stray.rs"),
+        ]),
+        "main, bin, example, bench, test and build targets and their mod trees are used"
+    );
 }
 
 #[test]
@@ -295,5 +313,125 @@ fn a_gitignored_lockfile_is_not_read() {
     assert_eq!(
         findings(&dir, "unused-dependency"),
         pairs(&[("unused-dependency", "peer")])
+    );
+}
+
+#[test]
+fn export_edge_cases() {
+    let dir = project(
+        "unused-export-edges",
+        &[
+            ("tangle.toml", ALL),
+            (
+                "package.json",
+                r#"{"name":"p","main":"src/index.ts","exports":{".":"./src/index.ts","./utils/*":"./src/utils/*.ts"}}"#,
+            ),
+            // An entry re-exports a function: the types its signature names are public too.
+            // `export *` passes everything on but `default`.
+            (
+                "src/index.ts",
+                "import './polyfill';\nimport { over, Kind, b } from './shapes';\n\
+                 export { createClient } from './client';\nexport * from './starred';\n\
+                 console.log(over(1), Kind, b);\n",
+            ),
+            (
+                "src/client.ts",
+                "export interface ClientOptions { url: string }\nexport interface Hidden { n: number }\n\
+                 export function createClient(o: ClientOptions) { const h: Hidden = { n: 1 }; return o.url + h.n; }\n",
+            ),
+            (
+                "src/starred.ts",
+                "export const passed = 1;\nexport default function lost() {}\n",
+            ),
+            // A side-effect import loads the file but uses none of its exports.
+            ("src/polyfill.ts", "export const neverUsed = 1;\n"),
+            // Overloads and a value merged with a type are one export each; a destructuring
+            // default is not an export.
+            (
+                "src/shapes.ts",
+                "export function over(a: number): number;\nexport function over(a: string): string;\n\
+                 export function over(a: unknown) { return a; }\n\
+                 export const Kind = 1;\nexport type Kind = number;\n\
+                 const o = { a: 1 };\nconst fallback = 2;\nexport const { a: b = fallback } = o;\n",
+            ),
+            // A subpath pattern makes every file it matches an entry.
+            ("src/utils/strings.ts", "export const pad = 1;\n"),
+        ],
+    );
+    assert_eq!(
+        findings(&dir, "unused"),
+        pairs(&[
+            ("unused-export", "Hidden"),
+            ("unused-export", "default"),
+            ("unused-export", "neverUsed"),
+        ])
+    );
+}
+
+#[test]
+fn dependency_edge_cases() {
+    let dir = project(
+        "unused-dependency-edges",
+        &[
+            ("tangle.toml", ALL),
+            (
+                "package.json",
+                r#"{"name":"root","private":true,"workspaces":["packages/*"],"devDependencies":{"@me/ui":"*"}}"#,
+            ),
+            // The lockfile names `@me/ui` but is not configuration: the root's declaration is unused.
+            (
+                "package-lock.json",
+                r#"{"name":"root","lockfileVersion":3,"packages":{"":{"name":"root"},
+                   "node_modules/@me/ui":{"resolved":"packages/ui","link":true},
+                   "node_modules/react":{"version":"18.2.0"},
+                   "packages/ui":{"name":"@me/ui","peerDependencies":{"react":"^18"}}}}"#,
+            ),
+            (
+                "packages/ui/package.json",
+                r#"{"name":"@me/ui","main":"src/index.ts","peerDependencies":{"react":"^18"}}"#,
+            ),
+            (
+                "packages/ui/src/index.ts",
+                "import React from 'react';\nexport const Button = React;\n",
+            ),
+            // `react` is a peer of the workspace package `@me/ui`, which the app uses; `@types/estree`
+            // serves a type-only import of `estree`, which needs no declaration of its own.
+            (
+                "packages/app/package.json",
+                r#"{"name":"@me/app","main":"src/main.ts","dependencies":{"@me/ui":"*","react":"^18"},
+                   "devDependencies":{"@types/estree":"*"}}"#,
+            ),
+            (
+                "packages/app/src/main.ts",
+                "import { Button } from '@me/ui';\nimport type { Node } from 'estree';\n\
+                 export const n: Node | undefined = undefined;\nconsole.log(Button);\n",
+            ),
+        ],
+    );
+    assert_eq!(
+        findings(&dir, "unused-dependency,undeclared-dependency"),
+        pairs(&[("unused-dependency", "@me/ui")])
+    );
+}
+
+#[test]
+fn a_virtual_workspace_manifest_is_not_a_crate() {
+    let dir = project(
+        "unused-rust-virtual",
+        &[
+            ("tangle.toml", "[rules.unused-file]\n"),
+            ("Cargo.toml", "[workspace]\nmembers = [\"a\"]\n"),
+            (
+                "a/Cargo.toml",
+                "[package]\nname = \"a\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("a/src/lib.rs", ""),
+            ("a/src/stray.rs", ""),
+            ("scripts/gen.rs", "fn main() {}\n"),
+        ],
+    );
+    assert_eq!(
+        findings(&dir, "unused-file"),
+        pairs(&[("unused-file", "a/src/stray.rs")])
     );
 }

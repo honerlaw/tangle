@@ -39,6 +39,14 @@ const OUTPUT_EXTENSIONS: &[&str] = &[
 
 pub struct TypeScriptLanguage;
 
+/// The part of a path before its extension (`a/b.test.ts` → `a/b.test`).
+fn without_extension(path: &str) -> &str {
+    match path.rsplit_once('.') {
+        Some((stem, ext)) if !ext.contains('/') => stem,
+        _ => path,
+    }
+}
+
 /// A declaration file (`.d.ts`, `.d.mts`, `.d.cts`): the compiler loads it through `include`.
 fn is_declaration(path: &Path) -> bool {
     path.file_name()
@@ -106,6 +114,25 @@ fn is_bare(spec: &str) -> bool {
 }
 
 impl TsSession {
+    /// The source modules a subpath pattern (`./src/utils/*.ts`) in package `dir` matches: one
+    /// `*` standing for any path, the extension ignored. A pattern into build output matches
+    /// nothing here.
+    fn pattern_entries(&self, dir: &Path, prefix: &str, suffix: &str) -> Vec<LocalId> {
+        let prefix = normalize(&dir.join(prefix));
+        let prefix = prefix.to_string_lossy();
+        let suffix = without_extension(suffix);
+        self.modules
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| {
+                let path = m.path.to_string_lossy().replace('\\', "/");
+                let stem = without_extension(&path);
+                stem.len() > prefix.len() + suffix.len() && stem.starts_with(&*prefix) && stem.ends_with(suffix)
+            })
+            .map(|(i, _)| i)
+            .collect()
+    }
+
     fn new(project: &Project) -> TsSession {
         let root = project.root().to_path_buf();
         let mut dirs = HashSet::new();
@@ -399,6 +426,10 @@ impl LanguageSession for TsSession {
         for (dir, manifest) in &self.manifests {
             for target in package::all_targets(manifest) {
                 let target = target.trim_start_matches("./");
+                if let Some((prefix, suffix)) = target.split_once('*') {
+                    out.extend(self.pattern_entries(dir, prefix, suffix));
+                    continue;
+                }
                 let rel = normalize(&dir.join(target));
                 if let Resolution::Internal { module, .. } = self.classify(&rel, "./entry", None) {
                     out.push(module);

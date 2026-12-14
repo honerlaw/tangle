@@ -58,6 +58,10 @@ pub struct External {
     /// Every configured tool: what `external-coverage` counts as enabled.
     configured: Vec<(&'static Tool, toml::Table)>,
     kustomize: Option<toml::Table>,
+    /// Whether `external-coverage` asks for the outside tools (Terraform, Dockerfiles, workflows,
+    /// shell, kustomizations): only when `tangle.toml` has an `[external]` section, as before
+    /// detection. Source files are judged whenever coverage runs.
+    outside_coverage: bool,
     /// Whether `external-coverage` runs (`--only` may leave it out).
     coverage: bool,
     /// Whether `external-config` runs: a tool tangle owns is enabled and `--only` keeps it.
@@ -119,6 +123,7 @@ fn tool_named(name: &str) -> Option<&'static Tool> {
 /// tools it names, by tool name, rule family or `external`, so an unselected tool is never
 /// fetched or run.
 pub fn from_config(config: &Config, root: &Path, files: &[PathBuf], jobs: usize, only: &[String]) -> Result<External> {
+    let outside_coverage = !config.external.is_empty();
     let detect::Resolved { config, disabled } = detect::resolve(config, root, files)?;
     let config = &config;
     let wanted =
@@ -161,6 +166,7 @@ pub fn from_config(config: &Config, root: &Path, files: &[PathBuf], jobs: usize,
         tools,
         configured,
         kustomize,
+        outside_coverage,
         coverage: any && wanted(&[COVERAGE.id]),
         owned_config: sync::OWNED.iter().any(|t| config.external.contains_key(*t)) && wanted(&[CONFIG.id]),
         config: config.clone(),
@@ -253,8 +259,14 @@ impl Rule for External {
 }
 
 impl External {
+    /// Whether `name` runs, or a cited `enabled = false` switched it off: either way its files
+    /// are accounted for.
     fn enabled(&self, name: &str) -> bool {
-        self.configured.iter().any(|(t, _)| t.name == name)
+        self.configured.iter().any(|(t, _)| t.name == name) || self.cited_off(name)
+    }
+
+    fn cited_off(&self, name: &str) -> bool {
+        self.disabled.iter().any(|d| d.tool == name && d.problem.is_none())
     }
 
     /// Whether checkov runs `framework`: every framework unless `frameworks` narrows it.
@@ -293,7 +305,7 @@ impl External {
                 format!("{what} that no enabled tool lints: enable {enable}, or exempt it with a cited reason"),
             ));
         };
-        for rel in ws.files() {
+        for rel in ws.files().iter().filter(|_| self.outside_coverage) {
             let ext = rel.extension().and_then(|e| e.to_str());
             if ext == Some("tf") && !self.enabled("tflint") && !self.checkov_runs("terraform") {
                 uncovered(rel, "a Terraform file", "[external.tflint]");
@@ -378,7 +390,7 @@ impl External {
     /// Whether `tool` covers `rel`: it is enabled with a root above it, or a cited
     /// `enabled = false` switched it off (the citation is the recorded decision).
     fn covers(&self, tool: &str, rel: &Path) -> bool {
-        self.disabled.iter().any(|d| d.tool == tool && d.problem.is_none())
+        self.cited_off(tool)
             || self.configured.iter().any(|(t, table)| {
                 t.name == tool
                     && (t.scope)(table).is_ok_and(|dirs| {
@@ -402,10 +414,9 @@ impl External {
             .iter()
             .filter_map(|d| {
                 let why = d.problem.as_ref()?;
-                let header = format!("[external.{}]", d.tool);
                 let line = text
                     .lines()
-                    .position(|l| l.trim() == header)
+                    .position(|l| names_section(l, &d.tool))
                     .and_then(|i| u32::try_from(i + 1).ok())
                     .unwrap_or(1);
                 let site = Site {
@@ -447,6 +458,41 @@ impl External {
         }
         Ok(out)
     }
+}
+
+/// Whether a line of `tangle.toml` opens or sets `[external.<tool>]`: its header (with a
+/// sub-table or a trailing comment), a dotted `external.<tool>.enabled` key, or an inline
+/// `<tool> = { … }` table.
+fn names_section(line: &str, tool: &str) -> bool {
+    let l: String = line
+        .split('#')
+        .next()
+        .unwrap_or("")
+        .chars()
+        .filter(|c| !c.is_whitespace())
+        .collect();
+    let l = l.replace('"', "");
+    l.starts_with(&format!("[external.{tool}]"))
+        || l.starts_with(&format!("[external.{tool}."))
+        || l.starts_with(&format!("external.{tool}."))
+        || l.starts_with(&format!("{tool}={{"))
+}
+
+#[cfg(test)]
+#[test]
+fn a_switch_is_found_in_every_form_toml_takes() {
+    for line in [
+        "[external.clippy]",
+        "[ external.clippy ] # off",
+        "[external.clippy.rule-options]",
+        "external.clippy.enabled = false",
+        "clippy = { enabled = false }",
+        "[\"external\".\"clippy\"]",
+    ] {
+        assert!(names_section(line, "clippy"), "{line}");
+    }
+    assert!(!names_section("[external.clippy-extra]", "clippy"));
+    assert!(!names_section("# [external.clippy]", "clippy"));
 }
 
 fn coverage_finding(rel: &Path, message: String) -> Finding {

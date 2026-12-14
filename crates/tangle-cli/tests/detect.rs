@@ -223,3 +223,78 @@ fn only_without_external_detects_nothing() {
     assert!(!cache.exists(), "nothing is fetched");
     assert!(!dir.join("target").exists(), "cargo never ran");
 }
+
+#[test]
+fn every_member_of_a_workspace_that_is_also_a_package_is_linted() {
+    if !cargo_has_clippy_and_fmt() {
+        return;
+    }
+    let dir = project(
+        "detect-package-workspace",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"top\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[workspace]\nmembers = [\"crates/*\"]\n",
+            ),
+            ("src/lib.rs", "//! Top.\n"),
+            (
+                "crates/m/Cargo.toml",
+                "[package]\nname = \"m\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            (
+                "crates/m/src/lib.rs",
+                "//! Member.\n\n/// Narrows.\n#[must_use]\npub fn narrow(x: u32) -> u8 {\n    x as u8\n}\n",
+            ),
+            // A fixture package the workspace neither lists nor excludes: cargo refuses it.
+            (
+                "tests/fixtures/x/Cargo.toml",
+                "[package]\nname = \"x\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("tests/fixtures/x/src/lib.rs", "//! Fixture.\n"),
+        ],
+    );
+    let (found, code, stderr) = check(&dir, &[], None);
+    assert_eq!(code, Some(1), "{found:#?}\n{stderr}");
+    assert!(
+        found.contains(&("clippy/cast_possible_truncation".into(), "crates/m/src/lib.rs".into())),
+        "{found:#?}"
+    );
+}
+
+#[test]
+fn a_repository_without_an_external_section_is_judged_on_its_source_files_only() {
+    if !cargo_has_clippy_and_fmt() {
+        return;
+    }
+    let mut files = CRATE.to_vec();
+    files.push(("Dockerfile", "FROM scratch\n"));
+    let dir = project("detect-outside-coverage", &files);
+    let (found, _, stderr) = check(&dir, &[], None);
+    assert!(
+        !found.iter().any(|(r, _)| r == "external-coverage"),
+        "{found:#?}\n{stderr}"
+    );
+
+    // With a section, the Dockerfile needs a tool; a cited switch accounts for it.
+    write(&dir, &[("tangle.toml", "[external.rustfmt.style]\nmax_width = 100\n")]);
+    let (found, _, _) = check(&dir, &[], None);
+    assert!(
+        found.contains(&("external-coverage".into(), "Dockerfile".into())),
+        "{found:#?}"
+    );
+    write(
+        &dir,
+        &[
+            (".minerva/knowledge/no-docker.md", "# The image is linted upstream\n"),
+            (
+                "tangle.toml",
+                "[external.hadolint]\nenabled = false\nreason = \"the image is linted where it is built (.minerva/knowledge/no-docker.md)\"\n",
+            ),
+        ],
+    );
+    let (found, _, stderr) = check(&dir, &[], None);
+    assert!(
+        !found.iter().any(|(r, _)| r == "external-coverage"),
+        "{found:#?}\n{stderr}"
+    );
+}

@@ -496,11 +496,12 @@ what it finds.
 
 | Found | Runs |
 | --- | --- |
-| `.rs` files and a `Cargo.toml` | clippy and rustfmt, once per Cargo workspace root (a `Cargo.toml` with `[workspace]`, or one no enclosing workspace takes as a member) |
+| `.rs` files and a `Cargo.toml` | clippy (`--workspace`) and rustfmt, once per Cargo workspace root: a `Cargo.toml` with `[workspace]`, a package outside every workspace, or one its workspace excludes. A package inside a workspace that neither lists nor excludes it (a test fixture) is skipped: cargo refuses to build it there |
 | `.py` / `.pyi` files | Ruff over every Python file; ty once per `pyproject.toml` project, or at the root when there is none |
-| `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` files | Biome over every such file; tsc once per `tsconfig.json`, except a solution-style one (`"files": []`), whose references are found on their own |
+| `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` files | Biome over every such file; tsc once per `tsconfig.json` under a `package.json` that declares `typescript`. A solution-style one (`"files": []`, no `include`) gives way to the projects its `references` name (Vite's `tsconfig.app.json` and `tsconfig.node.json`) |
 
-A section supplies facts, and `roots` (`projects` for tsc) replaces what detection chose.
+A section supplies facts, and `roots` (`projects` for tsc) replaces what detection chose. A
+section without `roots` for a language the repository does not have runs nothing.
 Which tsconfigs a repository typechecks is its own project shape: list `projects` when its
 typecheck runs another name (`tsconfig.test.json`) or skips a `tsconfig.json` detection would
 take (a root one that only serves an editor). A detected tool is switched off only with a
@@ -513,9 +514,11 @@ reason = "the frontend typechecks in its own build (.minerva/knowledge/2026-12-1
 ```
 
 A reason that cites no record is a `suppression-uncited` finding, and the tool still runs. A
-tool switched off with a cited reason counts as covering its files. `external-coverage`
-reports a source file no enabled tool covers: a `.rs` file outside every Cargo workspace root,
-or a `.ts` file outside every tsc project when Biome is switched off.
+tool switched off with a cited reason counts as covering its files. Once any tool is enabled,
+detected or configured, `external-coverage` reports a source file no enabled tool covers: a
+`.rs` file outside every Cargo workspace root, or a `.ts` file outside every tsc project when
+Biome is switched off. Terraform files, Dockerfiles, workflows and shell scripts are judged
+only when `tangle.toml` has an `[external]` section, as before 3.0.
 
 ```toml
 [external.ruff]
@@ -672,8 +675,9 @@ language's linters.
 4. `tangle check` now needs each detected tool's install: cargo with clippy and rustfmt for
    Rust, TypeScript in `node_modules` for tsc. `tangle tools fetch` fetches the detected Ruff,
    ty and Biome.
-5. `external-coverage` now runs whenever a tool is enabled, detected or configured, so a
-   Dockerfile, Terraform file, workflow or shell script with no tool for it is a finding.
+5. `external-coverage` now runs whenever a tool is enabled, detected or configured, for source
+   files: a `.rs` file outside every Cargo workspace root is a finding. Dockerfiles, Terraform,
+   workflows and shell scripts are judged as before, only with an `[external]` section.
 6. Under Qlty the plugin runs `tangle check --only graph,unused,shape,declarative`: Qlty runs
    the language linters through its own plugins, so tangle runs only its own rules there, even
    in a repository with `[external]` sections.

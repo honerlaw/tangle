@@ -1,7 +1,7 @@
 # Proposal: complexity-unused-squawk
 
 **Date**: 2026-12-13
-**Status**: Draft
+**Status**: Shipped (2026-12-13)
 
 ## Goal
 
@@ -37,7 +37,7 @@ documents, self-enables and records only what that phase ships.
 
 ### Phase 1 — `cognitive-complexity` and `[external.squawk]`
 
-**`cognitive-complexity`** (new shape rule in `crates/tangle-shape/src/cognitive.rs`; family
+**`cognitive-complexity`** (new shape rule in `crates/tangle-shape/src/cognitive/`; family
 `shape`; off until configured, like the other shape rules):
 
 - Options: `paths`, `exclude`, `max` (default 15, SonarSource's default).
@@ -97,50 +97,59 @@ documents, self-enables and records only what that phase ships.
 
 ### Phase 2 — unused code
 
-**Graph model change (`tangle-core`):** `Module` gains the module's exported bindings (name,
-type-only flag, and for `export { a as b }` the local binding it aliases), filled from the
-TypeScript extractor's `exported`/`defined` facts that `analyze.rs` currently drops after the
-build. Edges gain, per imported name, the binding it reaches **after** re-exports are followed,
-so an import of `b` through a barrel's `export { a as b } from './x'` marks `x`'s `a` used. Both
-new fields are `#[serde(skip)]`: tangle uses them internally and never serializes them, so
-`tangle graph` output, every existing rule's findings and every consumer's baseline stay
-byte-identical (decided by the owner, 2026-12-13).
+**Graph model (`tangle-core`).** `Module` gains three `#[serde(skip)]` fields, so `tangle graph`
+output, every existing rule's findings and every consumer's baseline stay byte-identical
+(decided by the owner, 2026-12-13):
+- `exports: Vec<ExportBinding>`: the module's own exports (name, type-only, span, `reached`,
+  and `uses`, the exported types a function, class or variable signature names);
+- `reexports`: `(name passed on, defining module, name there)`;
+- `entry`.
 
-New graph rules in `crates/tangle-rules/src/unused.rs`, family `unused` for `--only`, each off
-until configured:
+Instead of a per-edge binding list, `analyze` marks each export `reached` while it follows
+re-exports to the defining module (`follow` now returns the final symbol). A whole-module import
+(`import * as ns`, `require`, `import()`) takes every name, and `export *` takes every name but
+`default`. A side-effect import (`Import.side_effect`, `import './x'`) takes none, and
+`Import.reexport` marks names a module only passes on. A used export's signature types are used
+too, one level deep, as in knip. Entries come from a new `LanguageSession::entries`:
+- TypeScript: every `package.json` target (`exports` with one-`*` patterns into source, `main`,
+  `module`, `types`, `typings`, `bin`, mapped from `dist` back to source), the files `scripts`
+  name, and `.d.ts` files;
+- Python: `__main__.py`, `conftest.py`, `[project.scripts]`/`gui-scripts`/`entry-points` targets,
+  and modules with a top-level `__main__` guard (`FileFacts.entry`);
+- Rust: every module, since the plugin walks each target's `mod` tree.
 
-- **`unused-file`** (all three languages): a module not reachable from an entry over any edge
-  kind (a file imported only for types is used). Entries:
-  - automatic: test files (the `tests` list); npm `main`/`module`/`exports`/`bin` targets of
-    every workspace package; project files named as arguments in a package's `scripts`
-    (`tsx src/main.ts`); Cargo targets (`src/main.rs`, `src/lib.rs`, `src/bin/*.rs`,
-    `tests/*.rs`, `benches/*.rs`, `examples/*.rs`, `build.rs`); Python `__main__.py`,
-    `conftest.py` and `[project.scripts]` targets;
-  - configured: `entries = [globs]` (config files, framework file-routes such as
-    `apps/web/src/app/**`).
-- **`unused-export`** (TypeScript/JavaScript): an exported binding (values and types) of a
-  non-entry module that no edge reaches after re-exports are followed. A whole-module import
-  (`*`, namespace, `require`, `import()`) uses every export of its target. Entry modules'
-  exports are public API and never reported.
-- **`unused-dependency`** / **`undeclared-dependency`** (npm): per workspace package (nearest
-  `package.json`), **from manifests and the committed lockfile only: `node_modules` is never
-  read**, so a project gives the same result installed or not (`2026-11-29-pattern-dependency-graph-must-not-depend-on-build-state`;
-  decided by the owner, 2026-12-13). A declared dependency (`dependencies`, `devDependencies`,
-  `optionalDependencies`, `peerDependencies`) is used when a module of the package imports it;
-  when a command word in the package's `scripts` equals its name, its last path segment
-  (`@biomejs/biome` → `biome`, `@onerlaw/tangle` → `tangle`) or a command in a small built-in
-  table (`typescript` → `tsc`, `tsc`; extended only by tangle releases); when it is `@types/x`
-  and `x` is used or listed in a tsconfig `types`; or when its name is a whole string value in a
-  JSON config file in the package directory (`app.json` plugins, `tsconfig*.json` `extends`,
-  `biome.json`…); or when it is a peer dependency (optional peers included, peers of peers
-  followed) of a used dependency, read from the committed `package-lock.json`/`npm-shrinkwrap.json`
-  (Node's lookup from the package directory) or `pnpm-lock.yaml` (the importer's resolved version);
-  with no lockfile, or yarn's, there is no peer source (replan 2026-12-13, "peer dependencies
-  come from the committed lockfile"). Anything else used only by a tool is a cited exemption. An imported external package
-  declared neither in the nearest `package.json` nor in the workspace root's is undeclared. Node
-  built-ins are never undeclared.
-- Anything else a repository keeps on purpose is a tangle exemption citing a record; there is
-  no ignore list.
+**Rules** (`crates/tangle-rules/src/unused.rs`, family `unused`, each off until configured):
+- **`unused-file`**: a TypeScript/JavaScript or Python module no entry reaches over any edge.
+  Entries are the plugins' entries, tests and `entries` globs. Seen-through barrels (`Edge.via`)
+  are loaded; a Python `__init__.py` is reached with its package; React Native platform variants
+  (`x.web.tsx`, `.ios`, `.android`, `.native`) are reached with `x`. For Rust, a `.rs` file inside
+  a `[package]` directory that is in no `mod` tree and is not the build script.
+- **`unused-export`** (TypeScript/JavaScript): an export of a reached, non-entry module that is
+  not `reached` and not public. An entry's re-exports, and their signature types, are public. A
+  platform variant's exports are used through its base. Overloads and value/type merges are one
+  export.
+- **`unused-dependency`** / **`undeclared-dependency`** (npm, per nearest `package.json`). Read
+  from manifests, package-directory JSON configs (lockfiles excluded) and the committed lockfile;
+  `node_modules` is never read
+  (`2026-11-29-pattern-dependency-graph-must-not-depend-on-build-state`). A declared dependency is
+  used when:
+  - a reached module of the package imports it (`.tsx`/`.jsx` import the JSX runtime: `react` or
+    tsconfig `jsxImportSource`);
+  - a `scripts` command runs it (name, last segment, or the `COMMANDS` table). A root dependency
+    also serves workspace scripts that do not declare it;
+  - a JSON config or non-dependency `package.json` field names it (`dep` or `dep/…`);
+  - it is `@types/x` and the package imports `x` or a tsconfig lists it in `types`;
+  - it is a peer of a used dependency. Peers come from a workspace package's own manifest, or the
+    nearest committed lockfile (npm resolved like Node, pnpm by importer version; optional peers
+    count; peers of peers follow; replan "peer dependencies come from the committed lockfile").
+
+  A workspace package's use of a name only the root declares counts for the root. A bare import
+  declared by neither the package nor the root is undeclared, unless it is a Node built-in or a
+  type-only import of a declared `@types/x`. A dependency implied only by a framework config key
+  (Expo's `userInterfaceStyle` → `expo-system-ui`) is outside the model; consumers exempt it
+  (replan "knip parity: dependency findings knip infers from a framework config key").
+- Keys: path; file + export name; manifest + dependency. Anything kept on purpose is a cited
+  exemption; there is no ignore list.
 
 ### In each phase
 
@@ -185,10 +194,14 @@ until configured:
   runs, and every finding is listed in the scratchpad with its disposition: fixed in tryanllm's
   schema by its own unit, or an exemption citing a record.
 - Unused code, knip parity: on scratch copies of tryanllm and lorestrom, every knip finding of
-  the kinds this unit covers (files, exports, types, dependencies, unlisted) is reported by
-  tangle (knip ⊆ tangle). Every tangle finding knip does not report is listed in the scratchpad
-  and is a true positive (the file, export or dependency is really unused) — otherwise tangle
-  is fixed.
+  the issue types `files`, `exports`, `types`, `dependencies`, `devDependencies` and `unlisted`
+  (not `binaries`) is reported by tangle (knip ⊆ tangle), and every tangle finding knip does not
+  report is a true positive (the file, export or dependency is really unused), otherwise tangle
+  is fixed. The exception is a dependency finding for a package whose name tangle reads nowhere
+  (no import, script, JSON config string, `types` entry or lockfile peer) and that a framework
+  config key implies, proven by a knip run with that plugin off (raw outputs saved). Files, exports and types findings never qualify. Each
+  exception is named in a replan, a new one needing its own; today only `expo-system-ui` (replan 2026-12-13, "knip parity:
+  dependency findings knip infers from a framework config key").
 - Unused code, fixtures: two-sided fixtures for `unused-export` through a barrel
   (`export * from`), an aliased re-export (`export { a as b } from`), a namespace import and a
   type-only export; for `unused-file` entries per language (npm targets and `scripts` arguments,

@@ -166,3 +166,55 @@ extras are:
 - 3 that lorestrom's knip config ignores with a stated tool use;
 - `expo-system-ui`, used through Expo;
 - 1 true positive.
+
+## Replan 2026-12-13 — knip parity: dependency findings knip infers from a framework config key
+
+### Original plan
+Success criterion "Unused code, knip parity": on scratch copies of tryanllm and lorestrom, every
+knip finding of the kinds this unit covers (files, exports, types, dependencies, unlisted) is
+reported by tangle (knip ⊆ tangle). Every tangle finding knip does not report is listed in the
+scratchpad and is a true positive — otherwise tangle is fixed. Non-goal: "knip's plugin system
+beyond the automatic entries and usage sources listed above."
+
+### What changed
+The completion Verifier found the criterion and the non-goal disagree on one package, both ways.
+On tryanllm, knip 6.56.0 reports `expo-system-ui` as `unlisted` in `apps/web/app.json`, and tangle
+does not. On lorestrom, tangle reports `expo-system-ui` as an unused dependency of apps/app, and
+knip does not. knip's Expo plugin adds `expo-system-ui` whenever app.json sets `userInterfaceStyle`
+and targets Android, or iOS with `backgroundColor` set (`knip/dist/plugins/expo/helpers.js`). The value is `"automatic"`, not a package
+name, so no source tangle reads names the package: no import, no script, no config string and no
+lockfile peer. Proof that the plugin is the cause (raw outputs in the session's `knip-raw/`):
+- tryanllm, knip 6.56.0, default config: `unlisted` `expo-system-ui`, plus `binaries` `doppler`. With
+  `apps/web` set to `expo: false`, only `doppler` remains.
+- lorestrom, its pinned knip 6.45.1, with its own `knip.config.ts` edited in place to remove
+  `ignoreDependencies`: exactly `@expo-google-fonts/inter`, `react-native-web` and `squawk-cli`,
+  which are also tangle's three tool-used findings. With `apps/app` set to `expo: false` as well,
+  knip also reports `expo-system-ui` (and `expo-font`, `expo-splash-screen`, which tangle credits
+  from app.json's plugin strings).
+Making tangle pass would mean a table mapping config keys to packages, which is the declared
+non-goal. Skeptic: ACCEPT-WITH-CHANGES. It tightened the carve-out, corrected an earlier run made
+with a substitute config file (it also listed that config file as unused), named knip's issue
+types, and asked for a README note covering both directions.
+
+### New plan
+The knip-parity criterion reads: on scratch copies of tryanllm and lorestrom, every knip finding
+of the types `files`, `exports`, `types`, `dependencies`, `devDependencies` and `unlisted` (not
+`binaries`) is reported by tangle. Every tangle finding knip does not report is a true positive,
+or it is tangle fixed. The one exception is a dependency finding (`dependencies`, `devDependencies`,
+`unlisted`) for a package whose name appears nowhere tangle reads: no import, no `scripts` command,
+no whole string value in a JSON config, no `types` entry and no lockfile peer. A config key and
+value imply the name instead, such as Expo's `userInterfaceStyle`. The exception holds only when a
+knip run with that plugin disabled shows the finding change, and both raw outputs are saved.
+Findings about files, exports and types never qualify. Each exception is named in a replan: today
+only `expo-system-ui`. A new one needs its own replan.
+
+Consumer dispositions:
+- tryanllm declares `expo-system-ui` in apps/web with `npx expo install`, in its
+  strict-static-analysis unit.
+- lorestrom keeps the package and holds tangle's finding with an exemption citing app.json's
+  `userInterfaceStyle`. The proposal already makes "anything else used only by a tool" a cited
+  exemption.
+
+tangle's code does not change. The README states both directions: a dependency implied only by
+framework config is never counted as used, so it needs a cited exemption. tangle also never
+reports it as undeclared.

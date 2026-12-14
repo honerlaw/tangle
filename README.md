@@ -397,7 +397,10 @@ entries = ["apps/web/src/app/**", "vitest.config.ts", "scripts/**"]
     With no lockfile, or a yarn one, peers of registry packages are not known and a
     dependency used only as such a peer is reported.
 
-  A workspace package's use of a name only the root declares counts for the root.
+  A workspace package's use of a name only the root declares counts for the root. Framework
+  config keys are not read: a dependency that only a key implies (Expo installs
+  `expo-system-ui` for app.json's `userInterfaceStyle`) is never counted as used, so it needs a
+  cited exemption, and for the same reason it is never reported as undeclared.
   `node_modules` is never read, so the answer is the same installed or not.
 - **`undeclared-dependency`**: a bare import of a package that neither the importing file's
   package nor the workspace root declares. Node built-ins, relative and `#` imports are

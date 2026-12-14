@@ -542,19 +542,36 @@ pub(crate) fn parse_ruff(out: &Output<'_>) -> Result<Vec<Raw>> {
 pub(crate) fn parse_ruff_format(out: &Output<'_>) -> Result<Vec<Raw>> {
     accept(out, &[0, 1], "ruff format --check")?;
     no_python(out)?;
-    Ok(out
-        .stdout
-        .lines()
-        .filter_map(|l| l.strip_prefix("Would reformat: "))
-        .map(|p| Raw {
-            code: "format".into(),
-            message: "ruff format would change this file".into(),
-            file: project_path(p.trim(), out.cwd, out.root),
-            line: 1,
-            column: 1,
-            warning: false,
-        })
-        .collect())
+    // Ruff 0.17 prints `unformatted: File would be reformatted` then ` --> path:line:col` at the
+    // first change; earlier releases print `Would reformat: path`.
+    let mut raws = Vec::new();
+    let mut unformatted = false;
+    for line in out.stdout.lines() {
+        let at = if let Some(p) = line.strip_prefix("Would reformat: ") {
+            Some((p.trim(), 1))
+        } else if unformatted && let Some(loc) = line.trim_start().strip_prefix("--> ") {
+            let mut parts = loc.trim().rsplitn(3, ':');
+            let (_col, line_no, file) = (parts.next(), parts.next(), parts.next());
+            match (file, line_no.and_then(|l| l.parse().ok())) {
+                (Some(file), Some(n)) => Some((file, n)),
+                _ => Some((loc.trim(), 1)),
+            }
+        } else {
+            None
+        };
+        unformatted = line.starts_with("unformatted:");
+        if let Some((file, line)) = at {
+            raws.push(Raw {
+                code: "format".into(),
+                message: "ruff format would change this file".into(),
+                file: project_path(file, out.cwd, out.root),
+                line,
+                column: 1,
+                warning: false,
+            });
+        }
+    }
+    Ok(raws)
 }
 
 // ---- ty ----
@@ -835,6 +852,14 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(fmt[0].file, Path::new("svc/b.py"));
+        let fmt = parse_ruff_format(&out(
+            1,
+            "unformatted: File would be reformatted\n --> q/double.py:3:5\n  |\n  - X = \"a\"\n3 + X = 'a'\n  |\n1 file would be reformatted\n",
+            "",
+            root,
+        ))
+        .unwrap();
+        assert_eq!((fmt[0].file.as_path(), fmt[0].line), (Path::new("q/double.py"), 3));
         assert!(
             parse_ruff(&out(
                 0,

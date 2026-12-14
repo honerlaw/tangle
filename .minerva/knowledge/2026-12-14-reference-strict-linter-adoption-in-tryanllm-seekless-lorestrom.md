@@ -32,12 +32,14 @@ seekless a2e8ee25c, lorestrom 0cf6261.
 - **Lost tightening.** seekless set pylint `max-statements = 30`; tangle keeps Ruff's default of 50.
   Its other thresholds (mccabe 12, max-args 6) were looser than the defaults and now fail.
 
-**Counts** (no run error and `external-config` clean in each, after the port):
+**Counts** (no run error and `external-config` clean in each, after the port). The seekless Ruff count
+includes 34 `ruff/format` findings, counted after fixing the format parser for Ruff 0.17. The
+baseline was taken before that fix.
 
 | Repository | Ruff | ty | Biome | Baseline |
 |---|---|---|---|---|
 | tryanllm | — | — | 137 | 139 (2 are new osv advisories) |
-| seekless | 49,603 | 5,112 | 60,991 | 116,211 (15.5 MB) |
+| seekless | 49,637 | 5,112 | 60,991 | 116,211 (15.5 MB) |
 | lorestrom | — | — | 5,236 | 5,236 |
 
 **What dominates.** Most findings come from rules no repository had on:

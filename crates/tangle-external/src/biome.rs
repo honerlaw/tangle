@@ -393,16 +393,7 @@ mod tests {
             "an exclusion names no rule"
         );
         for kind in EXCLUDED.iter().map(|(_, k, _)| *k) {
-            assert!(
-                [
-                    "contradiction",
-                    "formatter conflict",
-                    "environment ban",
-                    "duplicate of a tangle rule",
-                    "unstable"
-                ]
-                .contains(&kind)
-            );
+            assert!(owned::EXCLUSION_KINDS.contains(&kind), "{kind}");
         }
         for r in &rules().rules {
             let got = &cfg["linter"]["rules"][&r.group][&r.name];

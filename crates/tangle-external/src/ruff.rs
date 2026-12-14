@@ -354,10 +354,16 @@ mod tests {
             run.contains("select = [\"ALL\"]") && run.contains("preview = false"),
             "{run}"
         );
-        assert!(
-            run.contains("ignore = [\"D203\", \"D213\", \"COM812\", \"ISC001\"]"),
-            "{run}"
-        );
+        // Every stable rule except the exclusions, each of a known kind.
+        let doc: toml::Table = toml::from_str(&run).unwrap();
+        let ignore: Vec<&str> = doc["lint"]["ignore"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(ignore, EXCLUDED.iter().map(|(c, _, _)| *c).collect::<Vec<_>>());
+        assert!(EXCLUDED.iter().all(|(_, k, _)| owned::EXCLUSION_KINDS.contains(k)));
         assert!(
             run.contains("line-length = 100") && run.contains("quote-style = \"single\""),
             "{run}"

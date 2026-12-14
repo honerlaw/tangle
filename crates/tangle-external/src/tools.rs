@@ -473,12 +473,12 @@ fn unknown_flag(code: &str, message: &str) -> Option<String> {
     if !matches!(code, "TS5023" | "TS5025") {
         return None;
     }
+    // The first quoted token is the unknown option (a did-you-mean suggestion follows it). Only the
+    // `--` form is tangle's: a bare name is a tsconfig key the repository set itself.
+    let option = message.split('\'').nth(1)?;
     TSC_STRICT
         .iter()
-        .find(|(flag, _, _)| {
-            // tsc quotes the option as given: `'--x'`, or `'x'` from a tsconfig.
-            message.contains(&format!("'{flag}'")) || message.contains(&format!("'{}'", flag.trim_start_matches('-')))
-        })
+        .find(|(flag, _, _)| *flag == option)
         .map(|(flag, _, since)| {
             format!(
                 "this project's TypeScript does not know `{flag}`, which tangle passes to hold the strict profile: it needs TypeScript {since} or later (README, \"Upgrading to 2.0\")"
@@ -661,6 +661,7 @@ pub(crate) fn parse_rustfmt(out: &Output<'_>) -> Result<Vec<Raw>> {
 pub(crate) fn parse_clippy(out: &Output<'_>) -> Result<Vec<Raw>> {
     accept(out, &[0, 101], "cargo clippy")?;
     let mut raws = Vec::new();
+    let mut errors = false;
     for line in out.stdout.lines() {
         let Ok(msg) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
@@ -669,8 +670,10 @@ pub(crate) fn parse_clippy(out: &Output<'_>) -> Result<Vec<Raw>> {
             continue;
         }
         let m = &msg["message"];
-        if !matches!(m["level"].as_str(), Some("error" | "warning")) {
-            continue;
+        match m["level"].as_str() {
+            Some("error") => errors = true,
+            Some("warning") => {}
+            _ => continue,
         }
         let Some(span) = m["spans"]
             .as_array()
@@ -688,9 +691,11 @@ pub(crate) fn parse_clippy(out: &Output<'_>) -> Result<Vec<Raw>> {
             warning: false,
         });
     }
-    if out.code == Some(101) && raws.is_empty() {
+    // Lints run as warnings, so a failure without a compile error is a build that did not run (a
+    // build script, a proc macro): the crates past it went unchecked.
+    if out.code == Some(101) && !errors {
         bail!(
-            "cargo clippy failed without a diagnostic: {}",
+            "cargo clippy failed without a compile error, so some crates went unchecked: {}",
             tail(out.stderr, out.stdout)
         );
     }
@@ -770,6 +775,17 @@ mod tests {
         assert!(why.contains("TypeScript 5.6 or later"), "{why}");
         assert!(unknown_flag("TS5023", "Unknown compiler option '--fooBar'.").is_none());
         assert!(unknown_flag("TS2322", "Unknown compiler option '--strict'.").is_none());
+        // The suggestion is not the unknown option, and a tsconfig key is the repository's.
+        let why = unknown_flag(
+            "TS5025",
+            "Unknown compiler option '--strictBuiltinIteratorReturn'. Did you mean '--strictBindCallApply'?",
+        )
+        .unwrap();
+        assert!(
+            why.contains("`--strictBuiltinIteratorReturn`") && why.contains("5.6"),
+            "{why}"
+        );
+        assert!(unknown_flag("TS5023", "Unknown compiler option 'strictBuiltinIteratorReturn'.").is_none());
         // Every strict-family member is passed, not only `--strict`.
         let flags: Vec<&str> = TSC_STRICT.iter().map(|(f, _, _)| *f).collect();
         for member in ["--strictNullChecks", "--noImplicitAny", "--useUnknownInCatchVariables"] {

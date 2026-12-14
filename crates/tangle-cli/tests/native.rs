@@ -293,3 +293,73 @@ fn a_typescript_too_old_for_a_strict_flag_is_a_run_error_naming_the_version() {
         "{stderr}"
     );
 }
+
+const WORKSPACE: &str = "[workspace]\nmembers = [\"base\", \"app\"]\nresolver = \"3\"\n";
+const NARROW: &str = "//! Base.\n\n/// Narrows.\n#[must_use]\npub fn narrow(x: u32) -> u8 {\n    x as u8\n}\n";
+const APP: &str =
+    "//! App.\n\n/// Narrows twice.\n#[must_use]\npub fn twice(x: u64) -> u8 {\n    base::narrow(x as u32)\n}\n";
+
+#[test]
+fn a_crate_with_findings_does_not_hide_the_crates_that_depend_on_it() {
+    if !cargo_has("clippy") {
+        return;
+    }
+    let dir = project(
+        "native-dependents",
+        &[
+            ("tangle.toml", "[external.clippy]\n"),
+            ("Cargo.toml", WORKSPACE),
+            // A denial in Cargo's config would stop `base` before `app` is checked.
+            (".cargo/config.toml", "[build]\nrustflags = [\"-D\", \"warnings\"]\n"),
+            (
+                "base/Cargo.toml",
+                "[package]\nname = \"base\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("base/src/lib.rs", NARROW),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\n\n[dependencies]\nbase = { path = \"../base\" }\n",
+            ),
+            ("app/src/lib.rs", APP),
+        ],
+    );
+    let (found, code, stderr) = check(&dir, "clippy");
+    assert_eq!(code, Some(1), "{stderr}");
+    assert!(
+        has(&found, "clippy/cast_possible_truncation", "base/src/lib.rs"),
+        "{found:#?}"
+    );
+    assert!(
+        has(&found, "clippy/cast_possible_truncation", "app/src/lib.rs"),
+        "{found:#?}\n{stderr}"
+    );
+}
+
+#[test]
+fn a_build_that_does_not_run_is_a_run_error() {
+    if !cargo_has("clippy") {
+        return;
+    }
+    let dir = project(
+        "native-build-script",
+        &[
+            ("tangle.toml", "[external.clippy]\n"),
+            ("Cargo.toml", WORKSPACE),
+            (
+                "base/Cargo.toml",
+                "[package]\nname = \"base\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("base/src/lib.rs", NARROW),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2024\"\nbuild = \"build.rs\"\n\n[dependencies]\nbase = { path = \"../base\" }\n",
+            ),
+            ("app/build.rs", "fn main() {\n    panic!(\"no generator\");\n}\n"),
+            ("app/src/lib.rs", APP),
+        ],
+    );
+    let out = tangle(&dir, &["check", ".", "--no-baseline", "--only", "clippy"]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("went unchecked"), "{stderr}");
+}

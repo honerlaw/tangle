@@ -156,6 +156,8 @@ pub fn clippy(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     for group in CLIPPY_GROUPS {
         args.extend(["-W", group]);
     }
+    // Last, so a `-D warnings` from `.cargo/config.toml` rustflags cannot stop a crate.
+    args.extend(["-W", "warnings"]);
     clippy_scope(table)?
         .iter()
         .map(|r| {

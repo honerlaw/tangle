@@ -39,9 +39,15 @@ pub fn node(root: &Path, dir: &Path, bin: &str, pkg: &str) -> Result<Installed> 
         .map(|d| d.join("node_modules"))
         .find(|m| m.join(".bin").join(bin).exists() && m.join(pkg).join("package.json").is_file())
         .ok_or_else(|| {
+            let shim = upward(dir, root).any(|d| d.join("node_modules/.bin").join(bin).exists());
             anyhow!(
-                "{bin} is not installed for {} (no node_modules/.bin/{bin}): install the repository's dependencies (`npm ci` or `pnpm install --frozen-lockfile`)",
-                display_dir(dir, root)
+                "{bin} is not installed for {} ({}): install the repository's dependencies (`npm ci` or `pnpm install --frozen-lockfile`)",
+                display_dir(dir, root),
+                if shim {
+                    format!("node_modules/.bin/{bin} is there, but no node_modules beside it holds {pkg}")
+                } else {
+                    format!("no node_modules/.bin/{bin}")
+                }
             )
         })?;
     let manifest = modules.join(pkg).join("package.json");

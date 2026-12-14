@@ -558,7 +558,10 @@ disallowed-methods = ["std::process::exit"]
     publishing to crates.io; and `nursery`, which is unstable.
   - clippy reads only the `clippy.toml` tangle writes (thresholds at clippy's defaults);
     rustfmt only the `rustfmt.toml` tangle writes. `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`,
-    `CARGO_BUILD_RUSTFLAGS` and the `CLIPPY_*` variables do not reach a run.
+    `CARGO_BUILD_RUSTFLAGS` and the `CLIPPY_*` variables do not reach a run. Rust flags in
+    `.cargo/config.toml` are build configuration and still apply (a `--cfg` a build needs, say);
+    tangle passes `-W warnings` last, so a `-D warnings` there cannot stop a crate. A build that
+    does not run (a failing build script or proc macro) is a run error.
   - Neither clippy nor rustfmt has a stable per-path config, so their `[[exemptions]]` and
     tangle's `exclude` apply in `tangle check` only, like inline `tangle: allow` comments: an
     editor still shows those findings.

@@ -219,6 +219,39 @@ impl LanguageSession for PySession {
         Ok(extract::extract(&source, path.extension().is_some_and(|e| e == "pyi")))
     }
 
+    /// `__main__.py` (`python -m pkg`), `conftest.py` (pytest loads it), and the modules
+    /// `pyproject.toml` names as console scripts or entry points (`pkg.cli:main`).
+    fn entries(&self, project: &Project) -> Vec<LocalId> {
+        let mut out: Vec<LocalId> = (0..self.modules.len())
+            .filter(|&m| {
+                let name = self.modules[m].path.file_name().and_then(|n| n.to_str());
+                matches!(name, Some("__main__.py" | "conftest.py"))
+            })
+            .collect();
+        for f in project.files() {
+            if f.file_name().is_none_or(|n| n != "pyproject.toml") {
+                continue;
+            }
+            let Ok(text) = project.read(f) else { continue };
+            let Ok(doc) = text.parse::<toml::Table>() else { continue };
+            let Some(proj) = doc.get("project").and_then(toml::Value::as_table) else {
+                continue;
+            };
+            let mut tables: Vec<&toml::Table> = ["scripts", "gui-scripts"]
+                .iter()
+                .filter_map(|k| proj.get(*k).and_then(toml::Value::as_table))
+                .collect();
+            if let Some(groups) = proj.get("entry-points").and_then(toml::Value::as_table) {
+                tables.extend(groups.values().filter_map(toml::Value::as_table));
+            }
+            for target in tables.iter().flat_map(|t| t.values()).filter_map(toml::Value::as_str) {
+                let module = target.split(':').next().unwrap_or_default().trim();
+                out.extend(self.by_name.get(module).into_iter().flatten());
+            }
+        }
+        out
+    }
+
     fn resolve(&self, from: LocalId, import: &Import) -> Resolution {
         let ImportSpec::Dotted { module, level, name } = &import.spec else {
             return Resolution::Ignore;

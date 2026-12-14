@@ -47,7 +47,26 @@ pub fn extract(source: &str, stub: bool) -> FileFacts {
         },
     );
     facts.complexity = tangle_core::complexity(tree.root_node(), BRANCHES);
+    facts.entry = runs_as_script(tree.root_node(), source.as_bytes());
     facts
+}
+
+/// A top-level `if __name__ == "__main__":` guard: the file is meant to be run directly.
+fn runs_as_script(root: Node<'_>, src: &[u8]) -> bool {
+    let mut cursor = root.walk();
+    root.named_children(&mut cursor)
+        .filter(|n| n.kind() == "if_statement")
+        .filter_map(|n| n.child_by_field_name("condition"))
+        .any(|c| {
+            let text: String = c
+                .utf8_text(src)
+                .unwrap_or_default()
+                .chars()
+                .filter(|ch| !ch.is_whitespace())
+                .map(|ch| if ch == '\'' { '"' } else { ch })
+                .collect();
+            text == "__name__==\"__main__\"" || text == "\"__main__\"==__name__"
+        })
 }
 
 struct Walker<'a> {
@@ -89,6 +108,8 @@ impl Walker<'_> {
             span: Span::from_node_in(&node, self.src),
             binding: if ctx.module_level { binding } else { None },
             report_unresolved: true,
+            reexport: false,
+            side_effect: false,
         });
     }
 

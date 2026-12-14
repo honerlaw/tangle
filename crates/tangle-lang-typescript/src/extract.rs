@@ -3,7 +3,7 @@
 use crate::tsconfig::Elision;
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
-use tangle_core::{Binding, EdgeKind, FileFacts, Import, ImportSpec, Span};
+use tangle_core::{Binding, EdgeKind, ExportDecl, FileFacts, Import, ImportSpec, Span};
 use tree_sitter::{Node, Parser};
 
 /// Which grammar parses a file, and how its imports are emitted.
@@ -52,6 +52,8 @@ struct Raw {
     kind: Option<EdgeKind>,
     binding: Option<Binding>,
     span: Span,
+    /// `import './x'`: runs the module, uses none of its exports.
+    side_effect: bool,
 }
 
 /// How a local name is used in the file.
@@ -138,6 +140,8 @@ pub fn extract(source: &str, dialect: Dialect) -> FileFacts {
         raws: Vec::new(),
         defined: BTreeSet::new(),
         exported: HashMap::new(),
+        exports: Vec::new(),
+        clause_exports: Vec::new(),
         usage: HashMap::new(),
         default_local: None,
         decorated: false,
@@ -160,9 +164,14 @@ struct Extractor<'s> {
     defined: BTreeSet<String>,
     /// Local name → names it is exported under (`export { a as b }`), and whether that export is type-only.
     exported: HashMap<String, Vec<(String, bool)>>,
+    /// Names exported from this file's own declarations (`export function a`, `export default`).
+    exports: Vec<ExportDecl>,
+    /// `export { local as alias }` without `from`: an export of this file's own only when
+    /// `local` is not an import (settled in `finish`).
+    clause_exports: Vec<(String, ExportDecl)>,
     usage: HashMap<String, Usage>,
-    /// `export default <identifier>`.
-    default_local: Option<String>,
+    /// `export default <identifier>`, and where it is written.
+    default_local: Option<(String, Span)>,
     /// The file uses decorators (relevant under `emitDecoratorMetadata`).
     decorated: bool,
 }
@@ -225,6 +234,7 @@ impl Extractor<'_> {
                 kind: explicit,
                 binding: None,
                 span: self.span(*req),
+                side_effect: false,
             });
             return;
         }
@@ -243,6 +253,7 @@ impl Extractor<'_> {
                 kind: Some(EdgeKind::Runtime),
                 binding: None,
                 span: self.span(source_node),
+                side_effect: true,
             });
             return;
         };
@@ -257,6 +268,7 @@ impl Extractor<'_> {
                     kind: explicit,
                     binding: None,
                     span: self.span(part),
+                    side_effect: false,
                 }),
                 "namespace_import" => {
                     let mut nc = part.walk();
@@ -268,6 +280,7 @@ impl Extractor<'_> {
                         kind: explicit,
                         binding: None,
                         span: self.span(part),
+                        side_effect: false,
                     });
                 }
                 "named_imports" => {
@@ -296,6 +309,7 @@ impl Extractor<'_> {
                             kind,
                             binding: None,
                             span: self.span(spec),
+                            side_effect: false,
                         });
                     }
                 }
@@ -318,77 +332,7 @@ impl Extractor<'_> {
         let source = stmt.child_by_field_name("source");
 
         if let Some(source_node) = source {
-            // Re-export from another module: `export { a as b } from`, `export * from`, `export * as ns from`.
-            let Some(spec) = self.string(source_node) else {
-                return;
-            };
-            let base_kind = if type_only {
-                EdgeKind::TypeOnly
-            } else {
-                EdgeKind::Runtime
-            };
-            let mut any = false;
-            for child in &children {
-                match child.kind() {
-                    "export_clause" => {
-                        let mut c = child.walk();
-                        let specs: Vec<Node<'_>> = child
-                            .named_children(&mut c)
-                            .filter(|s| s.kind() == "export_specifier")
-                            .collect();
-                        for s in specs {
-                            let Some(name) = s.child_by_field_name("name").map(|n| self.name(n)) else {
-                                continue;
-                            };
-                            let alias = s
-                                .child_by_field_name("alias")
-                                .map(|a| self.name(a))
-                                .unwrap_or_else(|| name.clone());
-                            let kind = if Self::has_child(s, "type") {
-                                EdgeKind::TypeOnly
-                            } else {
-                                base_kind
-                            };
-                            self.raws.push(Raw {
-                                specifier: spec.clone(),
-                                symbol: Some(name),
-                                local: None,
-                                kind: Some(kind),
-                                binding: Some(Binding::Name(alias)),
-                                span: self.span(s),
-                            });
-                            any = true;
-                        }
-                    }
-                    "namespace_export" => {
-                        let mut c = child.walk();
-                        let alias = child
-                            .named_children(&mut c)
-                            .find(|n| n.kind() != "*")
-                            .map(|n| self.name(n));
-                        self.raws.push(Raw {
-                            specifier: spec.clone(),
-                            symbol: None,
-                            local: None,
-                            kind: Some(base_kind),
-                            binding: alias.map(Binding::Name),
-                            span: self.span(*child),
-                        });
-                        any = true;
-                    }
-                    _ => {}
-                }
-            }
-            if !any && Self::has_child(stmt, "*") {
-                self.raws.push(Raw {
-                    specifier: spec,
-                    symbol: None,
-                    local: None,
-                    kind: Some(base_kind),
-                    binding: Some(Binding::Glob),
-                    span: self.span(source_node),
-                });
-            }
+            self.reexport_from(stmt, source_node, &children, type_only);
             return;
         }
 
@@ -396,38 +340,273 @@ impl Extractor<'_> {
             self.declaration(decl);
             if is_default {
                 self.defined.insert("default".into());
+                self.export_default(stmt);
+            } else {
+                let mut names = Vec::new();
+                self.declared(decl, &mut names);
+                self.exports.extend(names);
             }
             return;
         }
-        for child in &children {
-            if child.kind() == "export_clause" {
-                let mut c = child.walk();
-                let specs: Vec<Node<'_>> = child
-                    .named_children(&mut c)
-                    .filter(|s| s.kind() == "export_specifier")
-                    .collect();
-                for s in specs {
-                    let Some(local) = s.child_by_field_name("name").map(|n| self.name(n)) else {
-                        continue;
-                    };
-                    let alias = s
-                        .child_by_field_name("alias")
-                        .map(|a| self.name(a))
-                        .unwrap_or_else(|| local.clone());
-                    let ty = type_only || Self::has_child(s, "type");
-                    self.exported.entry(local).or_default().push((alias, ty));
-                }
-            }
+        for child in children.iter().filter(|c| c.kind() == "export_clause") {
+            self.local_export_clause(*child, type_only);
         }
         if is_default {
-            match stmt.child_by_field_name("value") {
-                Some(v) if v.kind() == "identifier" => self.default_local = Some(self.text(v)),
-                Some(v) => {
-                    self.declaration(v);
-                    self.defined.insert("default".into());
+            self.export_default_value(stmt);
+        }
+    }
+
+    /// Re-export from another module: `export { a as b } from`, `export * from`, `export * as ns from`.
+    fn reexport_from(&mut self, stmt: Node<'_>, source_node: Node<'_>, children: &[Node<'_>], type_only: bool) {
+        let Some(spec) = self.string(source_node) else {
+            return;
+        };
+        let base_kind = if type_only {
+            EdgeKind::TypeOnly
+        } else {
+            EdgeKind::Runtime
+        };
+        let mut any = false;
+        for child in children {
+            match child.kind() {
+                "export_clause" => any |= self.reexport_clause(*child, &spec, base_kind),
+                "namespace_export" => {
+                    let mut c = child.walk();
+                    let alias = child
+                        .named_children(&mut c)
+                        .find(|n| n.kind() != "*")
+                        .map(|n| self.name(n));
+                    self.raws.push(Raw {
+                        specifier: spec.clone(),
+                        symbol: None,
+                        local: None,
+                        kind: Some(base_kind),
+                        binding: alias.map(Binding::Name),
+                        span: self.span(*child),
+                        side_effect: false,
+                    });
+                    any = true;
                 }
-                None => {
-                    self.defined.insert("default".into());
+                _ => {}
+            }
+        }
+        if !any && Self::has_child(stmt, "*") {
+            self.raws.push(Raw {
+                specifier: spec,
+                symbol: None,
+                local: None,
+                kind: Some(base_kind),
+                binding: Some(Binding::Glob),
+                span: self.span(source_node),
+                side_effect: false,
+            });
+        }
+    }
+
+    /// The names of `export { a as b } from`; whether there were any.
+    fn reexport_clause(&mut self, clause: Node<'_>, spec: &str, base_kind: EdgeKind) -> bool {
+        let mut c = clause.walk();
+        let specs: Vec<Node<'_>> = clause
+            .named_children(&mut c)
+            .filter(|s| s.kind() == "export_specifier")
+            .collect();
+        let mut any = false;
+        for s in specs {
+            let Some(name) = s.child_by_field_name("name").map(|n| self.name(n)) else {
+                continue;
+            };
+            let alias = s
+                .child_by_field_name("alias")
+                .map(|a| self.name(a))
+                .unwrap_or_else(|| name.clone());
+            let kind = if Self::has_child(s, "type") {
+                EdgeKind::TypeOnly
+            } else {
+                base_kind
+            };
+            self.raws.push(Raw {
+                specifier: spec.to_string(),
+                symbol: Some(name),
+                local: None,
+                kind: Some(kind),
+                binding: Some(Binding::Name(alias)),
+                span: self.span(s),
+                side_effect: false,
+            });
+            any = true;
+        }
+        any
+    }
+
+    /// `export { local as alias }` without `from`.
+    fn local_export_clause(&mut self, clause: Node<'_>, type_only: bool) {
+        let mut c = clause.walk();
+        let specs: Vec<Node<'_>> = clause
+            .named_children(&mut c)
+            .filter(|s| s.kind() == "export_specifier")
+            .collect();
+        for s in specs {
+            let Some(local) = s.child_by_field_name("name").map(|n| self.name(n)) else {
+                continue;
+            };
+            let alias_node = s.child_by_field_name("alias");
+            let alias = alias_node.map(|a| self.name(a)).unwrap_or_else(|| local.clone());
+            let ty = type_only || Self::has_child(s, "type");
+            let decl = ExportDecl {
+                name: alias.clone(),
+                type_only: ty,
+                span: self.span(alias_node.or_else(|| s.child_by_field_name("name")).unwrap_or(s)),
+                uses: Vec::new(),
+            };
+            self.clause_exports.push((local.clone(), decl));
+            self.exported.entry(local).or_default().push((alias, ty));
+        }
+    }
+
+    /// `export default <value>`: an identifier is settled in `finish`, anything else defines it here.
+    fn export_default_value(&mut self, stmt: Node<'_>) {
+        match stmt.child_by_field_name("value") {
+            Some(v) if v.kind() == "identifier" => self.default_local = Some((self.text(v), self.default_span(stmt))),
+            Some(v) => {
+                self.declaration(v);
+                self.defined.insert("default".into());
+                self.export_default(stmt);
+            }
+            None => {
+                self.defined.insert("default".into());
+                self.export_default(stmt);
+            }
+        }
+    }
+
+    /// Where `export default` is written: its `default` keyword.
+    fn default_span(&self, stmt: Node<'_>) -> Span {
+        let mut c = stmt.walk();
+        let at = stmt.children(&mut c).find(|n| n.kind() == "default").unwrap_or(stmt);
+        self.span(at)
+    }
+
+    fn export_default(&mut self, stmt: Node<'_>) {
+        self.exports.push(ExportDecl {
+            name: "default".into(),
+            type_only: false,
+            span: self.default_span(stmt),
+            uses: Vec::new(),
+        });
+    }
+
+    /// The names an exported declaration introduces, at their identifiers.
+    fn declared(&self, node: Node<'_>, out: &mut Vec<ExportDecl>) {
+        let ty = matches!(node.kind(), "interface_declaration" | "type_alias_declaration");
+        match node.kind() {
+            "function_declaration"
+            | "generator_function_declaration"
+            | "function_signature"
+            | "class_declaration"
+            | "abstract_class_declaration"
+            | "class"
+            | "interface_declaration"
+            | "type_alias_declaration"
+            | "enum_declaration"
+            | "internal_module"
+            | "module" => {
+                if let Some(name) = node.child_by_field_name("name") {
+                    out.push(ExportDecl {
+                        name: self.name(name),
+                        type_only: ty,
+                        span: self.span(name),
+                        uses: self.signature_types(node),
+                    });
+                }
+            }
+            "lexical_declaration" | "variable_declaration" => {
+                let mut c = node.walk();
+                for d in node
+                    .named_children(&mut c)
+                    .filter(|d| d.kind() == "variable_declarator")
+                {
+                    if let Some(name) = d.child_by_field_name("name") {
+                        let at = out.len();
+                        self.pattern_exports(name, out);
+                        if name.kind() == "identifier"
+                            && let Some(e) = out.get_mut(at)
+                        {
+                            e.uses = self.signature_types(d);
+                        }
+                    }
+                }
+            }
+            "ambient_declaration" => {
+                let mut c = node.walk();
+                for inner in node.named_children(&mut c) {
+                    self.declared(inner, out);
+                }
+            }
+            _ => {}
+        }
+    }
+
+    /// The type names a function, class or variable declaration shows its users: everywhere in
+    /// the declaration except function bodies (a parameter or return type, a class member's type,
+    /// a variable's annotation or initializer). When the export is used, so are those exported
+    /// types — knip's rule; a type alias or interface does not pass its own uses on.
+    fn signature_types(&self, node: Node<'_>) -> Vec<String> {
+        if !matches!(
+            node.kind(),
+            "function_declaration"
+                | "generator_function_declaration"
+                | "function_signature"
+                | "class_declaration"
+                | "abstract_class_declaration"
+                | "class"
+                | "variable_declarator"
+        ) {
+            return Vec::new();
+        }
+        let own = node.child_by_field_name("name").map(|n| n.id());
+        let mut parts: Vec<Node<'_>> = vec![node];
+        let mut names = Vec::new();
+        while let Some(n) = parts.pop() {
+            if n.kind() == "statement_block" || Some(n.id()) == own {
+                continue;
+            }
+            if n.kind() == "type_identifier" {
+                names.push(self.text(n));
+                continue;
+            }
+            let mut c = n.walk();
+            parts.extend(n.named_children(&mut c));
+        }
+        names.sort();
+        names.dedup();
+        names
+    }
+
+    /// `export const { a, b: c } = …` exports `a` and `c`.
+    fn pattern_exports(&self, node: Node<'_>, out: &mut Vec<ExportDecl>) {
+        match node.kind() {
+            "identifier" | "shorthand_property_identifier_pattern" => out.push(ExportDecl {
+                name: self.text(node),
+                type_only: false,
+                span: self.span(node),
+                uses: Vec::new(),
+            }),
+            // `a = fallback` / `{ a = fallback }`: only the left side is bound.
+            "assignment_pattern" | "object_assignment_pattern" => {
+                if let Some(left) = node.child_by_field_name("left") {
+                    self.pattern_exports(left, out);
+                }
+            }
+            _ => {
+                let key = (node.kind() == "pair_pattern")
+                    .then(|| node.child_by_field_name("key"))
+                    .flatten();
+                let mut c = node.walk();
+                for child in node.named_children(&mut c) {
+                    if key.is_some_and(|k| k.id() == child.id()) {
+                        continue;
+                    }
+                    self.pattern_exports(child, out);
                 }
             }
         }
@@ -596,16 +775,29 @@ impl Extractor<'_> {
             kind: Some(kind),
             binding: None,
             span: self.span(first),
+            side_effect: false,
         })
     }
 
-    fn finish(mut self, dialect: Dialect) -> FileFacts {
-        let imported: BTreeSet<String> = self.raws.iter().filter_map(|r| r.local.clone()).collect();
-        if let Some(local) = self.default_local.take() {
+    /// Which exports name this file's own bindings, now that every import is known.
+    fn settle_local_exports(&mut self, imported: &BTreeSet<String>) {
+        if let Some((local, span)) = self.default_local.take() {
             if imported.contains(&local) {
                 self.exported.entry(local).or_default().push(("default".into(), false));
             } else {
                 self.defined.insert("default".into());
+                self.exports.push(ExportDecl {
+                    name: "default".into(),
+                    type_only: false,
+                    span,
+                    uses: Vec::new(),
+                });
+            }
+        }
+        // `export { a as b }` exports this file's own `a`; of an import, it only passes it on.
+        for (local, decl) in std::mem::take(&mut self.clause_exports) {
+            if !imported.contains(&local) {
+                self.exports.push(decl);
             }
         }
         // `export { impl as run }` of a local definition defines `run` here.
@@ -614,6 +806,11 @@ impl Extractor<'_> {
                 self.defined.extend(aliases.iter().map(|(a, _)| a.clone()));
             }
         }
+    }
+
+    fn finish(mut self, dialect: Dialect) -> FileFacts {
+        let imported: BTreeSet<String> = self.raws.iter().filter_map(|r| r.local.clone()).collect();
+        self.settle_local_exports(&imported);
         // Untagged imports take their kind from usage unless the compiler preserves them.
         let infer =
             dialect.typescript && !dialect.elision.preserve && !(dialect.elision.decorator_metadata && self.decorated);
@@ -658,13 +855,36 @@ impl Extractor<'_> {
                     span: raw.span,
                     binding,
                     report_unresolved: true,
+                    // `export … from`: the only raws that carry a binding of their own.
+                    reexport: raw.binding.is_some(),
+                    side_effect: raw.side_effect,
                 });
             }
         }
+        // One export per name: overloads and merged declarations (`const K` + `type K`) are one
+        // binding, at its first declaration, a value when any declaration is.
+        self.exports
+            .sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.span.cmp(&b.span)));
+        self.exports.dedup_by(|later, first| {
+            let same = later.name == first.name;
+            if same {
+                first.type_only &= later.type_only;
+                first.uses.append(&mut later.uses);
+            }
+            same
+        });
+        for e in &mut self.exports {
+            e.uses.sort();
+            e.uses.dedup();
+        }
+        self.exports
+            .sort_by(|a, b| a.span.cmp(&b.span).then_with(|| a.name.cmp(&b.name)));
         FileFacts {
             imports,
             defined: self.defined,
+            exports: self.exports,
             complexity: 0,
+            entry: false,
         }
     }
 }
@@ -743,6 +963,56 @@ function g(e: E.Thing): F { return null as unknown as F; }
             "a re-exported import is a value use"
         );
         assert!(facts.defined.contains("e") && facts.defined.contains("f") && facts.defined.contains("default"));
+    }
+
+    fn exports(src: &str) -> Vec<(String, bool)> {
+        extract(src, Dialect::for_extension("ts"))
+            .exports
+            .into_iter()
+            .map(|e| (e.name, e.type_only))
+            .collect()
+    }
+
+    #[test]
+    fn exports_are_own_declarations_not_reexports() {
+        let got = exports(
+            "export { a as b } from './a';\nexport * from './c';\nimport { d } from './d';\nexport { d };\n\
+             export const e = 1, { g, h: i } = o;\nexport type T = 1;\nexport interface I {}\n\
+             function j() {}\nexport { j as k, j };\nexport default function f() {}\n",
+        );
+        assert_eq!(
+            got,
+            [
+                ("e", false),
+                ("g", false),
+                ("i", false),
+                ("T", true),
+                ("I", true),
+                ("k", false),
+                ("j", false),
+                ("default", false)
+            ]
+            .map(|(n, t)| (n.to_string(), t))
+        );
+        // `export default <local>` exports `default`; of an import, it only passes it on.
+        assert_eq!(
+            exports("const a = 1;\nexport default a;\n"),
+            [("default".to_string(), false)]
+        );
+        assert!(exports("import a from './a';\nexport default a;\n").is_empty());
+        let reexports: Vec<bool> = extract(
+            "export { a } from './a';\nimport { b } from './b';\nexport { b };\n",
+            Dialect::for_extension("ts"),
+        )
+        .imports
+        .iter()
+        .map(|i| i.reexport)
+        .collect();
+        assert_eq!(
+            reexports,
+            [true, false],
+            "an import that is also re-exported is still a use"
+        );
     }
 
     fn dialect(ext: &str, f: impl FnOnce(&mut Dialect)) -> Dialect {

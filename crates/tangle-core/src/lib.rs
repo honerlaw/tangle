@@ -13,6 +13,7 @@ pub mod exempt;
 pub mod finding;
 pub mod language;
 pub mod model;
+pub mod npm;
 pub mod output;
 pub mod project;
 pub mod workspace;
@@ -23,8 +24,10 @@ pub use complexity::complexity;
 pub use config::Config;
 pub use finding::{Finding, RelatedLocation, Rule, RuleContext, RuleInfo, Severity, covered, fingerprint, run_rules};
 pub use language::{
-    Binding, FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Resolution,
+    Binding, ExportDecl, FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Resolution,
 };
-pub use model::{Diagnostic, Edge, EdgeKind, ExternalImport, Graph, Module, ModuleId, Site, Span, WHOLE_MODULE};
+pub use model::{
+    Diagnostic, Edge, EdgeKind, ExportBinding, ExternalImport, Graph, Module, ModuleId, Site, Span, WHOLE_MODULE,
+};
 pub use project::Project;
 pub use workspace::Workspace;

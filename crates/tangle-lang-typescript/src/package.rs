@@ -44,6 +44,38 @@ pub fn entry_targets(manifest: &Value, sub: &str) -> Vec<String> {
     out
 }
 
+/// Every file a package's manifest points at: each `exports` target (every subpath and
+/// condition), `main`, `module`, `types`, `typings` and `bin`, then each path its `scripts` name.
+pub fn all_targets(manifest: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    if let Some(exports) = manifest.get("exports") {
+        leaves(exports, &mut out);
+    }
+    for field in ["main", "module", "types", "typings", "bin"] {
+        if let Some(v) = manifest.get(field) {
+            leaves(v, &mut out);
+        }
+    }
+    if let Some(Value::Object(scripts)) = manifest.get("scripts") {
+        for command in scripts.values().filter_map(Value::as_str) {
+            out.extend(tangle_core::npm::script_paths(command));
+        }
+    }
+    // A subpath pattern has one `*` (Node's rule); scripts' globs are not targets.
+    out.retain(|t| t.matches('*').count() <= 1);
+    out
+}
+
+/// Every string in a JSON value.
+fn leaves(v: &Value, out: &mut Vec<String>) {
+    match v {
+        Value::String(s) => out.push(s.clone()),
+        Value::Array(items) => items.iter().for_each(|i| leaves(i, out)),
+        Value::Object(map) => map.values().for_each(|i| leaves(i, out)),
+        _ => {}
+    }
+}
+
 fn collect(v: &Value, star: Option<&str>, out: &mut Vec<String>) {
     match v {
         Value::String(s) => out.push(match star {

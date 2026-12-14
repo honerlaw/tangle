@@ -117,3 +117,104 @@ Approach unchanged. The performance success criterion becomes:
   the files it selects, so a file selected by three shape rules is parsed three times.
 - Noted for later, not in this unit: a per-run parse cache shared by the shape rules (it does not
   help one rule alone), and skipping files marked `@generated` by default.
+
+## Replan 2026-12-13 — peer dependencies come from the committed lockfile
+
+**Original plan:** `unused-dependency` reads manifests only. A declared dependency counts as used
+when a module imports it, a script runs it, a JSON config names it, or it is the `@types/` of a
+used package. Anything else used only by a tool is a cited exemption.
+
+**What changed:** run against knip 6.x on scratch copies, every extra tangle `unused-dependency`
+finding was a dependency nothing imports that is a peer dependency of a package the code does
+use. There were 17 on lorestrom 0cf6261, for example `@mantine/core` (a peer of
+`@blocknote/mantine`), `yjs` (of `@blocknote/core`), `jiti` (of `eslint`) and `graphology-types`
+(of `graphology`). There were 6 on tryanllm: `react-native-screens`,
+`react-native-safe-area-context`, `react-native-web`, `react-dom`, `expo-constants` and
+`expo-linking`, each a peer of `expo-router`. knip finds peers by reading installed manifests.
+These findings are not true positives, so the knip-parity criterion ("otherwise tangle is
+fixed") failed. Exemptions would not have fixed it cleanly:
+- a path-wide exemption on a manifest hides that manifest's real unused dependencies;
+- lorestrom would need more than the five exemptions the adoption criterion allows.
+
+**New plan:** add one usage source. A declared dependency is used when it is a peer dependency
+of a used dependency, where "used" includes peers of peers and optional peers. Peers are read
+from the committed lockfile, never `node_modules`, so the result is still the same whether the
+project is installed or not: the reason behind the owner's manifests-only decision and
+`2026-11-29-pattern-dependency-graph-must-not-depend-on-build-state`.
+- `package-lock.json` and `npm-shrinkwrap.json` (v2/v3): the copy Node would load is found from
+  the package's directory, through `node_modules/<dep>` of each parent, up to the lockfile.
+- `pnpm-lock.yaml` (v6–v9): the version comes from the importer, then `packages["name@version"]`
+  supplies its `peerDependencies`. It is parsed with tangle-select's YAML reader.
+- Only project files are read, so a gitignored lockfile is ignored.
+- With no lockfile, or with yarn, there is no peer source. The README documents this gap.
+- A stale lockfile errs only toward "used".
+
+Skeptic (fresh context): ACCEPT-WITH-CHANGES. Folded:
+- the bullet is reworded rather than reversed;
+- Node-style and importer-version lookup replaces a name-wide union;
+- peers of peers only, never ordinary dependencies;
+- "used" is decided over every source before peers are followed;
+- optional peers count, documented;
+- only lockfiles that are project files are read;
+- two-sided and hoisted-versus-nested tests.
+
+It also asked to reuse `install.rs`'s lockfile functions. Those return one version for a tool
+and cannot list peers, so the fold shares their YAML reader (`tangle_select::doc`) instead.
+
+After the change: tryanllm's tangle findings equal knip's in-scope findings. lorestrom's 5
+extras are:
+- 3 that lorestrom's knip config ignores with a stated tool use;
+- `expo-system-ui`, used through Expo;
+- 1 true positive.
+
+## Replan 2026-12-13 — knip parity: dependency findings knip infers from a framework config key
+
+### Original plan
+Success criterion "Unused code, knip parity": on scratch copies of tryanllm and lorestrom, every
+knip finding of the kinds this unit covers (files, exports, types, dependencies, unlisted) is
+reported by tangle (knip ⊆ tangle). Every tangle finding knip does not report is listed in the
+scratchpad and is a true positive — otherwise tangle is fixed. Non-goal: "knip's plugin system
+beyond the automatic entries and usage sources listed above."
+
+### What changed
+The completion Verifier found the criterion and the non-goal disagree on one package, both ways.
+On tryanllm, knip 6.56.0 reports `expo-system-ui` as `unlisted` in `apps/web/app.json`, and tangle
+does not. On lorestrom, tangle reports `expo-system-ui` as an unused dependency of apps/app, and
+knip does not. knip's Expo plugin adds `expo-system-ui` whenever app.json sets `userInterfaceStyle`
+and targets Android, or iOS with `backgroundColor` set (`knip/dist/plugins/expo/helpers.js`). The value is `"automatic"`, not a package
+name, so no source tangle reads names the package: no import, no script, no config string and no
+lockfile peer. Proof that the plugin is the cause (raw outputs in the session's `knip-raw/`):
+- tryanllm, knip 6.56.0, default config: `unlisted` `expo-system-ui`, plus `binaries` `doppler`. With
+  `apps/web` set to `expo: false`, only `doppler` remains.
+- lorestrom, its pinned knip 6.45.1, with its own `knip.config.ts` edited in place to remove
+  `ignoreDependencies`: exactly `@expo-google-fonts/inter`, `react-native-web` and `squawk-cli`,
+  which are also tangle's three tool-used findings. With `apps/app` set to `expo: false` as well,
+  knip also reports `expo-system-ui` (and `expo-font`, `expo-splash-screen`, which tangle credits
+  from app.json's plugin strings).
+Making tangle pass would mean a table mapping config keys to packages, which is the declared
+non-goal. Skeptic: ACCEPT-WITH-CHANGES. It tightened the carve-out, corrected an earlier run made
+with a substitute config file (it also listed that config file as unused), named knip's issue
+types, and asked for a README note covering both directions.
+
+### New plan
+The knip-parity criterion reads: on scratch copies of tryanllm and lorestrom, every knip finding
+of the types `files`, `exports`, `types`, `dependencies`, `devDependencies` and `unlisted` (not
+`binaries`) is reported by tangle. Every tangle finding knip does not report is a true positive,
+or it is tangle fixed. The one exception is a dependency finding (`dependencies`, `devDependencies`,
+`unlisted`) for a package whose name appears nowhere tangle reads: no import, no `scripts` command,
+no whole string value in a JSON config, no `types` entry and no lockfile peer. A config key and
+value imply the name instead, such as Expo's `userInterfaceStyle`. The exception holds only when a
+knip run with that plugin disabled shows the finding change, and both raw outputs are saved.
+Findings about files, exports and types never qualify. Each exception is named in a replan: today
+only `expo-system-ui`. A new one needs its own replan.
+
+Consumer dispositions:
+- tryanllm declares `expo-system-ui` in apps/web with `npx expo install`, in its
+  strict-static-analysis unit.
+- lorestrom keeps the package and holds tangle's finding with an exemption citing app.json's
+  `userInterfaceStyle`. The proposal already makes "anything else used only by a tool" a cited
+  exemption.
+
+tangle's code does not change. The README states both directions: a dependency implied only by
+framework config is never counted as used, so it needs a cited exemption. tangle also never
+reports it as undeclared.

@@ -7,6 +7,17 @@ exclude = ["crates/*/tests/fixtures/**"]
 [rules.cognitive-complexity]
 paths = ["crates", "scripts"]
 exclude = ["**/tests/**"]
+# Unused files, exports and npm dependencies. Scripts, and the scripts work records keep, run
+# from the command line and CI.
+[rules.unused-file]
+entries = ["scripts/**", ".minerva/**"]
+
+[rules.unused-export]
+
+[rules.unused-dependency]
+
+[rules.undeclared-dependency]
+
 [external.rustfmt]
 
 [external.clippy]
@@ -25,3 +36,8 @@ exclude = ["**/tests/**"]
 rule = "trufflehog/SentryToken"
 path = "crates/tangle-external/catalog/checkov-*.txt"
 reason = "permanent: random sha256 hash lines match a detector pattern (.minerva/knowledge/2026-12-03-decision-outside-tools-are-pinned-by-tangle-and-strict-by-tangle.md)"
+
+[[exemptions]]
+rule = "unused-dependency"
+path = "tools/release/package.json"
+reason = "permanent: release.yml runs semantic-release from this package and the root .releaserc.json names its plugins, outside what the rule reads (.minerva/knowledge/2026-12-05-decision-releases-are-cut-by-semantic-release-on-merge-to-main.md)"

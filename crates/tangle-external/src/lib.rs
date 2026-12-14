@@ -28,15 +28,21 @@
 //! each is a run error. With any tool configured, `external-coverage` holds every file a
 //! catalog tool lints to an enabled one.
 
+pub mod biome;
 pub mod catalog;
 pub mod directives;
 pub mod install;
 pub mod kustomize;
 pub mod outside;
+pub mod owned;
+pub mod ruff;
 pub mod squawk;
+pub mod sync;
 pub mod tools;
+pub mod ty;
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -52,8 +58,19 @@ pub struct External {
     kustomize: Option<toml::Table>,
     /// Whether `external-coverage` runs (`--only` may leave it out).
     coverage: bool,
+    /// Whether `external-config` runs: a tool tangle owns is enabled and `--only` keeps it.
+    owned_config: bool,
+    /// The config, for the tools tangle owns: its excludes and exemptions go into their configs.
+    config: Config,
     jobs: usize,
 }
+
+pub const CONFIG: RuleInfo = RuleInfo {
+    id: "external-config",
+    summary: "no lint-config file or repository install of a tool tangle owns disagrees with what tangle runs",
+    default_severity: Severity::Error,
+    options: &[],
+};
 
 pub const COVERAGE: RuleInfo = RuleInfo {
     id: "external-coverage",
@@ -80,7 +97,11 @@ pub fn fetched_tools(config: &Config) -> Vec<String> {
 }
 
 fn tool_named(name: &str) -> Option<&'static Tool> {
-    NATIVE.iter().chain(outside::OUTSIDE).find(|t| t.name == name)
+    NATIVE
+        .iter()
+        .chain(sync::OWNED_TOOLS)
+        .chain(outside::OUTSIDE)
+        .find(|t| t.name == name)
 }
 
 /// The tools `[external.<name>]` sections enable. `jobs` is the pool width; `only` (the
@@ -99,7 +120,12 @@ pub fn from_config(config: &Config, jobs: usize, only: &[String]) -> Result<Exte
             continue;
         }
         let Some(tool) = tool_named(name) else {
-            let mut known: Vec<&str> = NATIVE.iter().chain(outside::OUTSIDE).map(|t| t.name).collect();
+            let mut known: Vec<&str> = NATIVE
+                .iter()
+                .chain(sync::OWNED_TOOLS)
+                .chain(outside::OUTSIDE)
+                .map(|t| t.name)
+                .collect();
             known.push("kustomize");
             known.sort_unstable();
             bail!("[external.{name}]: unknown tool (known: {})", known.join(", "));
@@ -117,6 +143,8 @@ pub fn from_config(config: &Config, jobs: usize, only: &[String]) -> Result<Exte
         configured,
         kustomize,
         coverage: any && wanted(&[COVERAGE.id]),
+        owned_config: sync::OWNED.iter().any(|t| config.external.contains_key(*t)) && wanted(&[CONFIG.id]),
+        config: config.clone(),
         jobs: jobs.max(1),
     })
 }
@@ -135,6 +163,9 @@ impl Rule for External {
             .collect();
         if self.coverage {
             infos.push(COVERAGE);
+        }
+        if self.owned_config {
+            infos.push(CONFIG);
         }
         infos
     }
@@ -155,13 +186,20 @@ impl Rule for External {
             files: ws.files(),
             scratch: &scratch.0,
             k8s: k8s.as_ref(),
+            exclude: &self.config.exclude,
         };
         let mut jobs: Vec<Job> = Vec::new();
         for (tool, table) in tools {
             jobs.extend((tool.plan)(&plan_ctx, table)?);
         }
         jobs.sort_by_key(|j| std::cmp::Reverse(j.weight));
-        let raws = run_pool(jobs, root, self.jobs)?;
+        // The directive scan reads every file a tool lints: it runs while the tools do.
+        let (raws, uncited) = std::thread::scope(|scope| {
+            let scan = scope.spawn(|| self.uncited_directives(ws));
+            let raws = run_pool(jobs, root, self.jobs);
+            (raws, scan.join().expect("the directive scan does not panic"))
+        });
+        let raws = raws?;
         // A tool may report a file outside the repository's own tree (one it reached through
         // a symlink or an ignored directory): tangle checks only the workspace.
         let known: std::collections::HashSet<&Path> = ws.files().iter().map(PathBuf::as_path).collect();
@@ -182,7 +220,10 @@ impl Rule for External {
             })
             .map(|(tool, raw)| finding(tool, raw))
             .collect();
-        findings.extend(self.uncited_directives(ws)?);
+        findings.extend(uncited?);
+        if self.owned_config {
+            findings.extend(self.owned_config(ws)?);
+        }
         if self.coverage {
             findings.extend(self.coverage(ws, k8s.as_ref()));
         }
@@ -204,6 +245,21 @@ impl External {
                     .and_then(|f| f.as_array())
                     .is_none_or(|a| a.iter().any(|v| v.as_str() == Some(framework)))
         })
+    }
+
+    /// `external-config`: a lint-config file or repository install that disagrees with what
+    /// tangle runs for the tools it owns.
+    fn owned_config(&self, ws: &Workspace<'_>) -> Result<Vec<Finding>> {
+        Ok(sync::config_problems(ws.root(), &self.config, ws.files())?
+            .into_iter()
+            .map(|p| {
+                let file = p.file.to_string_lossy().replace('\\', "/");
+                let mut f = coverage_finding(&p.file, p.message);
+                f.rule_id = CONFIG.id.to_string();
+                f.fingerprint = fingerprint(CONFIG.id, &[file, p.key]);
+                f
+            })
+            .collect())
     }
 
     /// Every file a catalog tool lints goes to an enabled tool; every manifest under a
@@ -284,22 +340,16 @@ impl External {
                 .iter()
                 .map(|d| PathBuf::from(d.trim_start_matches("./").trim_start_matches('.')))
                 .collect();
-            for rel in ws.files() {
-                if !tool.directives.reads(rel) || !dirs.iter().any(|d| rel.starts_with(d)) {
-                    continue;
-                }
-                let Ok(text) = std::fs::read_to_string(ws.root().join(rel)) else {
-                    continue;
-                };
-                out.extend(directives::uncited(
-                    tool.name,
-                    tool.directives,
-                    rel,
-                    &text,
-                    ws.root(),
-                    &records,
-                ));
-            }
+            let found: Vec<Finding> = ws
+                .files()
+                .par_iter()
+                .filter(|rel| tool.directives.reads(rel) && dirs.iter().any(|d| rel.starts_with(d)))
+                .flat_map_iter(|rel| {
+                    let text = std::fs::read_to_string(ws.root().join(rel)).unwrap_or_default();
+                    directives::uncited(tool.name, tool.directives, rel, &text, ws.root(), &records)
+                })
+                .collect();
+            out.extend(found);
         }
         Ok(out)
     }
@@ -352,11 +402,11 @@ fn finding(tool: &str, raw: Raw) -> Finding {
     }
 }
 
-/// Run every job, `width` at a time, and parse each as it finishes. The first failure wins,
-/// but every started job is waited for.
 /// What a job reported, each with the tool that reported it.
 type Reported = Vec<(&'static str, Raw)>;
 
+/// Run every job, `width` at a time, and parse each as it finishes. The first failure wins,
+/// but every started job is waited for.
 fn run_pool(jobs: Vec<Job>, root: &Path, width: usize) -> Result<Reported> {
     let queue = Mutex::new(jobs.into_iter().collect::<std::collections::VecDeque<_>>());
     let results: Mutex<Vec<Result<Reported>>> = Mutex::new(Vec::new());
@@ -381,7 +431,10 @@ fn run_pool(jobs: Vec<Job>, root: &Path, width: usize) -> Result<Reported> {
 }
 
 /// Variables outside tools read as configuration; a hermetic job runs without them.
-const SCRUBBED_PREFIXES: [&str; 9] = [
+const SCRUBBED_PREFIXES: [&str; 12] = [
+    "RUFF_",
+    "TY_",
+    "BIOME_",
     "SQUAWK_",
     "SHELLCHECK_",
     "HADOLINT_",

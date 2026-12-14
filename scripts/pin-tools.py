@@ -18,6 +18,7 @@ Maintainers only: tangle's users never need Python.
 import hashlib
 import io
 import json
+import re
 import subprocess
 import sys
 import tarfile
@@ -38,6 +39,23 @@ TRIPLES = {
     "linux-x86_64": "x86_64-unknown-linux-gnu",
     "linux-aarch64": "aarch64-unknown-linux-gnu",
 }
+
+# cargo-dist triples (Ruff, ty): the Linux builds are the static musl ones, like tangle's own.
+DIST_TRIPLES = {
+    "macos-aarch64": "aarch64-apple-darwin",
+    "macos-x86_64": "x86_64-apple-darwin",
+    "linux-x86_64": "x86_64-unknown-linux-musl",
+    "linux-aarch64": "aarch64-unknown-linux-musl",
+}
+
+BIOME_NAMES = {
+    "macos-aarch64": "darwin-arm64",
+    "macos-x86_64": "darwin-x64",
+    "linux-x86_64": "linux-x64-musl",
+    "linux-aarch64": "linux-arm64-musl",
+}
+
+BIOME_TAG = "%40biomejs%2Fbiome%40"
 
 SQUAWK_NAMES = {
     "macos-aarch64": "darwin-arm64",
@@ -104,6 +122,22 @@ TOOLS = {
         "release": lambda v, p: f"{GH}/sbdchd/squawk/releases/download/v{v}/squawk-{SQUAWK_NAMES[p]}",
         "pypi": ("squawk-cli", "2.75.0"),
     },
+    # The language linters tangle owns: Ruff and ty publish a `.sha256` beside each asset, Biome
+    # publishes none.
+    "ruff": {
+        "version": "0.17.7",
+        "release": lambda v, p: f"{GH}/astral-sh/ruff/releases/download/{v}/ruff-{DIST_TRIPLES[p]}.tar.gz",
+        "asset-sums": True,
+    },
+    "ty": {
+        "version": "1.4.0",
+        "release": lambda v, p: f"{GH}/astral-sh/ty/releases/download/{v}/ty-{DIST_TRIPLES[p]}.tar.gz",
+        "asset-sums": True,
+    },
+    "biome": {
+        "version": "2.6.11",
+        "release": lambda v, p: f"{GH}/biomejs/biome/releases/download/{BIOME_TAG}{v}/biome-{BIOME_NAMES[p]}",
+    },
     "trufflehog": {
         "version": "3.100.1",
         "release": lambda v, p: f"{GH}/trufflesecurity/trufflehog/releases/download/v{v}/trufflehog_{v}_{GO_NAMES[p][0]}_{GO_NAMES[p][1]}.tar.gz",
@@ -111,7 +145,10 @@ TOOLS = {
     },
 }
 
-CHECKOV = {"version": "3.3.29", "python": "3.12"}
+# checkov's transitive dependencies are not pinned upstream, so its lock is resolved as of a fixed
+# date: the date is an input to the lock, like the version, and moves with every checkov bump.
+# The resolver can differ between uv releases; `--check` names the uv the lock was made with.
+CHECKOV = {"version": "3.3.29", "python": "3.12", "exclude-newer": "2026-12-04T00:00:00Z", "uv": "0.10.7"}
 
 # Which wheel serves which platform, by its tag.
 WHEEL_TAGS = {
@@ -153,6 +190,12 @@ def binary_in(data: bytes, url: str, name: str) -> tuple[str | None, bytes]:
 
 
 def upstream_sums(spec: dict, version: str) -> dict[str, str]:
+    if spec.get("asset-sums"):
+        sums = {}
+        for platform in PLATFORMS:
+            url = spec["release"](version, platform)
+            sums[url.rsplit("/", 1)[1]] = fetch(url + ".sha256").decode().split()[0].lower()
+        return sums
     if "checksums" not in spec:
         return {}
     sums = {}
@@ -241,11 +284,82 @@ def render() -> str:
     return "\n".join(lines)
 
 
+# Biome's domain names as its configuration spells them.
+def biome_domain_key(variant: str) -> str:
+    return variant[0].lower() + variant[1:]
+
+
+def biome_domain_deps(rule_rs: str) -> dict[str, list[str]]:
+    """Each domain's trigger packages, from `RuleDomain::manifest_dependencies`."""
+    body = rule_rs[rule_rs.index("fn manifest_dependencies"):]
+    body = body[: body.index("\n    }\n")]
+    return {
+        biome_domain_key(arm.group(1)): re.findall(r'&\("([^"]+)"', arm.group(2))
+        for arm in re.finditer(r"Self::(\w+) => &\[(.*?)\],", body, re.S)
+    }
+
+
+def biome_declared(source: str) -> list[tuple[str, set[str]]]:
+    """Each rule a source file declares, with its domains. One declaration per chunk; doc examples
+    inside it are skipped by taking only the declaration's own `name:` (the first after
+    `declare_lint_rule!`)."""
+    out = []
+    for chunk in source.split("declare_lint_rule!")[1:]:
+        decl = chunk.split("impl Rule for", 1)[0]
+        name = re.search(r'^\s*name:\s*"([^"]+)"', decl, re.M)
+        if name:
+            out.append((name.group(1), {biome_domain_key(d) for d in re.findall(r"RuleDomain::(\w+)", decl)}))
+    return out
+
+
+def biome_rules() -> str:
+    """Every stable Biome rule of the pinned version with its group and domains, and the packages
+    that switch each domain on: from the npm package's configuration schema (which rules exist,
+    in which group; `nursery` is not stable) and the tagged source (each rule's domains)."""
+    version = TOOLS["biome"]["version"]
+    with tarfile.open(fileobj=io.BytesIO(fetch(f"https://registry.npmjs.org/@biomejs/biome/-/biome-{version}.tgz")), mode="r:gz") as t:
+        schema = json.load(t.extractfile("package/configuration_schema.json"))
+    defs = schema.get("$defs") or schema["definitions"]
+    groups = ["A11y", "Complexity", "Correctness", "Performance", "Security", "Style", "Suspicious"]
+    stable = {
+        name: group.lower()
+        for group in groups
+        for name in defs[group]["properties"]
+        if name not in ("recommended", "all", "preset")
+    }
+    domains: dict[str, set[str]] = {}
+    deps: dict[str, list[str]] = {}
+    src = fetch(f"https://codeload.github.com/biomejs/biome/tar.gz/refs/tags/{BIOME_TAG}{version}")
+    with tarfile.open(fileobj=io.BytesIO(src), mode="r:gz") as t:
+        for m in t.getmembers():
+            if not m.isfile():
+                continue
+            if "/crates/biome_analyze/src/rule.rs" in m.name:
+                deps.update(biome_domain_deps(t.extractfile(m).read().decode()))
+            elif re.search(r"/crates/biome_\w+_analyze/src/lint/\w+/\w+\.rs$", m.name):
+                for name, found in biome_declared(t.extractfile(m).read().decode()):
+                    if name in stable:
+                        domains.setdefault(name, set()).update(found)
+    missing = sorted(set(stable) - set(domains))
+    if missing:
+        sys.exit(f"biome: no source declaration found for {missing}")
+    out = {
+        "version": version,
+        "domains": {k: deps[k] for k in sorted(deps)},
+        "rules": [
+            {"name": n, "group": stable[n], "domains": sorted(domains[n])}
+            for n in sorted(stable, key=lambda n: (stable[n], n))
+        ],
+    }
+    return json.dumps(out, indent=1) + "\n"
+
+
 def checkov_requirements() -> str:
     with subprocess.Popen(
         [
             "uv", "pip", "compile", "-", "--generate-hashes", "--universal", "--no-header",
             "--python-version", CHECKOV["python"], "--quiet", "--no-annotate",
+            "--exclude-newer", CHECKOV["exclude-newer"],
         ],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
     ) as p:
@@ -259,9 +373,17 @@ def main() -> None:
     files = {
         CATALOG / "catalog.toml": render(),
         CATALOG / f"checkov-{CHECKOV['version']}.txt": checkov_requirements(),
+        CATALOG / "biome-rules.json": biome_rules(),
     }
     if "--check" in sys.argv:
         stale = [p for p, text in files.items() if not p.is_file() or p.read_text() != text]
+        uv = subprocess.run(["uv", "--version"], capture_output=True, text=True).stdout.split()
+        if stale and len(uv) > 1 and uv[1] != CHECKOV["uv"]:
+            print(
+                f"note: checkov's lock was resolved with uv {CHECKOV['uv']}, this is uv {uv[1]}: "
+                "a resolver difference shows up as a stale lock",
+                file=sys.stderr,
+            )
         if stale:
             sys.exit(f"stale: {', '.join(str(p.relative_to(ROOT)) for p in stale)}")
         return

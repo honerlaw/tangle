@@ -508,6 +508,119 @@ sha256 = "a41d3d0d4ef76ff2408e03723c90bdd2ee413f51f1103fc0ec2c1f59eee632c0"
 binary-sha256 = "a41d3d0d4ef76ff2408e03723c90bdd2ee413f51f1103fc0ec2c1f59eee632c0"
 checked = "measured"
 
+[tools."ruff"]
+version = "0.17.7"
+
+[[tools."ruff".artifacts]]
+platform = "macos-aarch64"
+source = "release"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.7/ruff-aarch64-apple-darwin.tar.gz"
+sha256 = "85eeaf4bebec0a151e030f923096612a2a4eb6b55c676a8842f407ad2fac5ccf"
+member = "ruff-aarch64-apple-darwin/ruff"
+binary-sha256 = "46895cb6588da152c51a569480dcb7d8aefbfef5aed42b16b999eb14391c5615"
+checked = "upstream"
+
+[[tools."ruff".artifacts]]
+platform = "macos-x86_64"
+source = "release"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.7/ruff-x86_64-apple-darwin.tar.gz"
+sha256 = "bc02f80afc48d0ff3d07c1eab066901f5119283eda815a315ac0c6cfbfb604a3"
+member = "ruff-x86_64-apple-darwin/ruff"
+binary-sha256 = "b0082aee30c18bb6e0e2c3006d800f176d8ba1ee35cb8da546fb03860e5eb066"
+checked = "upstream"
+
+[[tools."ruff".artifacts]]
+platform = "linux-x86_64"
+source = "release"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.7/ruff-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "f1be1196d663ca7cb4809fdb9fa1739987e6b4bde5a34b3b699d489199cdc212"
+member = "ruff-x86_64-unknown-linux-musl/ruff"
+binary-sha256 = "044abdc4ad7ba7006f3a628605dd955bebe5c720256c65fa074628f4fa652f74"
+checked = "upstream"
+
+[[tools."ruff".artifacts]]
+platform = "linux-aarch64"
+source = "release"
+url = "https://github.com/astral-sh/ruff/releases/download/0.17.7/ruff-aarch64-unknown-linux-musl.tar.gz"
+sha256 = "884bfa9e9b31a667ae92354a9ed8726db026202dd7e4acc8796c705c288793e9"
+member = "ruff-aarch64-unknown-linux-musl/ruff"
+binary-sha256 = "5c4a93bf253c0a6375c8f07f23fe102b2ff9174f9d162177ccf6b68d94185895"
+checked = "upstream"
+
+[tools."ty"]
+version = "1.4.0"
+
+[[tools."ty".artifacts]]
+platform = "macos-aarch64"
+source = "release"
+url = "https://github.com/astral-sh/ty/releases/download/1.4.0/ty-aarch64-apple-darwin.tar.gz"
+sha256 = "da95ca55f223889a881a1626369d627649fb89295bef5e9116ee866011f7e316"
+member = "ty-aarch64-apple-darwin/ty"
+binary-sha256 = "f50b70ec6e016e227fcad1b132c5bcb6ac3c4731e23cca741e01427a4c6dd52b"
+checked = "upstream"
+
+[[tools."ty".artifacts]]
+platform = "macos-x86_64"
+source = "release"
+url = "https://github.com/astral-sh/ty/releases/download/1.4.0/ty-x86_64-apple-darwin.tar.gz"
+sha256 = "39d5c84b3e09f443fa3af7b2a5440d53169c40e13252fdbfd8fe8920031aad6b"
+member = "ty-x86_64-apple-darwin/ty"
+binary-sha256 = "0c0bda993b7d3f8c65df01183641f5193451aa2847b686c18d3fc87b1ee5b13b"
+checked = "upstream"
+
+[[tools."ty".artifacts]]
+platform = "linux-x86_64"
+source = "release"
+url = "https://github.com/astral-sh/ty/releases/download/1.4.0/ty-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "80ec879076c2c97f33c19f22600ea3a60bc9bf631703beb4d17bfbb8fea7cb01"
+member = "ty-x86_64-unknown-linux-musl/ty"
+binary-sha256 = "38d5adac49774a9f4723b650f35e8be28594d4090d10a29a5af99848e4ae88d2"
+checked = "upstream"
+
+[[tools."ty".artifacts]]
+platform = "linux-aarch64"
+source = "release"
+url = "https://github.com/astral-sh/ty/releases/download/1.4.0/ty-aarch64-unknown-linux-musl.tar.gz"
+sha256 = "ed89cfcc99dad10d147f4c5213232ceff1a8a4add2186dbde65ff560a16f27ac"
+member = "ty-aarch64-unknown-linux-musl/ty"
+binary-sha256 = "56276fa7bd0dc957f08d5f7221df28631d1ab96ce26cb61a8a91258361473e0f"
+checked = "upstream"
+
+[tools."biome"]
+version = "2.6.11"
+
+[[tools."biome".artifacts]]
+platform = "macos-aarch64"
+source = "release"
+url = "https://github.com/biomejs/biome/releases/download/%40biomejs%2Fbiome%402.6.11/biome-darwin-arm64"
+sha256 = "d8242c51befc5685867cf6d103455e67a54a3de203f2287887806a95352f3f2b"
+binary-sha256 = "d8242c51befc5685867cf6d103455e67a54a3de203f2287887806a95352f3f2b"
+checked = "measured"
+
+[[tools."biome".artifacts]]
+platform = "macos-x86_64"
+source = "release"
+url = "https://github.com/biomejs/biome/releases/download/%40biomejs%2Fbiome%402.6.11/biome-darwin-x64"
+sha256 = "5f0719892639cbc60736db80f904a17dfbe678ac8828400c2aa6f568cae2f8ed"
+binary-sha256 = "5f0719892639cbc60736db80f904a17dfbe678ac8828400c2aa6f568cae2f8ed"
+checked = "measured"
+
+[[tools."biome".artifacts]]
+platform = "linux-x86_64"
+source = "release"
+url = "https://github.com/biomejs/biome/releases/download/%40biomejs%2Fbiome%402.6.11/biome-linux-x64-musl"
+sha256 = "79a2aa4263eaea099f36d54718476eb419aea23baffc3b9bbcad157497c8a893"
+binary-sha256 = "79a2aa4263eaea099f36d54718476eb419aea23baffc3b9bbcad157497c8a893"
+checked = "measured"
+
+[[tools."biome".artifacts]]
+platform = "linux-aarch64"
+source = "release"
+url = "https://github.com/biomejs/biome/releases/download/%40biomejs%2Fbiome%402.6.11/biome-linux-arm64-musl"
+sha256 = "05e787e03ae6fab32f20da72cecfd46f9791ae5794358e7aafd2c3af8c21a770"
+binary-sha256 = "05e787e03ae6fab32f20da72cecfd46f9791ae5794358e7aafd2c3af8c21a770"
+checked = "measured"
+
 [tools."trufflehog"]
 version = "3.100.1"
 

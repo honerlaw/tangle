@@ -178,14 +178,10 @@ pub fn apply(
         inline_valid.push(problem.is_none());
     }
 
+    // Each file's directives, so a finding is matched against its own file's only.
+    let by_file = index_by_file(&inline);
     for f in findings {
-        let line = f.location.span.start_line;
-        let by_inline = inline.iter().enumerate().position(|(i, d)| {
-            inline_valid[i]
-                && d.file == f.location.file
-                && (d.directive.whole_file || d.line == line || d.line + 1 == line)
-                && d.directive.rules.contains(&f.rule_id)
-        });
+        let by_inline = inline_match(&by_file, &inline, &inline_valid, &f);
         if let Some(i) = by_inline {
             inline_used[i] = true;
             out.exempted += 1;
@@ -236,6 +232,32 @@ pub fn apply(
         }
     }
     Ok(out)
+}
+
+/// Each file's inline directives, by index.
+fn index_by_file(inline: &[Inline]) -> std::collections::HashMap<&Path, Vec<usize>> {
+    let mut by_file: std::collections::HashMap<&Path, Vec<usize>> = std::collections::HashMap::new();
+    for (i, d) in inline.iter().enumerate() {
+        by_file.entry(d.file.as_path()).or_default().push(i);
+    }
+    by_file
+}
+
+/// The first valid inline directive that exempts `f`: in its file, on its line or the one
+/// before (or file-wide), naming its rule.
+fn inline_match(
+    by_file: &std::collections::HashMap<&Path, Vec<usize>>,
+    inline: &[Inline],
+    valid: &[bool],
+    f: &Finding,
+) -> Option<usize> {
+    let line = f.location.span.start_line;
+    by_file.get(f.location.file.as_path())?.iter().copied().find(|&i| {
+        let d = &inline[i];
+        valid[i]
+            && (d.directive.whole_file || d.line == line || d.line + 1 == line)
+            && d.directive.rules.contains(&f.rule_id)
+    })
 }
 
 /// Every inline directive in the project's files, in file then line order.

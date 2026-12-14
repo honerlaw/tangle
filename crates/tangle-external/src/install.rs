@@ -1,4 +1,5 @@
-//! Finding a repository's own install of a native linter and holding it to the lockfile.
+//! Finding a repository's own install of a native linter (ESLint, tsc, cargo) and holding it to
+//! the lockfile; and reading which version of a tool a lockfile records.
 //!
 //! tangle never fetches these tools. It runs what the repository installed (`node_modules`, the
 //! project venv, the Rust toolchain) and fails, with the install command to run, when the
@@ -106,67 +107,40 @@ fn pnpm_locked(lockfile: &Path, lock_dir: &Path, importer: &Path, pkg: &str) -> 
         .map(|v| v.split('(').next().unwrap_or(v).to_string()))
 }
 
-/// A Python tool in the project's virtual environment nearest `dir`, which must be the
-/// version `uv.lock` records.
-pub fn python(root: &Path, dir: &Path, bin: &str) -> Result<Installed> {
-    let exe = if cfg!(windows) {
-        format!("{bin}.exe")
-    } else {
-        bin.to_string()
-    };
-    let scripts = if cfg!(windows) { "Scripts" } else { "bin" };
-    let venv = upward(dir, root)
-        .map(|d| d.join(".venv"))
-        .find(|v| v.join(scripts).join(&exe).exists());
-    let Some(venv) = venv else {
-        bail!(
-            "{bin} is not installed for {} (no .venv/{scripts}/{exe}): run `uv sync --locked` there",
-            display_dir(dir, root)
-        );
-    };
-    let program = venv.join(scripts).join(&exe);
-    let out = Command::new(&program)
-        .arg("--version")
-        .output()
-        .with_context(|| format!("cannot run {}", program.display()))?;
-    // `ruff 0.15.4`, `ty 0.0.19 (ae10022c2 2026-02-26)`
-    let printed = String::from_utf8_lossy(&out.stdout);
-    let version = printed
-        .split_whitespace()
-        .nth(1)
-        .ok_or_else(|| anyhow!("{bin} --version printed {printed:?}"))?
-        .to_string();
-    let project = venv.parent().expect("a venv has a parent");
+/// The version of `pkg` the lockfile at or above `importer` (a directory holding a
+/// `package.json`) records for it, or `None` when no lockfile locks it.
+pub fn npm_lock_version(root: &Path, importer: &Path, pkg: &str) -> Option<String> {
+    upward(importer, root).find_map(|d| {
+        let npm = d.join("package-lock.json");
+        let pnpm = d.join("pnpm-lock.yaml");
+        if npm.is_file() {
+            // npm hoists to the root's node_modules unless two versions collide.
+            [
+                importer.join("node_modules").join(pkg),
+                d.join("node_modules").join(pkg),
+            ]
+            .iter()
+            .find_map(|m| npm_locked(&npm, d, m).ok().flatten())
+        } else if pnpm.is_file() {
+            pnpm_locked(&pnpm, d, importer, pkg).ok().flatten()
+        } else {
+            None
+        }
+    })
+}
+
+/// The version of `pkg` the `uv.lock` at or above `project` records, or `None`.
+/// The version of `pkg` recorded by the nearest `uv.lock` or `poetry.lock` (both list
+/// `[[package]]` tables with `name` and `version`) from `project` up to `root`.
+pub fn uv_lock_version(root: &Path, project: &Path, pkg: &str) -> Option<String> {
     let lock = upward(project, root)
-        .map(|d| d.join("uv.lock"))
-        .find(|l| l.is_file())
-        .ok_or_else(|| anyhow!("{bin} has no uv.lock at or above {}", display_dir(project, root)))?;
-    let table: toml::Table =
-        toml::from_str(&std::fs::read_to_string(&lock)?).with_context(|| format!("cannot parse {}", lock.display()))?;
-    let want = table
-        .get("package")
-        .and_then(|p| p.as_array())
-        .and_then(|ps| {
-            ps.iter()
-                .find(|p| p.get("name").and_then(|n| n.as_str()) == Some(bin))
-                .and_then(|p| p.get("version")?.as_str())
-        })
-        .ok_or_else(|| {
-            anyhow!(
-                "{} does not lock {bin}: add it to the project's dev dependencies",
-                rel(&lock, root)
-            )
-        })?;
-    if want != version {
-        bail!(
-            "{bin} {version} is installed but {} locks {want}: run `uv sync --locked`",
-            rel(&lock, root)
-        );
-    }
-    Ok(Installed {
-        program,
-        prefix: Vec::new(),
-        version,
+        .flat_map(|d| [d.join("uv.lock"), d.join("poetry.lock")])
+        .find(|l| l.is_file())?;
+    let table: toml::Table = toml::from_str(&std::fs::read_to_string(&lock).ok()?).ok()?;
+    table.get("package")?.as_array()?.iter().find_map(|p| {
+        (p.get("name")?.as_str()? == pkg)
+            .then(|| p.get("version")?.as_str().map(str::to_string))
+            .flatten()
     })
 }
 
@@ -288,9 +262,47 @@ mod tests {
     }
 
     #[test]
-    fn python_tools_need_the_venv() {
-        let root = tree("py", &[("svc/uv.lock", "version = 1\n")]);
-        let err = python(&root, &root.join("svc"), "ruff").unwrap_err().to_string();
-        assert!(err.contains("ruff is not installed for svc"), "{err}");
+    fn lockfiles_name_the_version_a_repository_installs() {
+        let root = tree(
+            "locks",
+            &[
+                ("package.json", "{}"),
+                (
+                    "package-lock.json",
+                    r#"{"packages": {"node_modules/@biomejs/biome": {"version": "2.5.15"}}}"#,
+                ),
+                ("svc/pyproject.toml", ""),
+                (
+                    "svc/uv.lock",
+                    "version = 1\n[[package]]\nname = \"ruff\"\nversion = \"0.9.1\"\n",
+                ),
+            ],
+        );
+        assert_eq!(
+            npm_lock_version(&root, &root, "@biomejs/biome").as_deref(),
+            Some("2.5.15")
+        );
+        assert_eq!(npm_lock_version(&root, &root, "eslint"), None);
+        assert_eq!(
+            uv_lock_version(&root, &root.join("svc"), "ruff").as_deref(),
+            Some("0.9.1")
+        );
+        assert_eq!(uv_lock_version(&root, &root.join("svc"), "ty"), None);
+    }
+
+    #[test]
+    fn a_poetry_lock_records_versions_too() {
+        let dir = std::env::temp_dir().join(format!("tangle-poetry-lock-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("svc")).unwrap();
+        std::fs::write(
+            dir.join("poetry.lock"),
+            "[[package]]\nname = \"ruff\"\nversion = \"0.9.1\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            uv_lock_version(&dir, &dir.join("svc"), "ruff").as_deref(),
+            Some("0.9.1")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

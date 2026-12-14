@@ -7,8 +7,9 @@ fan-out, complexity × coupling hotspots), plus file-shape rules (one export per
 file, file length, copied code, per-function cognitive complexity), unused-code rules
 (unused files, exports and npm dependencies, undeclared dependencies), declarative checks written in `tangle.toml` (values
 that must agree across files, code patterns, coverage lists, required files), and
-the repository's own native linters (Biome, ESLint, tsc, Ruff, ty, rustfmt, clippy)
-at its lockfile versions, and outside linters for workflows, scripts, containers,
+the language linters: Ruff, ty and Biome at versions tangle pins, every stable rule on, under
+configs tangle writes from `tangle.toml`, and ESLint, tsc, rustfmt and clippy from the
+repository's own install; and outside linters for workflows, scripts, containers,
 Terraform, Kubernetes, Postgres migrations, dependencies and secrets (actionlint, zizmor,
 shellcheck, hadolint, tflint, checkov, kube-linter, kubeconform, squawk, osv-scanner,
 trufflehog) at
@@ -89,6 +90,7 @@ tangle rules                 # list rules
 tangle tools list            # outside tools: pinned version and cache state
 tangle tools fetch           # fetch the tools tangle.toml enables (--all for every one)
 tangle tools verify          # hash every cached tool against the catalog; exit 1 on a mismatch
+tangle sync                  # write Ruff's, ty's and Biome's configs for editors (--check: exit 1 on drift)
 ```
 
 Exit codes: `0` no error-level findings, `1` error-level findings, `2` tool error.
@@ -482,34 +484,100 @@ failing is a run error (exit 2), not a pass.
 
 ### Native linters
 
-An `[external.<tool>]` section runs that tool from the repository's own install:
-`node_modules/.bin` checked against `package-lock.json` or `pnpm-lock.yaml`, the
-`.venv` checked against `uv.lock`, or cargo under the `rust-toolchain.toml` pin. tangle
-never fetches a linter. A missing install or a version the lockfile does not record is a
-run error that names the install command. So is a run that evaluated nothing, or one that
-exited outside the tool's documented codes.
+One config for the language linters. Ruff, ty and Biome are **owned**: tangle runs them from
+its catalog, at pinned versions verified by checksum, under a config it writes from
+`tangle.toml`. ESLint, tsc, rustfmt and clippy run from the repository's own install.
 
 ```toml
-[external.biome]                  # roots = ["."]; warnings = false
+[external.ruff]
+format = { line-length = 100, quote-style = "single" }   # formatter style
+[external.ruff.rule-options.isort]
+known-first-party = ["pipeline"]
+[external.ty]
+roots = ["packages/pipeline"]     # its projects; default "."
+[external.biome]
+format = { indent-style = "space", line-width = 120 }
+[external.biome.rule-options.noReactNativeRawText]
+skip = ["Text", "Paragraph"]
+
 [external.eslint]
 roots = [".", { dir = "packages/frontend", paths = ["src"], warnings = true }]
 [external.tsc]
 projects = ["packages/api/tsconfig.json", "packages/api/tsconfig.test.json"]
-[external.ruff]
-roots = ["packages/pipeline"]     # format = true also runs `ruff format --check`
-[external.ty]
-roots = ["packages/pipeline"]
 [external.rustfmt]
 [external.clippy]                 # --all-targets -D warnings
 ```
 
+- **Every stable rule, at error.** Ruff selects `ALL` without preview; ty sets every rule to
+  error; Biome turns on every stable rule (the list, generated from the pinned release, is
+  `crates/tangle-external/catalog/biome-rules.json`), and a framework's rules (React, Next.js,
+  Vue, test runners: Biome's domains) when a `package.json` depends on that framework.
+  Thresholds stay at each tool's defaults. The rules tangle leaves off are listed in the code,
+  each with its kind: two rules that contradict each other (Ruff `D203`/`D213`), a rule that
+  fights the formatter (`COM812`, `ISC001`), a rule that bans a whole environment (Biome
+  `noNodejsModules`, `useImportExtensions`), or a duplicate of a tangle rule (Biome
+  `noExcessiveCognitiveComplexity`, `noImportCycles`, `noUndeclaredDependencies`,
+  `noUnresolvedImports`).
+- **The repository owns facts, not policy.** `format` takes formatter style, in the tool's own
+  spelling (`semicolons = "asNeeded"` for Biome), and
+  `rule-options` takes only options that name the repository's own entities or can only add
+  findings (isort's first-party packages, banned APIs, Biome's `noReactNativeRawText` skip
+  list). A threshold, an ignore list or a rule level is a config error: live with a finding
+  through a cited `[[exemptions]]` entry or the baseline. The allowlists:
+
+  | Tool | `format` | `rule-options` |
+  |---|---|---|
+  | Ruff | `line-length`, `indent-width`, `quote-style`, `indent-style`, `line-ending`, `skip-magic-trailing-comma`, `docstring-code-format` | `isort`: `known-first-party`, `known-third-party`, `known-local-folder`, `extra-standard-library`; `flake8-tidy-imports`: `banned-api`, `banned-module-level-imports`; `flake8-import-conventions`: `extend-aliases`, `banned-aliases`, `banned-from`; `flake8-bugbear`: `extend-immutable-calls`; `flake8-type-checking`: `runtime-evaluated-base-classes`, `runtime-evaluated-decorators`; `pep8-naming`: `classmethod-decorators`, `staticmethod-decorators`; `pydocstyle`: `property-decorators` |
+  | Biome | `indent-style`, `indent-width`, `line-width`, `line-ending`, `bracket-spacing`, `quote-style`, `jsx-quote-style`, `quote-properties`, `trailing-commas`, `semicolons`, `arrow-parentheses`, `bracket-same-line` | `noReactNativeRawText`: `skip`; `noRestrictedImports`: `paths`, `patterns`; `noRestrictedGlobals`: `deniedGlobals`; `noRestrictedTypes`: `types`; `useExhaustiveDependencies`: `hooks` |
+  | ty | — | — (`roots` names its projects) |
+
+  Ruff's `target-version` and first-party `src` come from the workspace's `pyproject.toml`
+  files, ty's `python-version` from each project's `requires-python`.
+- **No other config is read.** `ruff.toml`, `.ruff.toml`, `[tool.ruff]`, `ty.toml`,
+  `[tool.ty]`, `biome.json(c)` (nested ones included) and the `RUFF_*`, `TY_*` and `BIOME_*`
+  variables do not reach a run. A config file `tangle sync` did not write, or one that
+  differs from what it writes, is an `external-config` finding; so is a repository dependency
+  on `ruff`, `ty` or `@biomejs/biome` locked at another version than tangle's.
+- **Editors.** `tangle sync` writes `ruff.toml`, `ty.toml` (one per ty root) and
+  `biome.jsonc` at their roots, marked generated: the same rules, tangle's `exclude` as the
+  tools' excludes, and each cited exemption as the tool's own per-path suppression, so an
+  editor shows what `tangle check` reports. An exemption whose glob the tool cannot express is
+  left out and reported. Point the editor extension at the binary `tangle tools list` shows.
+  Commit the synced files. `external-config` catches a synced file that has drifted;
+  `tangle sync --check` also catches one that is missing.
+- **ty's environment.** ty resolves imports from `VIRTUAL_ENV`, else the nearest `.venv` from
+  the project up to the root. A project that declares dependencies and has neither is a run
+  error naming `uv sync`.
+- **Installs.** ESLint and tsc run from `node_modules/.bin`, checked against
+  `package-lock.json` or `pnpm-lock.yaml`; rustfmt and clippy run cargo under the
+  `rust-toolchain.toml` pin. A missing install or a version the lockfile does not record is a
+  run error that names the install command. So is a run that evaluated nothing, or one that
+  exited outside the tool's documented codes.
 - **Findings.** A finding's id is `<tool>/<check>` (`eslint/no-console`, `tsc/TS2322`,
-  `ruff/F401`), so it takes exemptions and baseline entries like any other. Only errors
-  are findings unless `warnings = true`, which mirrors `--max-warnings 0`.
-- **The pool.** Every job runs in one pool, `--jobs` wide, largest first. ESLint runs
-  with its content-keyed cache in `node_modules/.cache/tangle/` and skips what git
-  ignores. tsc reads built workspace dependencies, so build them first, as a
-  `typecheck` script does.
+  `ruff/F401`, `biome/lint/suspicious/noDoubleEquals`), so it takes exemptions and baseline
+  entries like any other. For ESLint, only errors are findings unless `warnings = true`, which
+  mirrors `--max-warnings 0`.
+- **The pool.** Every job runs in one pool, `--jobs` wide, largest first. Ruff and Biome get
+  the workspace's files in chunks, each chunk single-threaded; ty runs as one job on its own
+  threads. ESLint runs with its content-keyed cache in
+  `node_modules/.cache/tangle/` and skips what git ignores. tsc reads built workspace
+  dependencies, so build them first, as a `typecheck` script does.
+
+### Upgrading to 1.0
+
+1.0 moves Ruff, ty and Biome from the repository's install to tangle's catalog and config.
+
+1. Move what each tool config says into `tangle.toml`: formatter style into `format`, the
+   options `rule-options` accepts, and every rule turned off for some files into a cited
+   `[[exemptions]]` entry (`rule = "ruff/T201"`, `path = "scripts/**"`). A rule turned off
+   everywhere has no place: fix its findings, or accept them with `tangle baseline`.
+2. Remove keys 1.0 rejects: `roots` on `[external.ruff]` and `[external.biome]` (they lint
+   every file in the workspace), `warnings` on all three, and Ruff's `format = true`
+   (`ruff format --check` always runs).
+3. Delete `ruff.toml`, `.ruff.toml`, `[tool.ruff]`, `[tool.ty]`, `ty.toml` and
+   `biome.json(c)`, drop `ruff`, `ty` and `@biomejs/biome` from the repository's
+   dependencies, and run `tangle sync`.
+4. Run `tangle check`, fix what the stricter rules find, and `tangle baseline` the rest.
 
 ### Outside linters
 

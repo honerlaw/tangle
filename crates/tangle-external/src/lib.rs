@@ -28,13 +28,18 @@
 //! each is a run error. With any tool configured, `external-coverage` holds every file a
 //! catalog tool lints to an enabled one.
 
+pub mod biome;
 pub mod catalog;
 pub mod directives;
 pub mod install;
 pub mod kustomize;
 pub mod outside;
+pub mod owned;
+pub mod ruff;
 pub mod squawk;
+pub mod sync;
 pub mod tools;
+pub mod ty;
 
 use anyhow::{Context as _, Result, anyhow, bail};
 use std::path::{Path, PathBuf};
@@ -52,8 +57,19 @@ pub struct External {
     kustomize: Option<toml::Table>,
     /// Whether `external-coverage` runs (`--only` may leave it out).
     coverage: bool,
+    /// Whether `external-config` runs: a tool tangle owns is enabled and `--only` keeps it.
+    owned_config: bool,
+    /// The config, for the tools tangle owns: its excludes and exemptions go into their configs.
+    config: Config,
     jobs: usize,
 }
+
+pub const CONFIG: RuleInfo = RuleInfo {
+    id: "external-config",
+    summary: "no lint-config file or repository install of a tool tangle owns disagrees with what tangle runs",
+    default_severity: Severity::Error,
+    options: &[],
+};
 
 pub const COVERAGE: RuleInfo = RuleInfo {
     id: "external-coverage",
@@ -80,7 +96,11 @@ pub fn fetched_tools(config: &Config) -> Vec<String> {
 }
 
 fn tool_named(name: &str) -> Option<&'static Tool> {
-    NATIVE.iter().chain(outside::OUTSIDE).find(|t| t.name == name)
+    NATIVE
+        .iter()
+        .chain(sync::OWNED_TOOLS)
+        .chain(outside::OUTSIDE)
+        .find(|t| t.name == name)
 }
 
 /// The tools `[external.<name>]` sections enable. `jobs` is the pool width; `only` (the
@@ -99,7 +119,12 @@ pub fn from_config(config: &Config, jobs: usize, only: &[String]) -> Result<Exte
             continue;
         }
         let Some(tool) = tool_named(name) else {
-            let mut known: Vec<&str> = NATIVE.iter().chain(outside::OUTSIDE).map(|t| t.name).collect();
+            let mut known: Vec<&str> = NATIVE
+                .iter()
+                .chain(sync::OWNED_TOOLS)
+                .chain(outside::OUTSIDE)
+                .map(|t| t.name)
+                .collect();
             known.push("kustomize");
             known.sort_unstable();
             bail!("[external.{name}]: unknown tool (known: {})", known.join(", "));
@@ -117,6 +142,8 @@ pub fn from_config(config: &Config, jobs: usize, only: &[String]) -> Result<Exte
         configured,
         kustomize,
         coverage: any && wanted(&[COVERAGE.id]),
+        owned_config: sync::OWNED.iter().any(|t| config.external.contains_key(*t)) && wanted(&[CONFIG.id]),
+        config: config.clone(),
         jobs: jobs.max(1),
     })
 }
@@ -135,6 +162,9 @@ impl Rule for External {
             .collect();
         if self.coverage {
             infos.push(COVERAGE);
+        }
+        if self.owned_config {
+            infos.push(CONFIG);
         }
         infos
     }
@@ -155,6 +185,7 @@ impl Rule for External {
             files: ws.files(),
             scratch: &scratch.0,
             k8s: k8s.as_ref(),
+            exclude: &self.config.exclude,
         };
         let mut jobs: Vec<Job> = Vec::new();
         for (tool, table) in tools {
@@ -183,6 +214,9 @@ impl Rule for External {
             .map(|(tool, raw)| finding(tool, raw))
             .collect();
         findings.extend(self.uncited_directives(ws)?);
+        if self.owned_config {
+            findings.extend(self.owned_config(ws)?);
+        }
         if self.coverage {
             findings.extend(self.coverage(ws, k8s.as_ref()));
         }
@@ -208,6 +242,21 @@ impl External {
 
     /// Every file a catalog tool lints goes to an enabled tool; every manifest under a
     /// kustomization directory is one some kustomization names.
+    /// `external-config`: a lint-config file or repository install that disagrees with what
+    /// tangle runs for the tools it owns.
+    fn owned_config(&self, ws: &Workspace<'_>) -> Result<Vec<Finding>> {
+        Ok(sync::config_problems(ws.root(), &self.config, ws.files())?
+            .into_iter()
+            .map(|p| {
+                let file = p.file.to_string_lossy().replace('\\', "/");
+                let mut f = coverage_finding(&p.file, p.message);
+                f.rule_id = CONFIG.id.to_string();
+                f.fingerprint = fingerprint(CONFIG.id, &[file, p.key]);
+                f
+            })
+            .collect())
+    }
+
     fn coverage(&self, ws: &Workspace<'_>, k8s: Option<&kustomize::Rendered>) -> Vec<Finding> {
         let mut out = Vec::new();
         let mut uncovered = |rel: &Path, what: &str, enable: &str| {
@@ -381,7 +430,10 @@ fn run_pool(jobs: Vec<Job>, root: &Path, width: usize) -> Result<Reported> {
 }
 
 /// Variables outside tools read as configuration; a hermetic job runs without them.
-const SCRUBBED_PREFIXES: [&str; 9] = [
+const SCRUBBED_PREFIXES: [&str; 12] = [
+    "RUFF_",
+    "TY_",
+    "BIOME_",
     "SQUAWK_",
     "SHELLCHECK_",
     "HADOLINT_",

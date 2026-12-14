@@ -585,7 +585,7 @@ mod tests {
                 assert!(a.url.starts_with("https://"), "{}", a.url);
             }
         }
-        assert_eq!(cat.tools.len(), 12);
+        assert_eq!(cat.tools.len(), 15);
     }
 
     /// A `.tar.gz` holding `bin/tool`, as a `file://` artifact with the right hashes.

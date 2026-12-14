@@ -92,6 +92,18 @@ enum Command {
     },
     /// List the available rules.
     Rules,
+    /// Write the configs of the tools tangle owns (Ruff, ty, Biome) into the repository, from
+    /// tangle.toml, so editors run what `tangle check` runs: the same rules, excludes and cited
+    /// exemptions.
+    Sync {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Write nothing; exit 1 when a synced file is missing or differs.
+        #[arg(long)]
+        check: bool,
+    },
     /// The outside tools tangle fetches: list, fetch or verify them against its catalog.
     Tools {
         #[command(subcommand)]
@@ -303,6 +315,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Tools { action } => tools::run(action),
+        Command::Sync { path, config, check } => sync(&path, config.as_deref(), check, &lang_refs),
         Command::Rules => {
             let plugins = rules(true, None, 1, &[])?;
             let infos = plugins.iter().flat_map(|(_, r)| r.rules()).chain(META_RULES);
@@ -359,6 +372,52 @@ impl Run<'_> {
             .unwrap_or(std::path::Path::new("tangle.toml"));
         b.ceiling_findings(&ceilings, file)
     }
+}
+
+/// `tangle sync`: write (or, with `check`, compare) every synced config.
+fn sync(
+    path: &std::path::Path,
+    config: Option<&std::path::Path>,
+    check: bool,
+    langs: &[&dyn Language],
+) -> Result<ExitCode> {
+    let project = Project::open(path, config)?;
+    // Validates each `[external.<tool>]` table before anything is written.
+    tangle_external::from_config(&project.config, 1, &[])?;
+    let cfg = project.config.clone();
+    let ws = Workspace::new(project, langs.to_vec());
+    let root = ws.root();
+    let plan = tangle_external::sync::sync_plan(root, &cfg, ws.files())?;
+    if plan.files.is_empty() {
+        eprintln!("tangle: sync: tangle.toml enables none of the tools tangle owns (ruff, ty, biome)");
+    }
+    let mut stale = 0;
+    for (rel, text) in &plan.files {
+        let file = root.join(rel);
+        let same = std::fs::read_to_string(&file).is_ok_and(|t| &t == text);
+        let shown = rel.to_string_lossy().replace('\\', "/");
+        if same {
+            continue;
+        }
+        stale += 1;
+        if check {
+            println!("{shown}: differs from what `tangle sync` writes");
+        } else {
+            std::fs::write(&file, text).with_context(|| format!("cannot write {}", file.display()))?;
+            println!("wrote {shown}");
+        }
+    }
+    for (tool, e) in &plan.inexpressible {
+        eprintln!(
+            "tangle: sync: left out the exemption of `{tool}/{}` for {:?}: {tool} cannot express it (`tangle check` reports it as external-config)",
+            e.code, e.glob
+        );
+    }
+    Ok(if check && stale > 0 {
+        ExitCode::from(1)
+    } else {
+        ExitCode::SUCCESS
+    })
 }
 
 /// Open the workspace at `path`, run the rules and apply permanent exemptions.

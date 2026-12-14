@@ -66,6 +66,8 @@ pub struct Ctx<'a> {
     pub scratch: &'a Path,
     /// The rendered kustomize roots, when `[external.kustomize]` is configured.
     pub k8s: Option<&'a crate::kustomize::Rendered>,
+    /// tangle's `exclude` globs, which the tools tangle owns carry into their configs.
+    pub exclude: &'a [String],
 }
 
 /// A tool tangle can run.
@@ -83,14 +85,6 @@ pub struct Tool {
 
 pub const NATIVE: &[Tool] = &[
     Tool {
-        name: "biome",
-        family: "biome/",
-        summary: "Biome's lint, format and assist diagnostics, under the repository's biome.json",
-        plan: biome,
-        scope: roots_scope,
-        directives: &crate::directives::BIOME,
-    },
-    Tool {
         name: "eslint",
         family: "eslint/",
         summary: "ESLint problems, under each root's eslint.config",
@@ -105,22 +99,6 @@ pub const NATIVE: &[Tool] = &[
         plan: tsc,
         scope: tsc_scope,
         directives: &crate::directives::TSC,
-    },
-    Tool {
-        name: "ruff",
-        family: "ruff/",
-        summary: "Ruff lint and format problems, under the project's Ruff settings",
-        plan: ruff,
-        scope: roots_scope,
-        directives: &crate::directives::RUFF,
-    },
-    Tool {
-        name: "ty",
-        family: "ty/",
-        summary: "ty type errors, under the project's ty settings",
-        plan: ty,
-        scope: roots_scope,
-        directives: &crate::directives::TY,
     },
     Tool {
         name: "rustfmt",
@@ -149,16 +127,6 @@ pub(crate) fn options<T: DeserializeOwned>(tool: &str, table: &toml::Table) -> R
 struct Roots {
     #[serde(default = "here")]
     roots: Vec<String>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct BiomeOptions {
-    #[serde(default = "here")]
-    roots: Vec<String>,
-    /// Count Biome's warnings as findings, as `biome check --error-on-warnings` does.
-    #[serde(default)]
-    warnings: bool,
 }
 
 pub(crate) fn here() -> Vec<String> {
@@ -268,38 +236,7 @@ pub(crate) fn tail(stderr: &str, stdout: &str) -> String {
 
 // ---- Biome ----
 
-fn biome(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
-    let root = ctx.root;
-    let o: BiomeOptions = options("biome", table)?;
-    o.roots
-        .iter()
-        .map(|r| {
-            let cwd = dir(root, "biome", r)?;
-            let found = install::node(root, &cwd, "biome", "@biomejs/biome")?;
-            let warnings = o.warnings;
-            Ok(Job {
-                warnings,
-                ..job(
-                    "biome",
-                    root,
-                    cwd,
-                    found,
-                    &[
-                        "check",
-                        "--reporter=json",
-                        "--max-diagnostics=none",
-                        "--colors=off",
-                        ".",
-                    ],
-                    30,
-                    parse_biome,
-                )
-            })
-        })
-        .collect()
-}
-
-fn parse_biome(out: &Output<'_>) -> Result<Vec<Raw>> {
+pub(crate) fn parse_biome(out: &Output<'_>) -> Result<Vec<Raw>> {
     accept(out, &[0, 1], "biome check")?;
     let json: serde_json::Value = serde_json::from_str(out.stdout.trim())
         .with_context(|| format!("biome printed no JSON report: {}", tail(out.stderr, out.stdout)))?;
@@ -354,6 +291,10 @@ pub(crate) fn ignored_dirs(root: &Path) -> &'static [PathBuf] {
             .map(|p| root.join(p.trim_end_matches('/')))
             .collect()
     })
+}
+
+fn yes() -> bool {
+    true
 }
 
 #[derive(Deserialize)]
@@ -571,51 +512,6 @@ fn parse_tsc(out: &Output<'_>) -> Result<Vec<Raw>> {
 
 // ---- Ruff ----
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct RuffOptions {
-    #[serde(default = "here")]
-    roots: Vec<String>,
-    /// Also hold the files to `ruff format`.
-    #[serde(default = "yes")]
-    format: bool,
-}
-
-fn yes() -> bool {
-    true
-}
-
-fn ruff(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
-    let root = ctx.root;
-    let o: RuffOptions = options("ruff", table)?;
-    let mut jobs = Vec::new();
-    for r in &o.roots {
-        let cwd = dir(root, "ruff", r)?;
-        let found = install::python(root, &cwd, "ruff")?;
-        if o.format {
-            jobs.push(job(
-                "ruff",
-                root,
-                cwd.clone(),
-                found.clone(),
-                &["format", "--check", "."],
-                5,
-                parse_ruff_format,
-            ));
-        }
-        jobs.push(job(
-            "ruff",
-            root,
-            cwd,
-            found,
-            &["check", "--output-format", "json", "."],
-            10,
-            parse_ruff,
-        ));
-    }
-    Ok(jobs)
-}
-
 fn no_python(out: &Output<'_>) -> Result<()> {
     if out.stderr.contains("No Python files found") {
         bail!("ruff found no Python files under this root");
@@ -623,7 +519,7 @@ fn no_python(out: &Output<'_>) -> Result<()> {
     Ok(())
 }
 
-fn parse_ruff(out: &Output<'_>) -> Result<Vec<Raw>> {
+pub(crate) fn parse_ruff(out: &Output<'_>) -> Result<Vec<Raw>> {
     accept(out, &[0, 1], "ruff check")?;
     no_python(out)?;
     let json: serde_json::Value = serde_json::from_str(out.stdout.trim())
@@ -643,7 +539,7 @@ fn parse_ruff(out: &Output<'_>) -> Result<Vec<Raw>> {
         .collect())
 }
 
-fn parse_ruff_format(out: &Output<'_>) -> Result<Vec<Raw>> {
+pub(crate) fn parse_ruff_format(out: &Output<'_>) -> Result<Vec<Raw>> {
     accept(out, &[0, 1], "ruff format --check")?;
     no_python(out)?;
     Ok(out
@@ -663,28 +559,7 @@ fn parse_ruff_format(out: &Output<'_>) -> Result<Vec<Raw>> {
 
 // ---- ty ----
 
-fn ty(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
-    let root = ctx.root;
-    let o: Roots = options("ty", table)?;
-    o.roots
-        .iter()
-        .map(|r| {
-            let cwd = dir(root, "ty", r)?;
-            let found = install::python(root, &cwd, "ty")?;
-            Ok(job(
-                "ty",
-                root,
-                cwd,
-                found,
-                &["check", "--output-format", "gitlab"],
-                20,
-                parse_ty,
-            ))
-        })
-        .collect()
-}
-
-fn parse_ty(out: &Output<'_>) -> Result<Vec<Raw>> {
+pub(crate) fn parse_ty(out: &Output<'_>) -> Result<Vec<Raw>> {
     accept(out, &[0, 1], "ty check")?;
     let json: serde_json::Value = serde_json::from_str(out.stdout.trim())
         .with_context(|| format!("ty printed no JSON report: {}", tail(out.stderr, out.stdout)))?;

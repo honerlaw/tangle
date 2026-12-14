@@ -1,0 +1,2732 @@
+{
+ "version": "2.6.11",
+ "domains": {
+  "astro": [
+   "astro"
+  ],
+  "biomePlugin": [],
+  "convex": [
+   "convex"
+  ],
+  "drizzle": [
+   "drizzle-orm"
+  ],
+  "github": [],
+  "next": [
+   "next"
+  ],
+  "playwright": [
+   "@playwright/test"
+  ],
+  "project": [],
+  "qwik": [
+   "@builder.io/qwik",
+   "@qwik.dev/core"
+  ],
+  "react": [
+   "react"
+  ],
+  "reactNative": [
+   "react-native"
+  ],
+  "solid": [
+   "solid"
+  ],
+  "svelte": [
+   "svelte"
+  ],
+  "tailwind": [
+   "tailwindcss"
+  ],
+  "tanstackQuery": [
+   "@tanstack/react-query",
+   "@tanstack/preact-query",
+   "@tanstack/solid-query",
+   "@tanstack/svelte-query",
+   "@tanstack/vue-query"
+  ],
+  "test": [
+   "jest",
+   "mocha",
+   "ava",
+   "vitest"
+  ],
+  "turborepo": [
+   "turbo"
+  ],
+  "types": [],
+  "vue": [
+   "vue"
+  ]
+ },
+ "rules": [
+  {
+   "name": "noAccessKey",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noAmbiguousAnchorText",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noAriaHiddenOnFocusable",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noAriaUnsupportedElements",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noAutofocus",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noDistractingElements",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noHeaderScope",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noInteractiveElementToNoninteractiveRole",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noLabelWithoutControl",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noNoninteractiveElementInteractions",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noNoninteractiveElementToInteractiveRole",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noNoninteractiveTabindex",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noPositiveTabindex",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noRedundantAlt",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noRedundantRoles",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noStaticElementInteractions",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noSvgWithoutTitle",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useAltText",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useAnchorContent",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useAriaActivedescendantWithTabindex",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useAriaPropsForRole",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useAriaPropsSupportedByRole",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useButtonType",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useFocusableInteractive",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useGenericFontNames",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useHeadingContent",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useHtmlLang",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useIframeTitle",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useKeyWithClickEvents",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useKeyWithMouseEvents",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useMediaCaption",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useSemanticElements",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useValidAnchor",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useValidAriaProps",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useValidAriaRole",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useValidAriaValues",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useValidAutocomplete",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "useValidLang",
+   "group": "a11y",
+   "domains": []
+  },
+  {
+   "name": "noAdjacentSpacesInRegex",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noArguments",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noBannedTypes",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noCommaOperator",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noDivRegex",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noEmptyTypeParameters",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noExcessiveCognitiveComplexity",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noExcessiveLinesPerFunction",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noExcessiveNestedCallbacks",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noExcessiveNestedTestSuites",
+   "group": "complexity",
+   "domains": [
+    "test"
+   ]
+  },
+  {
+   "name": "noExcessiveSelectorClasses",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noExtraBooleanCast",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noFlatMapIdentity",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noForEach",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noImplicitCoercions",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noImportantStyles",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noPlaywrightUselessAwait",
+   "group": "complexity",
+   "domains": [
+    "playwright"
+   ]
+  },
+  {
+   "name": "noRedundantDefaultExport",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noStaticOnlyClass",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noThisInStatic",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUnnecessaryTemplateExpression",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessCatch",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessCatchBinding",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessConstructor",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessContinue",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessEmptyExport",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessEscapeInRegex",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessFragments",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessLabel",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessLoneBlockStatements",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessRename",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessReturn",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessStringConcat",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessStringRaw",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessSwitchCase",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessTernary",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessThisAlias",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessTypeConstraint",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessUndefined",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noUselessUndefinedInitialization",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noVoid",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useArrayFind",
+   "group": "complexity",
+   "domains": [
+    "types"
+   ]
+  },
+  {
+   "name": "useArraySome",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useArrowFunction",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useDateNow",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useFlatMap",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useIndexOf",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useLiteralKeys",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useMathMinMax",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useMaxParams",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useNumericLiterals",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useOptionalChain",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useRegexLiterals",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useRegexpTest",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useSimpleNumberKeys",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useSimplifiedLogicExpression",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "useWhile",
+   "group": "complexity",
+   "domains": []
+  },
+  {
+   "name": "noBeforeInteractiveScriptOutsideDocument",
+   "group": "correctness",
+   "domains": [
+    "next"
+   ]
+  },
+  {
+   "name": "noChildrenProp",
+   "group": "correctness",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noComponentHookFactories",
+   "group": "correctness",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noConstAssign",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noConstantCondition",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noConstantMathMinMaxClamp",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noConstructorReturn",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateArgumentNames",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateAttributes",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateEnumValueNames",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateFieldDefinitionNames",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateInputFieldNames",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateVariableNames",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noEmptyCharacterClassInRegex",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noEmptyPattern",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noGlobalDirnameFilename",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noGlobalObjectCalls",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noInnerDeclarations",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noInvalidBuiltinInstantiation",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noInvalidConstructorSuper",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noInvalidDirectionInLinearGradient",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noInvalidGridAreas",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noInvalidPositionAtImportRule",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noInvalidUseBeforeDeclaration",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noJsxNamespace",
+   "group": "correctness",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noMissingVarFunction",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noNestedComponentDefinitions",
+   "group": "correctness",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noNextAsyncClientComponent",
+   "group": "correctness",
+   "domains": [
+    "next"
+   ]
+  },
+  {
+   "name": "noNodejsModules",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noNonoctalDecimalEscape",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noPlaywrightMissingAwait",
+   "group": "correctness",
+   "domains": [
+    "playwright"
+   ]
+  },
+  {
+   "name": "noPrecisionLoss",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noPrivateImports",
+   "group": "correctness",
+   "domains": [
+    "project"
+   ]
+  },
+  {
+   "name": "noProcessGlobal",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noQwikUseVisibleTask",
+   "group": "correctness",
+   "domains": [
+    "qwik"
+   ]
+  },
+  {
+   "name": "noReactNativeRawText",
+   "group": "correctness",
+   "domains": [
+    "reactNative"
+   ]
+  },
+  {
+   "name": "noReactPropAssignments",
+   "group": "correctness",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noRenderReturnValue",
+   "group": "correctness",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noRestrictedElements",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noSelfAssign",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noSetterReturn",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noSolidDestructuredProps",
+   "group": "correctness",
+   "domains": [
+    "solid"
+   ]
+  },
+  {
+   "name": "noStringCaseMismatch",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noSwitchDeclarations",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUndeclaredDependencies",
+   "group": "correctness",
+   "domains": [
+    "project"
+   ]
+  },
+  {
+   "name": "noUndeclaredVariables",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnknownFunction",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnknownMediaFeatureName",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnknownProperty",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnknownPseudoClass",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnknownPseudoElement",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnknownTypeSelector",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnknownUnit",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnmatchableAnbSelector",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnreachable",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnreachableSuper",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnresolvedImports",
+   "group": "correctness",
+   "domains": [
+    "project"
+   ]
+  },
+  {
+   "name": "noUnsafeFinally",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnsafeOptionalChaining",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnusedFunctionParameters",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnusedImports",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnusedInstantiation",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnusedLabels",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnusedPrivateClassMembers",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noUnusedVariables",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noVoidElementsWithChildren",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noVoidTypeReturn",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noVueDataObjectDeclaration",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "noVueDuplicateKeys",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "noVueImportCompilerMacros",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "noVueRefAsOperand",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "noVueReservedKeys",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "noVueReservedProps",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "noVueSetupPropsReactivityLoss",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "noVueVIfWithVFor",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "noVueVOnNumberValues",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useExhaustiveDependencies",
+   "group": "correctness",
+   "domains": [
+    "next",
+    "react"
+   ]
+  },
+  {
+   "name": "useGraphqlNamedOperations",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "useHookAtTopLevel",
+   "group": "correctness",
+   "domains": [
+    "next",
+    "react"
+   ]
+  },
+  {
+   "name": "useImageSize",
+   "group": "correctness",
+   "domains": [
+    "qwik"
+   ]
+  },
+  {
+   "name": "useImportExtensions",
+   "group": "correctness",
+   "domains": [
+    "project"
+   ]
+  },
+  {
+   "name": "useInlineScriptId",
+   "group": "correctness",
+   "domains": [
+    "next"
+   ]
+  },
+  {
+   "name": "useIsNan",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "useJsonImportAttributes",
+   "group": "correctness",
+   "domains": [
+    "project"
+   ]
+  },
+  {
+   "name": "useJsxKeyInIterable",
+   "group": "correctness",
+   "domains": [
+    "qwik",
+    "react"
+   ]
+  },
+  {
+   "name": "useLoneAnonymousOperation",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "useParseIntRadix",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "usePlaywrightValidDescribeCallback",
+   "group": "correctness",
+   "domains": [
+    "playwright"
+   ]
+  },
+  {
+   "name": "useQwikClasslist",
+   "group": "correctness",
+   "domains": [
+    "qwik"
+   ]
+  },
+  {
+   "name": "useQwikLoaderLocation",
+   "group": "correctness",
+   "domains": [
+    "qwik"
+   ]
+  },
+  {
+   "name": "useQwikMethodUsage",
+   "group": "correctness",
+   "domains": [
+    "qwik"
+   ]
+  },
+  {
+   "name": "useQwikValidLexicalScope",
+   "group": "correctness",
+   "domains": [
+    "qwik"
+   ]
+  },
+  {
+   "name": "useReactAsyncServerFunction",
+   "group": "correctness",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "useReactNativePlatformComponents",
+   "group": "correctness",
+   "domains": [
+    "reactNative"
+   ]
+  },
+  {
+   "name": "useSingleJsDocAsterisk",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "useUniqueElementIds",
+   "group": "correctness",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "useValidForDirection",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "useValidTypeof",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "useVueVForKey",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueValidTemplateRoot",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueValidVBind",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueValidVCloak",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueValidVElse",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueValidVElseIf",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueValidVFor",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueValidVHtml",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueValidVIf",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueValidVOn",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueValidVOnce",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueValidVPre",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueValidVText",
+   "group": "correctness",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useYield",
+   "group": "correctness",
+   "domains": []
+  },
+  {
+   "name": "noAccumulatingSpread",
+   "group": "performance",
+   "domains": []
+  },
+  {
+   "name": "noAwaitInLoops",
+   "group": "performance",
+   "domains": []
+  },
+  {
+   "name": "noBarrelFile",
+   "group": "performance",
+   "domains": []
+  },
+  {
+   "name": "noDelete",
+   "group": "performance",
+   "domains": []
+  },
+  {
+   "name": "noDynamicNamespaceImportAccess",
+   "group": "performance",
+   "domains": []
+  },
+  {
+   "name": "noImgElement",
+   "group": "performance",
+   "domains": [
+    "next"
+   ]
+  },
+  {
+   "name": "noJsxPropsBind",
+   "group": "performance",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noNamespaceImport",
+   "group": "performance",
+   "domains": []
+  },
+  {
+   "name": "noReExportAll",
+   "group": "performance",
+   "domains": []
+  },
+  {
+   "name": "noSyncScripts",
+   "group": "performance",
+   "domains": [
+    "next",
+    "react"
+   ]
+  },
+  {
+   "name": "noUnwantedPolyfillio",
+   "group": "performance",
+   "domains": [
+    "next"
+   ]
+  },
+  {
+   "name": "useDomNodeTextContent",
+   "group": "performance",
+   "domains": []
+  },
+  {
+   "name": "useGoogleFontPreconnect",
+   "group": "performance",
+   "domains": [
+    "next"
+   ]
+  },
+  {
+   "name": "useSolidForComponent",
+   "group": "performance",
+   "domains": [
+    "solid"
+   ]
+  },
+  {
+   "name": "useTopLevelRegex",
+   "group": "performance",
+   "domains": []
+  },
+  {
+   "name": "useVueVapor",
+   "group": "performance",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "noBlankTarget",
+   "group": "security",
+   "domains": []
+  },
+  {
+   "name": "noDangerouslySetInnerHtml",
+   "group": "security",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noDangerouslySetInnerHtmlWithChildren",
+   "group": "security",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noGlobalEval",
+   "group": "security",
+   "domains": []
+  },
+  {
+   "name": "noScriptUrl",
+   "group": "security",
+   "domains": []
+  },
+  {
+   "name": "noSecrets",
+   "group": "security",
+   "domains": []
+  },
+  {
+   "name": "useIframeSandbox",
+   "group": "security",
+   "domains": []
+  },
+  {
+   "name": "noCommonJs",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noContinue",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noDefaultExport",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noDescendingSpecificity",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noDoneCallback",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noEnum",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noExcessiveClassesPerFile",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noExcessiveLinesPerFile",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noExportedImports",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noHeadElement",
+   "group": "style",
+   "domains": [
+    "next"
+   ]
+  },
+  {
+   "name": "noHexColors",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noImplicitBoolean",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noIncrementDecrement",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noInferrableTypes",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noInlineStyles",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noJsxLiterals",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noMagicNumbers",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noMultiAssign",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noMultilineString",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noNamespace",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noNegationElse",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noNestedTernary",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noNonNullAssertion",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noParameterAssign",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noParameterProperties",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noPlaywrightElementHandle",
+   "group": "style",
+   "domains": [
+    "playwright"
+   ]
+  },
+  {
+   "name": "noPlaywrightEval",
+   "group": "style",
+   "domains": [
+    "playwright"
+   ]
+  },
+  {
+   "name": "noPlaywrightWaitForSelector",
+   "group": "style",
+   "domains": [
+    "playwright"
+   ]
+  },
+  {
+   "name": "noProcessEnv",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noReactNativeLiteralColors",
+   "group": "style",
+   "domains": [
+    "reactNative"
+   ]
+  },
+  {
+   "name": "noRestrictedGlobals",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noRestrictedImports",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noRestrictedTypes",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noRootType",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noShoutyConstants",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noSubstr",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noTernary",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noTopLevelLiterals",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noUnusedTemplateLiteral",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noUselessElse",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noValueAtRule",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "noVueOptionsApi",
+   "group": "style",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "noYodaExpression",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useArrayLiterals",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useAsConstAssertion",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useAtIndex",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useBlockStatements",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useCollapsedElseIf",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useCollapsedIf",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useComponentExportOnlyModules",
+   "group": "style",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "useConsistentArrayType",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useConsistentArrowReturn",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useConsistentBuiltinInstantiation",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useConsistentCurlyBraces",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useConsistentEnumValueType",
+   "group": "style",
+   "domains": [
+    "types"
+   ]
+  },
+  {
+   "name": "useConsistentGraphqlDescriptions",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useConsistentMemberAccessibility",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useConsistentMethodSignatures",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useConsistentObjectDefinitions",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useConsistentTestIt",
+   "group": "style",
+   "domains": [
+    "test"
+   ]
+  },
+  {
+   "name": "useConsistentTypeDefinitions",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useConst",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useDefaultParameterLast",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useDefaultSwitchClause",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useDeprecatedReason",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useDestructuring",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useDomQuerySelector",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useEnumInitializers",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useErrorCause",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useExplicitLengthCheck",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useExponentiationOperator",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useExportType",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useExportsLast",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useFilenamingConvention",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useForOf",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useFragmentSyntax",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useGlobalThis",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useGraphqlNamingConvention",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useGroupedAccessorPairs",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useImportType",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useImportsFirst",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useInputName",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useLiteralEnumMembers",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useLoneExecutableDefinition",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useNamedCaptureGroup",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useNamingConvention",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useNodeAssertStrict",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useNodejsImportProtocol",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useNumberNamespace",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useNumericSeparators",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useObjectSpread",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useReactFunctionComponents",
+   "group": "style",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "useReadonlyClassProperties",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useReduceTypeParameter",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useSelfClosingElements",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useShorthandAssign",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useShorthandFunctionType",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useSingleVarDeclarator",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useSpreadOverApply",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useSymbolDescription",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useTemplate",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useTestHooksInOrder",
+   "group": "style",
+   "domains": [
+    "test"
+   ]
+  },
+  {
+   "name": "useTestHooksOnTop",
+   "group": "style",
+   "domains": [
+    "test"
+   ]
+  },
+  {
+   "name": "useThisInClassMethods",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useThrowNewError",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useThrowOnlyError",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useTrimStartEnd",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useUnicodeRegex",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useUnifiedTypeSignatures",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useVarsOnTop",
+   "group": "style",
+   "domains": []
+  },
+  {
+   "name": "useVueConsistentDefinePropsDeclaration",
+   "group": "style",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueConsistentVBindStyle",
+   "group": "style",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueConsistentVOnStyle",
+   "group": "style",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueDefineMacrosOrder",
+   "group": "style",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueHyphenatedAttributes",
+   "group": "style",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueMultiWordComponentNames",
+   "group": "style",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useVueNextTickPromise",
+   "group": "style",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "noAlert",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noApproximativeNumericConstant",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noArrayIndexKey",
+   "group": "suspicious",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noAssignInExpressions",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noAsyncPromiseExecutor",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noBiomeFirstException",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noBitwiseOperators",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noCatchAssign",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noClassAssign",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noCommentText",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noCompareNegZero",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noConditionalExpect",
+   "group": "suspicious",
+   "domains": [
+    "test"
+   ]
+  },
+  {
+   "name": "noConfusingLabels",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noConfusingVoidType",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noConsole",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noConstEnum",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noConstantBinaryExpressions",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noControlCharactersInRegex",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDebugger",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDeprecatedImports",
+   "group": "suspicious",
+   "domains": [
+    "project"
+   ]
+  },
+  {
+   "name": "noDeprecatedMediaType",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDocumentCookie",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDocumentImportInPage",
+   "group": "suspicious",
+   "domains": [
+    "next"
+   ]
+  },
+  {
+   "name": "noDoubleEquals",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDrizzleDeleteWithoutWhere",
+   "group": "suspicious",
+   "domains": [
+    "drizzle"
+   ]
+  },
+  {
+   "name": "noDrizzleUpdateWithoutWhere",
+   "group": "suspicious",
+   "domains": [
+    "drizzle"
+   ]
+  },
+  {
+   "name": "noDuplicateAtImportRules",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateCase",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateClassMembers",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateCustomProperties",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateDependencies",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateElseIf",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateEnumValues",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateFields",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateFontNames",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateGraphqlOperationName",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateJsxProps",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateObjectKeys",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateParameters",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateProperties",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateSelectors",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateSelectorsKeyframeBlock",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noDuplicateTestHooks",
+   "group": "suspicious",
+   "domains": [
+    "test"
+   ]
+  },
+  {
+   "name": "noDuplicatedSpreadProps",
+   "group": "suspicious",
+   "domains": [
+    "react",
+    "solid"
+   ]
+  },
+  {
+   "name": "noEmptyBlock",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noEmptyBlockStatements",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noEmptyInterface",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noEmptyObjectKeys",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noEmptySource",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noEqualsToNull",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noEvolvingTypes",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noExplicitAny",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noExportsInTest",
+   "group": "suspicious",
+   "domains": [
+    "test"
+   ]
+  },
+  {
+   "name": "noExtraNonNullAssertion",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noFallthroughSwitchClause",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noFocusedTests",
+   "group": "suspicious",
+   "domains": [
+    "test"
+   ]
+  },
+  {
+   "name": "noForIn",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noFunctionAssign",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noGlobalAssign",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noGlobalIsFinite",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noGlobalIsNan",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noHeadImportInDocument",
+   "group": "suspicious",
+   "domains": [
+    "next"
+   ]
+  },
+  {
+   "name": "noIdenticalTestTitle",
+   "group": "suspicious",
+   "domains": [
+    "test"
+   ]
+  },
+  {
+   "name": "noImplicitAnyLet",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noImportAssign",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noImportCycles",
+   "group": "suspicious",
+   "domains": [
+    "project"
+   ]
+  },
+  {
+   "name": "noImportantInKeyframe",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noIrregularWhitespace",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noJsxLeakedDollar",
+   "group": "suspicious",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noLabelVar",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noLeakedRender",
+   "group": "suspicious",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noLoopFunc",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noMisleadingCharacterClass",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noMisleadingInstantiator",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noMisplacedAssertion",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noMisrefactoredShorthandAssign",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noNestedPromises",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noNonNullAssertedOptionalChain",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noOctalEscape",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noParametersOnlyUsedInRecursion",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noPlaywrightForceOption",
+   "group": "suspicious",
+   "domains": [
+    "playwright"
+   ]
+  },
+  {
+   "name": "noPlaywrightNetworkidle",
+   "group": "suspicious",
+   "domains": [
+    "playwright"
+   ]
+  },
+  {
+   "name": "noPlaywrightPagePause",
+   "group": "suspicious",
+   "domains": [
+    "playwright"
+   ]
+  },
+  {
+   "name": "noPlaywrightWaitForNavigation",
+   "group": "suspicious",
+   "domains": [
+    "playwright"
+   ]
+  },
+  {
+   "name": "noPlaywrightWaitForTimeout",
+   "group": "suspicious",
+   "domains": [
+    "playwright"
+   ]
+  },
+  {
+   "name": "noProto",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noPrototypeBuiltins",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noQuickfixBiome",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noReactForwardRef",
+   "group": "suspicious",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noReactNativeDeepImports",
+   "group": "suspicious",
+   "domains": [
+    "reactNative"
+   ]
+  },
+  {
+   "name": "noReactSpecificProps",
+   "group": "suspicious",
+   "domains": [
+    "qwik",
+    "solid"
+   ]
+  },
+  {
+   "name": "noReactStringRefs",
+   "group": "suspicious",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noRedeclare",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noRedundantUseStrict",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noReturnAssign",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noSelfCompare",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noShadow",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noShadowRestrictedNames",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noShorthandPropertyOverrides",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noSkippedTests",
+   "group": "suspicious",
+   "domains": [
+    "test"
+   ]
+  },
+  {
+   "name": "noSparseArray",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noSuspiciousSemicolonInJsx",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noTemplateCurlyInString",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noThenProperty",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noTsIgnore",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noUnassignedVariables",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noUndeclaredEnvVars",
+   "group": "suspicious",
+   "domains": [
+    "turborepo"
+   ]
+  },
+  {
+   "name": "noUnknownAtRules",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noUnknownAttribute",
+   "group": "suspicious",
+   "domains": [
+    "react"
+   ]
+  },
+  {
+   "name": "noUnnecessaryConditions",
+   "group": "suspicious",
+   "domains": [
+    "types"
+   ]
+  },
+  {
+   "name": "noUnsafeDeclarationMerging",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noUnsafeNegation",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noUntrustedLicenses",
+   "group": "suspicious",
+   "domains": [
+    "project"
+   ]
+  },
+  {
+   "name": "noUnusedExpressions",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noUselessEscapeInString",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noUselessRegexBackrefs",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noVar",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "noVueArrowFuncInWatch",
+   "group": "suspicious",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "noWith",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useAdjacentOverloadSignatures",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useArraySortCompare",
+   "group": "suspicious",
+   "domains": [
+    "types"
+   ]
+  },
+  {
+   "name": "useAwait",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useBaseline",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useBiomeIgnoreFolder",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useDefaultSwitchClauseLast",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useDeprecatedDate",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useErrorMessage",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useExpect",
+   "group": "suspicious",
+   "domains": [
+    "test"
+   ]
+  },
+  {
+   "name": "useGetterReturn",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useGoogleFontDisplay",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useGuardForIn",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useIsArray",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useIterableCallbackReturn",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useNamespaceKeyword",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useNumberToFixedDigitsArgument",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useRequiredScripts",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useScopedStyles",
+   "group": "suspicious",
+   "domains": [
+    "vue"
+   ]
+  },
+  {
+   "name": "useStaticResponseMethods",
+   "group": "suspicious",
+   "domains": []
+  },
+  {
+   "name": "useStrictMode",
+   "group": "suspicious",
+   "domains": []
+  }
+ ]
+}

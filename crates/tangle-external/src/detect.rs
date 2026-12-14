@@ -1,0 +1,565 @@
+//! Language detection: the language linters a repository gets without naming them. Rust gets
+//! clippy and rustfmt per Cargo workspace root; Python gets Ruff over every Python file and ty
+//! per project; TypeScript and JavaScript get Biome over every such file and tsc per
+//! `tsconfig.json`. An `[external.<tool>]` section supplies facts and may set the roots
+//! detection would choose; `enabled = false` with a reason citing a record switches a tool off.
+
+use anyhow::{Result, bail};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use tangle_core::Config;
+
+/// The tools detection enables, in the order a report lists them.
+pub const DETECTED: &[&str] = &["clippy", "rustfmt", "ruff", "ty", "biome", "tsc"];
+
+/// The tools a language gets, by file extension.
+#[must_use]
+pub fn language_tools(rel: &Path) -> Option<(&'static str, &'static [&'static str])> {
+    match rel.extension().and_then(|e| e.to_str())? {
+        "rs" => Some(("a Rust file", &["clippy", "rustfmt"])),
+        "py" | "pyi" => Some(("a Python file", &["ruff", "ty"])),
+        "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => {
+            Some(("a TypeScript or JavaScript file", &["biome", "tsc"]))
+        }
+        _ => None,
+    }
+}
+
+/// A tool `[external.<tool>]` switches off with `enabled = false`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Disabled {
+    pub tool: String,
+    /// Why the reason does not qualify; `None` when it cites a record, so the tool is off.
+    pub problem: Option<String>,
+}
+
+/// The config with detection applied: `[external]` holds every tool that runs, with detected
+/// roots filled in, and none of the `enabled` / `reason` keys.
+#[derive(Debug, Clone)]
+pub struct Resolved {
+    pub config: Config,
+    pub disabled: Vec<Disabled>,
+}
+
+impl Resolved {
+    /// Whether a cited `enabled = false` switched `tool` off: its files count as covered.
+    #[must_use]
+    pub fn cited_off(&self, tool: &str) -> bool {
+        self.disabled.iter().any(|d| d.tool == tool && d.problem.is_none())
+    }
+}
+
+/// Apply detection over `files` (root-relative) to `config`.
+///
+/// # Errors
+///
+/// When an `[external.<tool>]` section's `enabled` or `reason` has the wrong type, or a reason
+/// comes without `enabled = false`.
+pub fn resolve(config: &Config, root: &Path, files: &[PathBuf]) -> Result<Resolved> {
+    let mut external = config.external.clone();
+    let disabled = switches(&mut external, root, &config.record_prefixes())?;
+    // A cited switch turns the tool off; an uncited one turns nothing off.
+    let off: BTreeSet<&str> = disabled
+        .iter()
+        .filter(|d| d.problem.is_none())
+        .map(|d| d.tool.as_str())
+        .collect();
+    for tool in &off {
+        external.remove(*tool);
+    }
+    for tool in DETECTED.iter().filter(|t| !off.contains(**t)) {
+        let Some((key, scope)) = detected_scope(tool, root, files) else {
+            // Nothing found for it: a section that names its own roots still runs; one that only
+            // carries facts (or an uncited switch) has nothing to lint.
+            let explicit = SCOPE_KEYS
+                .iter()
+                .any(|k| external.get(*tool).is_some_and(|t| t.contains_key(*k)));
+            if !explicit {
+                external.remove(*tool);
+            }
+            continue;
+        };
+        let table = external.entry((*tool).to_string()).or_default();
+        if let Some(key) = key
+            && !table.contains_key(key)
+        {
+            table.insert(
+                key.into(),
+                toml::Value::Array(scope.into_iter().map(Into::into).collect()),
+            );
+        }
+    }
+    let mut config = config.clone();
+    config.external = external;
+    Ok(Resolved { config, disabled })
+}
+
+/// Take the `enabled` and `reason` keys out of every section, returning each tool
+/// `enabled = false` names with whether its reason qualifies.
+fn switches(
+    external: &mut std::collections::BTreeMap<String, toml::Table>,
+    root: &Path,
+    records: &[String],
+) -> Result<Vec<Disabled>> {
+    let mut disabled = Vec::new();
+    for (name, table) in external {
+        let enabled = match table.remove("enabled") {
+            None => true,
+            Some(toml::Value::Boolean(b)) => b,
+            Some(_) => bail!("[external.{name}] `enabled` must be true or false"),
+        };
+        let reason = match table.remove("reason") {
+            None => None,
+            Some(toml::Value::String(s)) => Some(s),
+            Some(_) => bail!("[external.{name}] `reason` must be a string"),
+        };
+        match (enabled, reason) {
+            (true, Some(_)) => bail!("[external.{name}] `reason` goes with `enabled = false`"),
+            (true, None) => {}
+            (false, reason) => disabled.push(Disabled {
+                tool: name.clone(),
+                problem: tangle_core::exempt::reason_problem(reason.as_deref(), root, records),
+            }),
+        }
+    }
+    Ok(disabled)
+}
+
+/// The keys that name a tool's roots: a section with one runs whatever detection finds.
+const SCOPE_KEYS: [&str; 2] = ["roots", "projects"];
+
+/// What detection finds for `tool`: the key its roots go under (none for a tool that lints every
+/// file) and those roots; `None` when the repository has nothing for it.
+fn detected_scope(tool: &str, root: &Path, files: &[PathBuf]) -> Option<(Option<&'static str>, Vec<String>)> {
+    let has = |tools: &[&str]| {
+        files
+            .iter()
+            .any(|f| language_tools(f).is_some_and(|(_, t)| t.iter().any(|x| tools.contains(x))))
+    };
+    match tool {
+        "clippy" | "rustfmt" => {
+            let roots = cargo_roots(root, files);
+            (has(&["clippy"]) && !roots.is_empty()).then_some((Some("roots"), roots))
+        }
+        "ruff" | "biome" => has(&[tool]).then_some((None, Vec::new())),
+        "ty" => has(&["ty"]).then(|| (Some("roots"), python_roots(files))),
+        "tsc" => {
+            let projects: Vec<String> = tsconfigs(root, files)
+                .into_iter()
+                .filter(|p| declares_typescript(root, Path::new(p)))
+                .collect();
+            (has(&["tsc"]) && !projects.is_empty()).then_some((Some("projects"), projects))
+        }
+        _ => None,
+    }
+}
+
+/// ty's roots: each `pyproject.toml` project with a Python file of its own (a project that
+/// only pins tools has nothing for ty, and no environment to resolve it in), or the root when
+/// none has one.
+fn python_roots(files: &[PathBuf]) -> Vec<String> {
+    let projects = crate::ruff::python_projects(files);
+    let python: Vec<&PathBuf> = files
+        .iter()
+        .filter(|f| language_tools(f).is_some_and(|(_, t)| t.contains(&"ty")))
+        .collect();
+    // A file belongs to the deepest project above it.
+    let owner = |f: &Path| {
+        projects
+            .iter()
+            .filter(|p| p.is_empty() || f.starts_with(p.as_str()))
+            .max_by_key(|p| p.len())
+    };
+    let mut roots: Vec<String> = projects
+        .iter()
+        .filter(|p| python.iter().any(|f| owner(f) == Some(*p)))
+        .map(|p| if p.is_empty() { ".".into() } else { p.clone() })
+        .collect();
+    if roots.is_empty() {
+        roots.push(".".into());
+    }
+    roots
+}
+
+/// Each Cargo workspace root: a `Cargo.toml` with `[workspace]`, a package outside every
+/// workspace, or one its workspace excludes. A package inside a workspace that neither takes it
+/// as a member nor excludes it is no root: cargo refuses to build it there (a test fixture, say).
+/// Root-relative, `.` for the root.
+#[must_use]
+pub fn cargo_roots(root: &Path, files: &[PathBuf]) -> Vec<String> {
+    let manifests: Vec<(PathBuf, toml::Table)> = files
+        .iter()
+        .filter(|f| f.file_name().is_some_and(|n| n == "Cargo.toml"))
+        .filter_map(|f| {
+            let text = std::fs::read_to_string(root.join(f)).ok()?;
+            Some((
+                f.parent().unwrap_or(Path::new("")).to_path_buf(),
+                toml::from_str(&text).ok()?,
+            ))
+        })
+        .collect();
+    let workspaces: Vec<(&Path, &toml::Value)> = manifests
+        .iter()
+        .filter_map(|(d, t)| Some((d.as_path(), t.get("workspace")?)))
+        .collect();
+    let mut out: Vec<String> = manifests
+        .iter()
+        .filter(|(dir, table)| {
+            if table.contains_key("workspace") {
+                return true;
+            }
+            // Cargo takes the nearest workspace above a package.
+            let nearest = workspaces
+                .iter()
+                .filter(|(w, _)| dir.starts_with(w) && dir != w)
+                .max_by_key(|(w, _)| w.components().count());
+            nearest.is_none_or(|(w, ws)| membership(w, ws, dir) == Membership::Excluded)
+        })
+        .map(|(dir, _)| {
+            let s = crate::tools::slash(dir);
+            if s.is_empty() { ".".into() } else { s }
+        })
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Membership {
+    Member,
+    Excluded,
+    /// Neither: cargo refuses to build the package where it is.
+    Stray,
+}
+
+/// How the workspace at `w` takes the package at `dir`: its `exclude` names it, or its
+/// `members` globs match it.
+fn membership(w: &Path, workspace: &toml::Value, dir: &Path) -> Membership {
+    let Ok(rel) = dir.strip_prefix(w) else {
+        return Membership::Stray;
+    };
+    let rel = crate::tools::slash(rel);
+    let globs = |key: &str| -> Vec<String> {
+        workspace
+            .get(key)
+            .and_then(|v| v.as_array())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|v| {
+                        v.as_str()
+                            .map(|s| s.trim_start_matches("./").trim_end_matches('/').to_string())
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let under = |e: &String| rel == *e || rel.starts_with(&format!("{e}/"));
+    if globs("exclude").iter().any(under) {
+        return Membership::Excluded;
+    }
+    let matches = |g: &String| {
+        globset::GlobBuilder::new(g)
+            .literal_separator(true)
+            .build()
+            .is_ok_and(|g| g.compile_matcher().is_match(&rel))
+    };
+    if globs("members").iter().any(matches) {
+        Membership::Member
+    } else {
+        Membership::Stray
+    }
+}
+
+/// Whether a `package.json` at or above the tsconfig's directory declares `typescript`: a
+/// repository that does not cannot typecheck, so tsc is not detected there.
+fn declares_typescript(root: &Path, tsconfig: &Path) -> bool {
+    let mut dir = tsconfig.parent();
+    while let Some(d) = dir {
+        let declared = std::fs::read_to_string(root.join(d).join("package.json"))
+            .ok()
+            .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+            .is_some_and(|pkg| {
+                ["dependencies", "devDependencies", "peerDependencies"]
+                    .iter()
+                    .any(|k| pkg.get(*k).and_then(|v| v.get("typescript")).is_some())
+            });
+        if declared {
+            return true;
+        }
+        dir = d.parent();
+    }
+    false
+}
+
+static TRAILING_COMMA: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r",(\s*[}\]])").expect("regex"));
+
+/// A tsconfig read as JSON with comments and trailing commas, as tsc reads it.
+fn jsonc(text: &str) -> Option<serde_json::Value> {
+    serde_json::from_str(&TRAILING_COMMA.replace_all(&strip_comments(text), "$1")).ok()
+}
+
+type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
+
+/// `text` without its `//` and `/* */` comments; strings are kept whole.
+fn strip_comments(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match (c, chars.peek()) {
+            ('"', _) => copy_string(&mut chars, &mut out),
+            ('/', Some('/')) => while chars.next_if(|n| *n != '\n').is_some() {},
+            ('/', Some('*')) => skip_block_comment(&mut chars),
+            _ => out.push(c),
+        }
+    }
+    out
+}
+
+/// Copy a string literal whose opening quote was just read, escapes and all.
+fn copy_string(chars: &mut Chars<'_>, out: &mut String) {
+    out.push('"');
+    while let Some(c) = chars.next() {
+        out.push(c);
+        match c {
+            '\\' => out.extend(chars.next()),
+            '"' => return,
+            _ => {}
+        }
+    }
+}
+
+/// Skip a block comment whose `/` was just read.
+fn skip_block_comment(chars: &mut Chars<'_>) {
+    chars.next();
+    let mut last = ' ';
+    for n in chars.by_ref() {
+        if last == '*' && n == '/' {
+            return;
+        }
+        last = n;
+    }
+}
+
+/// tsc's projects: each `tsconfig.json`, root-relative. A solution-style one (`"files": []` and
+/// no `include`) checks nothing itself; the projects its `references` name take its place (Vite's
+/// `tsconfig.app.json` and `tsconfig.node.json`).
+fn tsconfigs(root: &Path, files: &[PathBuf]) -> Vec<String> {
+    let listed: BTreeSet<String> = files.iter().map(|f| crate::tools::slash(f)).collect();
+    let mut out = BTreeSet::new();
+    for f in files
+        .iter()
+        .filter(|f| f.file_name().is_some_and(|n| n == "tsconfig.json"))
+    {
+        let Ok(text) = std::fs::read_to_string(root.join(f)) else {
+            continue;
+        };
+        // tsc reports a tsconfig it cannot parse.
+        let solution = jsonc(&text).filter(|c| {
+            c.get("files").and_then(|v| v.as_array()).is_some_and(Vec::is_empty) && c.get("include").is_none()
+        });
+        match solution {
+            None => {
+                out.insert(crate::tools::slash(f));
+            }
+            Some(config) => out.extend(references(f, &config, &listed)),
+        }
+    }
+    out.into_iter().collect()
+}
+
+/// The projects a solution-style tsconfig at `f` references, other than `tsconfig.json` files
+/// (each is found on its own, solution or not).
+fn references(f: &Path, config: &serde_json::Value, listed: &BTreeSet<String>) -> Vec<String> {
+    let dir = f.parent().unwrap_or(Path::new(""));
+    let paths = config
+        .get("references")
+        .and_then(|v| v.as_array())
+        .into_iter()
+        .flatten();
+    paths
+        .filter_map(|r| r.get("path")?.as_str())
+        .map(|path| {
+            let target = normalize(&dir.join(path));
+            let target = if target.extension().is_some_and(|e| e == "json") {
+                target
+            } else {
+                target.join("tsconfig.json")
+            };
+            crate::tools::slash(&target)
+        })
+        .filter(|t| listed.contains(t) && t != "tsconfig.json" && !t.ends_with("/tsconfig.json"))
+        .collect()
+}
+
+/// `a/./b/../c` as `a/c`, without touching the file system.
+fn normalize(p: &Path) -> PathBuf {
+    let mut out = PathBuf::new();
+    for c in p.components() {
+        match c {
+            std::path::Component::CurDir => {}
+            std::path::Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn tree(name: &str, files: &[(&str, &str)]) -> (PathBuf, Vec<PathBuf>) {
+        let dir = std::env::temp_dir().join(format!("tangle-detect-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for (p, text) in files {
+            let path = dir.join(p);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        (dir, files.iter().map(|(p, _)| PathBuf::from(p)).collect())
+    }
+
+    #[test]
+    fn each_language_gets_its_tools_with_detected_roots() {
+        let (dir, files) = tree(
+            "all",
+            &[
+                (
+                    "Cargo.toml",
+                    "[workspace]\nmembers = [\"./crates/*\"]\nexclude = [\"tools/gen\"]\n",
+                ),
+                ("crates/a/Cargo.toml", "[package]\nname = \"a\"\n"),
+                ("crates/a/src/lib.rs", ""),
+                // Excluded from the workspace: a root of its own.
+                ("tools/gen/Cargo.toml", "[package]\nname = \"gen\"\n"),
+                // Neither member nor excluded: cargo refuses it, so no root.
+                ("tests/fixtures/x/Cargo.toml", "[package]\nname = \"x\"\n"),
+                ("tools/gen/src/main.rs", ""),
+                ("svc/pyproject.toml", "[project]\nname = \"svc\"\n"),
+                ("svc/app.py", ""),
+                // Pins tools, holds no Python: nothing for ty.
+                ("infra/lint/pyproject.toml", "[project]\nname = \"lint\"\n"),
+                ("web/tsconfig.json", "{ \"include\": [\"src\"] }"),
+                ("web/src/a.ts", ""),
+                ("package.json", "{ \"devDependencies\": { \"typescript\": \"5\" } }"),
+                // Vite's layout: a solution whose references are not named tsconfig.json.
+                (
+                    "app/tsconfig.json",
+                    "{\n  // solution\n  \"files\": [],\n  \"references\": [{ \"path\": \"./tsconfig.app.json\" }, { \"path\": \"./tsconfig.node.json\" },],\n}\n",
+                ),
+                ("app/tsconfig.app.json", "{ \"include\": [\"src\"] }"),
+                ("app/tsconfig.node.json", "{ \"include\": [\"vite.config.ts\"] }"),
+                // `files: []` with an include is a real project.
+                ("lib/tsconfig.json", "{ \"files\": [], \"include\": [\"src\"] }"),
+                (
+                    "tsconfig.json",
+                    "{ \"files\": [], \"references\": [{ \"path\": \"web\" }] }",
+                ),
+            ],
+        );
+        let r = resolve(&Config::default(), &dir, &files).unwrap();
+        let ext = &r.config.external;
+        let roots = |t: &str, k: &str| -> Vec<String> {
+            ext[t][k]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap().to_string())
+                .collect()
+        };
+        // `tools/gen` is no member of the root workspace: it is a root of its own.
+        assert_eq!(roots("clippy", "roots"), [".", "tools/gen"]);
+        assert_eq!(roots("rustfmt", "roots"), [".", "tools/gen"]);
+        assert_eq!(roots("ty", "roots"), ["svc"]);
+        // The solution-style root tsconfig is left to its references.
+        assert_eq!(
+            roots("tsc", "projects"),
+            [
+                "app/tsconfig.app.json",
+                "app/tsconfig.node.json",
+                "lib/tsconfig.json",
+                "web/tsconfig.json"
+            ]
+        );
+        assert!(ext["ruff"].is_empty() && ext["biome"].is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_section_keeps_its_roots_and_a_cited_switch_turns_a_tool_off() {
+        let (dir, files) = tree(
+            "sections",
+            &[
+                (".minerva/knowledge/2026-12-14-decision-no-ty.md", "# no ty\n"),
+                ("a.py", ""),
+                ("b.ts", ""),
+            ],
+        );
+        let config: Config = toml::from_str(
+            r#"
+[external.ty]
+roots = ["lib"]
+[external.biome]
+enabled = false
+reason = "the frontend is checked by its own pipeline today (.minerva/knowledge/2026-12-14-decision-no-ty.md)"
+[external.ruff]
+enabled = false
+reason = "later"
+"#,
+        )
+        .unwrap();
+        let r = resolve(&config, &dir, &files).unwrap();
+        let ext = &r.config.external;
+        assert_eq!(ext["ty"]["roots"].as_array().unwrap().len(), 1);
+        assert!(!ext.contains_key("biome") && r.cited_off("biome"));
+        // An uncited switch turns nothing off, and says why.
+        assert!(ext.contains_key("ruff") && !r.cited_off("ruff"));
+        assert!(r.disabled.iter().any(|d| d.tool == "ruff" && d.problem.is_some()));
+        assert!(!ext["ruff"].contains_key("enabled"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_section_for_a_language_not_found_runs_nothing() {
+        let (dir, files) = tree(
+            "absent",
+            &[
+                ("a.py", ""),
+                // TypeScript files and a tsconfig, but no package declares typescript.
+                ("web/tsconfig.json", "{}"),
+                ("web/a.ts", ""),
+            ],
+        );
+        let config: Config = toml::from_str(
+            "[external.rustfmt.style]\nmax_width = 120\n[external.tsc]\nenabled = false\nreason = \"later\"\n[external.clippy]\nroots = [\"gen\"]\n",
+        )
+        .unwrap();
+        let r = resolve(&config, &dir, &files).unwrap();
+        let ext = &r.config.external;
+        // Facts alone, and an uncited switch, have nothing to lint; named roots still run.
+        assert!(!ext.contains_key("rustfmt") && !ext.contains_key("tsc"), "{ext:?}");
+        assert!(ext.contains_key("clippy"));
+        assert!(r.disabled.iter().any(|d| d.tool == "tsc" && d.problem.is_some()));
+        assert!(ext.contains_key("ruff") && ext.contains_key("biome"));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_tsconfig_is_read_as_tsc_reads_it() {
+        let v = jsonc("{\n  // \"files\": [],\n  \"include\": [\"https://x/*\"], /* c */\n}").unwrap();
+        assert!(v.get("files").is_none());
+        assert_eq!(v["include"][0], "https://x/*");
+    }
+
+    #[test]
+    fn nothing_is_detected_without_source_files() {
+        let (dir, files) = tree("none", &[("README.md", ""), ("tsconfig.json", "{}")]);
+        let r = resolve(&Config::default(), &dir, &files).unwrap();
+        assert!(r.config.external.is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

@@ -2,6 +2,131 @@
   "version": 2,
   "findings": [
     {
+      "rule": "biome/format",
+      "key": "849e39d7fbb242e6d99ae42f9543e26c",
+      "file": "packaging/npm/tangle/bin/tangle.js",
+      "message": "Formatter would have printed the following content:"
+    },
+    {
+      "rule": "biome/format",
+      "key": "c6d9ee63a446ce0314637f2b7cf5414c",
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "Formatter would have printed the following content:"
+    },
+    {
+      "rule": "biome/format",
+      "key": "61926929c8d8656b0465f8432786a642",
+      "file": "tools/release/stubs/github/index.js",
+      "message": "Formatter would have printed the following content:"
+    },
+    {
+      "rule": "biome/format",
+      "key": "6fe7b4266d5a624baf40493bdadc0998",
+      "file": "tools/release/stubs/npm/index.js",
+      "message": "Formatter would have printed the following content:"
+    },
+    {
+      "rule": "biome/lint/complexity/useSimplifiedLogicExpression",
+      "key": "a99221e14f5c4a467b908046194a6301",
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "Logical expression contains unnecessary complexity."
+    },
+    {
+      "rule": "biome/lint/correctness/noProcessGlobal",
+      "key": "2033f3da62062713b9c2d45e3bb464c6",
+      "count": 10,
+      "file": "packaging/npm/tangle/bin/tangle.js",
+      "message": "Usage of the `process` global is discouraged."
+    },
+    {
+      "rule": "biome/lint/correctness/noProcessGlobal",
+      "key": "5098ae4e5f7b7308f503b04ee538c504",
+      "count": 2,
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "Usage of the `process` global is discouraged."
+    },
+    {
+      "rule": "biome/lint/performance/useTopLevelRegex",
+      "key": "29fcf923f0226e5f0fb2aeb27e176ac3",
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "This regex literal is not defined in the top level scope. This can lead to performance issues if this function is called frequently."
+    },
+    {
+      "rule": "biome/lint/style/noCommonJs",
+      "key": "0ee6cd3f3c0af296829da1561ae0b182",
+      "file": "packaging/npm/tangle/bin/tangle.js",
+      "message": "Use ESM imports instead of require."
+    },
+    {
+      "rule": "biome/lint/style/noContinue",
+      "key": "fba7c6c8f401be6077bbef08868371aa",
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "Unexpected use of continue statement."
+    },
+    {
+      "rule": "biome/lint/style/noTernary",
+      "key": "bdf0b18ef432eaa7313ded72d1ae42aa",
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "Unexpected ternary operator."
+    },
+    {
+      "rule": "biome/lint/style/useAtIndex",
+      "key": "fb2413c0cce9654e9fda65f07704ce00",
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "Prefer X.at(-Y) over X[X.length - Y]."
+    },
+    {
+      "rule": "biome/lint/style/useBlockStatements",
+      "key": "3e0b654726b5e13d91931da1d95ca9a6",
+      "count": 3,
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "Block statements are preferred in this position."
+    },
+    {
+      "rule": "biome/lint/style/useErrorCause",
+      "key": "54b55a318c800534e6e3d219c3886bc4",
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "The original error is discarded because the `catch` clause has no parameter."
+    },
+    {
+      "rule": "biome/lint/style/useNamedCaptureGroup",
+      "key": "0d3a01dedf05dd329af27becbfc6fb5e",
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "Capture group is not named."
+    },
+    {
+      "rule": "biome/lint/style/useUnicodeRegex",
+      "key": "c564de69db099d215d3685e5c9d6270e",
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "This regular expression is missing the u or v flag."
+    },
+    {
+      "rule": "biome/lint/suspicious/noConsole",
+      "key": "a242dc2ee51abc0d029018d4b47906fa",
+      "count": 2,
+      "file": "packaging/npm/tangle/bin/tangle.js",
+      "message": "Don't use console."
+    },
+    {
+      "rule": "biome/lint/suspicious/noConsole",
+      "key": "6c70bb0a080fc65b92c48220d51765d5",
+      "count": 4,
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "Don't use console."
+    },
+    {
+      "rule": "biome/lint/suspicious/noRedundantUseStrict",
+      "key": "a5a076e203dec152a70691ca3a7c608a",
+      "file": "packaging/npm/tangle/bin/tangle.js",
+      "message": "Redundant use strict directive."
+    },
+    {
+      "rule": "biome/lint/suspicious/useStrictMode",
+      "key": "9f5744da91e0fd550cdeedec4b2f3d4b",
+      "file": "scripts/cognitive-parity/sonar-scores.cjs",
+      "message": "Unexpected absence of the directive \"use strict\"."
+    },
+    {
       "rule": "clippy/assert_is_empty",
       "key": "03d0c621301d9dd768171690cfbacd5a",
       "file": "crates/tangle-cli/tests/cli.rs",
@@ -999,12 +1124,6 @@
     },
     {
       "rule": "clippy/must_use_candidate",
-      "key": "ce6beba1041384086d6834d07e581e96",
-      "file": "crates/tangle-external/src/lib.rs",
-      "message": "this function could have a `#[must_use]` attribute"
-    },
-    {
-      "rule": "clippy/must_use_candidate",
       "key": "c60864a977a013d50e242ce40e612689",
       "count": 4,
       "file": "crates/tangle-external/src/outside.rs",
@@ -1771,6 +1890,1076 @@
       "metric": 16.0,
       "file": "scripts/pin-tools.py",
       "message": "`binary_in` has cognitive complexity 16 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "073413be4ccbcdd128fbd05eb7b49c0d",
+      "count": 2,
+      "file": "scripts/package.py",
+      "message": "Missing type annotation for function parameter `binary`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "0f2a88e590489790d834cab20f60f859",
+      "count": 2,
+      "file": "scripts/package.py",
+      "message": "Missing type annotation for function parameter `data`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "1bc7dbf95695c617e9b49ecc055a4dbf",
+      "file": "scripts/package.py",
+      "message": "Missing type annotation for function parameter `path`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "27a2bc54869385444e2719b0701291a3",
+      "count": 3,
+      "file": "scripts/package.py",
+      "message": "Missing type annotation for function parameter `out`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "39a4803ec956d22712a8b1da0b167eb4",
+      "file": "scripts/package.py",
+      "message": "Missing type annotation for function parameter `base_url`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "5246cb8990545c9d516bfc6bbf71f0d3",
+      "file": "scripts/package.py",
+      "message": "Missing type annotation for function parameter `t`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "82974a34509eb507eb5de525aec11f93",
+      "file": "scripts/package.py",
+      "message": "Missing type annotation for function parameter `os_name`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "9e4367b1084ffa8f49eb0e8ac31a511d",
+      "file": "scripts/package.py",
+      "message": "Missing type annotation for function parameter `argv`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "a4457c2f130083f80491df5b89727de9",
+      "count": 2,
+      "file": "scripts/package.py",
+      "message": "Missing type annotation for function parameter `rust_target`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "b9b88bafb61917392abab1035ee3c046",
+      "file": "scripts/package.py",
+      "message": "Missing type annotation for function parameter `cpu`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "c53b55d339b10e7d872eb06e7709ece1",
+      "file": "scripts/package.py",
+      "message": "Missing type annotation for function parameter `paths`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "fbb567a530f18bb7a4a89e7e3ea16ffe",
+      "count": 6,
+      "file": "scripts/package.py",
+      "message": "Missing type annotation for function parameter `version`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "1cf5ccbb5d66a1b0c6260acae752beee",
+      "file": "scripts/set-version.py",
+      "message": "Missing type annotation for function parameter `members`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "1f92b99bb15e773a3f7bb7908243cff8",
+      "file": "scripts/set-version.py",
+      "message": "Missing type annotation for function parameter `replacement`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "3eac9b2ff8b7c23174777207f5dd6269",
+      "file": "scripts/set-version.py",
+      "message": "Missing type annotation for function parameter `flags`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "58341040aaaa2dd9192ec3866e400bfe",
+      "file": "scripts/set-version.py",
+      "message": "Missing type annotation for function parameter `cargo_toml`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "805b7efbf7906e5ba8a71f8313b52fb8",
+      "file": "scripts/set-version.py",
+      "message": "Missing type annotation for function parameter `expected`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "a8f0b02e833ca7d90009f8b6c4230ed3",
+      "file": "scripts/set-version.py",
+      "message": "Missing type annotation for function parameter `path`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "c19ad39792dfc6211425079b655a3066",
+      "file": "scripts/set-version.py",
+      "message": "Missing type annotation for function parameter `version`"
+    },
+    {
+      "rule": "ruff/ANN001",
+      "key": "e0f6aaa3c409d0a4060f383a211466b1",
+      "file": "scripts/set-version.py",
+      "message": "Missing type annotation for function parameter `pattern`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "52bae2aed972ee8fc6d4dcc777c3c62f",
+      "file": "scripts/package.py",
+      "message": "Missing return type annotation for public function `record_hash`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "6f7792ccac949e2d24f15ebac4c84846",
+      "file": "scripts/package.py",
+      "message": "Missing return type annotation for public function `pep440`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "703566149c34dc3d9bf25e273a29d1c5",
+      "file": "scripts/package.py",
+      "message": "Missing return type annotation for public function `npm_tarball`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "8b3840c0b6d68b078f63bfcda1096476",
+      "file": "scripts/package.py",
+      "message": "Missing return type annotation for public function `main`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "8de35580ece87c9abe19b559c39ed214",
+      "file": "scripts/package.py",
+      "message": "Missing return type annotation for public function `sums`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "a04b32e39282852877dca7178fc4fb33",
+      "file": "scripts/package.py",
+      "message": "Missing return type annotation for public function `semver`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "a2bbda22c807a01b7f322b2ffb19b3f4",
+      "file": "scripts/package.py",
+      "message": "Missing return type annotation for public function `npm_platform`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "a9e28de17f041ca5b97cd9596473f9e5",
+      "file": "scripts/package.py",
+      "message": "Missing return type annotation for public function `wheel`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "aa39c2be29c8a5b6b63dd66da31b271b",
+      "file": "scripts/package.py",
+      "message": "Missing return type annotation for public function `npm_root`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "d8190f552b8a7e11abc7ff2b09222523",
+      "file": "scripts/package.py",
+      "message": "Missing return type annotation for public function `target`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "e6b87b53b84232f204ad21125690915d",
+      "file": "scripts/package.py",
+      "message": "Missing return type annotation for public function `write_json`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "00de8a7a874fa1669191ffc52c4c5be7",
+      "file": "scripts/set-version.py",
+      "message": "Missing return type annotation for public function `workspace_members`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "59302c80a3d3031523a5a29c4bfd6b22",
+      "file": "scripts/set-version.py",
+      "message": "Missing return type annotation for public function `main`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "a089d108fe34538b97725967a6031f62",
+      "file": "scripts/set-version.py",
+      "message": "Missing return type annotation for public function `set_lock`"
+    },
+    {
+      "rule": "ruff/ANN201",
+      "key": "f538f6027ecf3e813c221899b69021f8",
+      "file": "scripts/set-version.py",
+      "message": "Missing return type annotation for public function `substitute`"
+    },
+    {
+      "rule": "ruff/ARG001",
+      "key": "103ed35cab7b2798fcd5bf447a53c5c1",
+      "file": "scripts/set-version.py",
+      "message": "Unused function parameter: `cargo_toml`"
+    },
+    {
+      "rule": "ruff/CPY001",
+      "key": "00d46b089ed1249c235be8428039d709",
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Missing copyright notice at top of file"
+    },
+    {
+      "rule": "ruff/CPY001",
+      "key": "11a91b60f85bcb5b044176d2d26fa79b",
+      "file": "scripts/package.py",
+      "message": "Missing copyright notice at top of file"
+    },
+    {
+      "rule": "ruff/CPY001",
+      "key": "744969eb88f356458b27e92e0f7d6fa6",
+      "file": "scripts/pin-tools.py",
+      "message": "Missing copyright notice at top of file"
+    },
+    {
+      "rule": "ruff/CPY001",
+      "key": "ee3d40f3e1ee19ed22b2824e0b3d8224",
+      "file": "scripts/set-version.py",
+      "message": "Missing copyright notice at top of file"
+    },
+    {
+      "rule": "ruff/D103",
+      "key": "acf83287b7cd56ecb6aca550de71b111",
+      "count": 4,
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Missing docstring in public function"
+    },
+    {
+      "rule": "ruff/D103",
+      "key": "40ecad67b81c547d197235662097097e",
+      "count": 8,
+      "file": "scripts/package.py",
+      "message": "Missing docstring in public function"
+    },
+    {
+      "rule": "ruff/D103",
+      "key": "1c2d6b6a24afa6e96254b0433e2ae6c6",
+      "count": 10,
+      "file": "scripts/pin-tools.py",
+      "message": "Missing docstring in public function"
+    },
+    {
+      "rule": "ruff/D103",
+      "key": "30a9fd02849621943a38c3dbdff4ddc1",
+      "file": "scripts/set-version.py",
+      "message": "Missing docstring in public function"
+    },
+    {
+      "rule": "ruff/D205",
+      "key": "1dae651583b047f325e473336a378c97",
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "1 blank line required between summary line and description"
+    },
+    {
+      "rule": "ruff/D205",
+      "key": "241eca59b296a55de51d9c0da3c14e01",
+      "count": 3,
+      "file": "scripts/pin-tools.py",
+      "message": "1 blank line required between summary line and description"
+    },
+    {
+      "rule": "ruff/D209",
+      "key": "245aac44abffed7c4706130122e024b1",
+      "count": 2,
+      "file": "scripts/pin-tools.py",
+      "message": "Multi-line docstring closing quotes should be on a separate line"
+    },
+    {
+      "rule": "ruff/D401",
+      "key": "ec5b2d19221971c205b4c050f85b109b",
+      "file": "scripts/package.py",
+      "message": "First line of docstring should be in imperative mood: \"The file `npm pack` writes for a platform package, which is its release-asset name.\""
+    },
+    {
+      "rule": "ruff/D401",
+      "key": "635c4fda7cc8da58300d66173c491610",
+      "file": "scripts/pin-tools.py",
+      "message": "First line of docstring should be in imperative mood: \"The member that is the tool's executable, and its bytes (`None` for a bare binary).\""
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "0027682dea572ac4794ca630d314557c",
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Line too long (98 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "01d3876857fe873b3fcdf1ed3ba5ca2b",
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Line too long (103 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "0ccfddd1079f582bc61f262c572b6eeb",
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Line too long (145 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "0d1f08f6cc58865c8db43ed98ab4c0ae",
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Line too long (100 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "1a172240f0107c4fd07dac3e4b3376f6",
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Line too long (95 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "37f080712f0f8f27fe2f59ff50f4ef4c",
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Line too long (97 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "45dde55374eda83c304034fe9991f638",
+      "count": 3,
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Line too long (94 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "54979e233623a80a15816597fb32201a",
+      "count": 2,
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Line too long (96 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "67c2f2461958b1e41e6980a201a98ac6",
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Line too long (102 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "9c87aa4370bbe05bc1087c2280b73f41",
+      "count": 3,
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Line too long (93 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "02ef65d28de43b62b135dfeb831d5ec1",
+      "count": 4,
+      "file": "scripts/package.py",
+      "message": "Line too long (93 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "36a3fa6a1616eff9a5f1ede3b524f2a9",
+      "file": "scripts/package.py",
+      "message": "Line too long (100 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "43e0435121774d7325d240bb323ff7e6",
+      "file": "scripts/package.py",
+      "message": "Line too long (131 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "4b92d9f915c6067fa3e3f0a89ac5f102",
+      "file": "scripts/package.py",
+      "message": "Line too long (112 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "4f5063994afc6cd09fa84a03a2cb9176",
+      "file": "scripts/package.py",
+      "message": "Line too long (117 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "5b4f37cdd5413f21574406b6ff2e5ebe",
+      "file": "scripts/package.py",
+      "message": "Line too long (92 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "a41387803c941ceb1634b2ecb0669d7e",
+      "file": "scripts/package.py",
+      "message": "Line too long (96 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "af50b160fd7d1521924f6549429cb3db",
+      "file": "scripts/package.py",
+      "message": "Line too long (123 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "e7430e30d69224e2a46fa4f0e7dce0a2",
+      "file": "scripts/package.py",
+      "message": "Line too long (91 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "f3ade9a3614180e454a068204971f981",
+      "count": 3,
+      "file": "scripts/package.py",
+      "message": "Line too long (89 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "02246a92bf09def542e3b521d46cddf2",
+      "count": 5,
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (94 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "03d69132cdce29e578ced98840e341a5",
+      "count": 6,
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (92 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "13913d047b5e095319d6a2fb9dce9419",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (138 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "173c4304c8c34d3a33817dd5b6823690",
+      "count": 2,
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (114 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "1d473361a25ef5b1ddfc58e9d3848af4",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (156 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "1ff3d810808e3c90ff4722b4d8a207d8",
+      "count": 3,
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (103 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "289fc169ce88a259d778dc93c641c1e7",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (134 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "29439adf09e08e31f3c4da4548dc8019",
+      "count": 2,
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (91 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "2c1a492fad8f603c69f08689d26af11f",
+      "count": 7,
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (95 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "3147d233fd48378f22fa66a2a93a94ce",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (149 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "3861f1e890b4431ed59baf9e5df3d5a5",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (143 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "40e0af3ef899a74c306cebcb84e7672c",
+      "count": 2,
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (97 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "41a9b5a456166493ff58dfc63197e15b",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (128 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "59b2958ccbf1308a1159d41583ed6db5",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (101 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "5c54fb6882a54d02da468ce77e95c019",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (144 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "5eec2f25087353caa01a887e5f0a890e",
+      "count": 2,
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (108 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "6ac6147f19ec5be5e1defdbcf2132bc3",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (96 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "6cfaf24f038c22881c18e2ad23ed1bf0",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (146 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "6ee5342293cea47ab361c548f0a6b87b",
+      "count": 3,
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (93 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "74e9d665cc4967ad29b50e11b8351b02",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (106 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "884f27f38d633df1a3685bc40a1e2af6",
+      "count": 2,
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (90 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "8a33d078b8038745b36a242fe71e7292",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (102 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "8c52c21bbf3636b4942cca3c74cd1c83",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (157 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "9be78bbecfcc3a79b733041088f4291d",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (141 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "ae1b66bd2deda9ea5c835ffe375c1d81",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (107 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "bc7cef3f2a768b6a18dcbaf118f301e9",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (100 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "be4c6e2ffbbd60ba562b7d8f31d083b9",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (118 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "c54cf54a4b023041ec57b314c23b57b2",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (99 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "ce14c0a2d91481efc1c3766d3136f5b1",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (164 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "d565557fc24419955e9e23b351a54932",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (136 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "d6a841dfcdf808dbadb91bde2a2b4c4b",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (89 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "e1b9ab2e60479f3cd682126e01267c86",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (104 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "e3d709b1de11ee2d907bba37953799ff",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (135 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "e84114a03766ef0484420305b9151b1e",
+      "count": 3,
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (98 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "ebf2d4044b91f22e4cd5d9bad1027b14",
+      "count": 2,
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (110 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "ec23c0f20848201e18fed94535e75653",
+      "file": "scripts/pin-tools.py",
+      "message": "Line too long (133 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "254471a784e092306fe10f5c0586ed6d",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (109 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "31f26e8a36dfaa051c6c3bb175781dd8",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (125 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "588e8dd23e3897be87e890d9178de01a",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (113 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "5a8ba47de914ec0d086da1751856118c",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (116 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "69bd50148266cfce53c2c1164947e1f9",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (89 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "6ad28e9f42e015fa90fca1eb9bd430e5",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (91 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "927817194172d5441d09992e25a12d65",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (122 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "93d23cf42dd521906862147d18d34542",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (108 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "ded1793c7ccb4f3d36ccc3a094392e8d",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (92 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "e3361d2c7350045e33eea9048a9dafc8",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (115 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "e64ba57f0f33b891546ca1491ec33f40",
+      "count": 3,
+      "file": "scripts/set-version.py",
+      "message": "Line too long (90 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "f29fbe62482d9dd79df3a24f36cd2939",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (126 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "f6ac5fd6880de3292d553f5d4ceaee06",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (95 > 88)"
+    },
+    {
+      "rule": "ruff/E501",
+      "key": "f9899db191739dd4956c12721a43720f",
+      "file": "scripts/set-version.py",
+      "message": "Line too long (97 > 88)"
+    },
+    {
+      "rule": "ruff/EXE001",
+      "key": "c92051facdee49c1e93118a34eb333db",
+      "file": "scripts/pin-tools.py",
+      "message": "Shebang is present but file is not executable"
+    },
+    {
+      "rule": "ruff/FURB167",
+      "key": "6c9d600fefaad9bd608d1dbd72439d94",
+      "file": "scripts/pin-tools.py",
+      "message": "Use of regular expression alias `re.M`"
+    },
+    {
+      "rule": "ruff/FURB167",
+      "key": "c2fae00464324897e49b5c0800841864",
+      "file": "scripts/pin-tools.py",
+      "message": "Use of regular expression alias `re.S`"
+    },
+    {
+      "rule": "ruff/PERF401",
+      "key": "9089720971fe986e02097334a088aa0a",
+      "count": 2,
+      "file": "scripts/pin-tools.py",
+      "message": "Use `list.extend` to create a transformed list"
+    },
+    {
+      "rule": "ruff/PLR2004",
+      "key": "040a010c81a2e0e0a74bdafe52a0001e",
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Magic value used in comparison, consider replacing `4` with a constant variable"
+    },
+    {
+      "rule": "ruff/PLR2004",
+      "key": "c7023cada3a1a75547756e29547db4f8",
+      "file": "scripts/package.py",
+      "message": "Magic value used in comparison, consider replacing `3` with a constant variable"
+    },
+    {
+      "rule": "ruff/PLR2004",
+      "key": "ce9308ad35cf9113b55828a305b8cb3e",
+      "count": 2,
+      "file": "scripts/package.py",
+      "message": "Magic value used in comparison, consider replacing `4` with a constant variable"
+    },
+    {
+      "rule": "ruff/PLR2004",
+      "key": "ca81a4c83b8897a6d6931f985448b978",
+      "file": "scripts/pin-tools.py",
+      "message": "Magic value used in comparison, consider replacing `2` with a constant variable"
+    },
+    {
+      "rule": "ruff/PLR2004",
+      "key": "f95637050414b5ba480bd3d277ac9a12",
+      "file": "scripts/pin-tools.py",
+      "message": "Magic value used in comparison, consider replacing `3` with a constant variable"
+    },
+    {
+      "rule": "ruff/PLR2004",
+      "key": "880682c50f8fe89b70c9df11a75d0bba",
+      "file": "scripts/set-version.py",
+      "message": "Magic value used in comparison, consider replacing `2` with a constant variable"
+    },
+    {
+      "rule": "ruff/PLW1510",
+      "key": "c7ded58c3fd568865e6a671ea002e2b2",
+      "count": 2,
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "`subprocess.run` without explicit `check` argument"
+    },
+    {
+      "rule": "ruff/PLW1510",
+      "key": "e4e856873cd46608c87b61248d64fbae",
+      "file": "scripts/pin-tools.py",
+      "message": "`subprocess.run` without explicit `check` argument"
+    },
+    {
+      "rule": "ruff/PTH100",
+      "key": "21f1aedb3712ea06ccfc82bf5dedbf08",
+      "file": "scripts/package.py",
+      "message": "`os.path.abspath()` should be replaced by `Path.resolve()`"
+    },
+    {
+      "rule": "ruff/PTH101",
+      "key": "2fb45bac574a8510fe3239d7f9f8adb6",
+      "file": "scripts/package.py",
+      "message": "`os.chmod()` should be replaced by `Path.chmod()`"
+    },
+    {
+      "rule": "ruff/PTH103",
+      "key": "47e16338f17d4551fc78bf723e518382",
+      "count": 2,
+      "file": "scripts/package.py",
+      "message": "`os.makedirs()` should be replaced by `Path.mkdir(parents=True)`"
+    },
+    {
+      "rule": "ruff/PTH118",
+      "key": "1a80371197107361d8be5ce5a534ea60",
+      "count": 8,
+      "file": "scripts/package.py",
+      "message": "`os.path.join()` should be replaced by `Path` with `/` operator"
+    },
+    {
+      "rule": "ruff/PTH119",
+      "key": "b58d2dec1ac24b2936e367fddc22df74",
+      "file": "scripts/package.py",
+      "message": "`os.path.basename()` should be replaced by `Path.name`"
+    },
+    {
+      "rule": "ruff/PTH120",
+      "key": "f9b1c4a9d337c00dbac2c75e1b28ed41",
+      "file": "scripts/package.py",
+      "message": "`os.path.dirname()` should be replaced by `Path.parent`"
+    },
+    {
+      "rule": "ruff/PTH123",
+      "key": "2c1ecd9b050d828a6b29bf5e629943e5",
+      "count": 4,
+      "file": "scripts/package.py",
+      "message": "`open()` should be replaced by `Path.open()`"
+    },
+    {
+      "rule": "ruff/S103",
+      "key": "5d26c096581419383f38254b3908c59a",
+      "file": "scripts/package.py",
+      "message": "`os.chmod` setting a permissive mask `0o755` on file or directory"
+    },
+    {
+      "rule": "ruff/S603",
+      "key": "f3b9d5fa45f48fc4f77929e5b3b22938",
+      "count": 3,
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "`subprocess` call: check for execution of untrusted input"
+    },
+    {
+      "rule": "ruff/S603",
+      "key": "678db0a04dd2245e0f97cd97abf7b712",
+      "count": 2,
+      "file": "scripts/pin-tools.py",
+      "message": "`subprocess` call: check for execution of untrusted input"
+    },
+    {
+      "rule": "ruff/S607",
+      "key": "4a59ed802ed56c80f6eeadf02d498db2",
+      "count": 2,
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Starting a process with a partial executable path"
+    },
+    {
+      "rule": "ruff/S607",
+      "key": "eca793521016949d8227cad36ce2d4c8",
+      "count": 3,
+      "file": "scripts/pin-tools.py",
+      "message": "Starting a process with a partial executable path"
+    },
+    {
+      "rule": "ruff/T201",
+      "key": "df6d7e15340f2326a4613f9882c98011",
+      "count": 4,
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "`print` found"
+    },
+    {
+      "rule": "ruff/T201",
+      "key": "2f2dd9ed618b8ac49903ef45148b7343",
+      "count": 4,
+      "file": "scripts/package.py",
+      "message": "`print` found"
+    },
+    {
+      "rule": "ruff/T201",
+      "key": "60803cc5a6611c41798f23f977c031e2",
+      "count": 3,
+      "file": "scripts/pin-tools.py",
+      "message": "`print` found"
+    },
+    {
+      "rule": "ruff/T201",
+      "key": "cfddf72b83d36180705be0a31ca54592",
+      "file": "scripts/set-version.py",
+      "message": "`print` found"
+    },
+    {
+      "rule": "ruff/format",
+      "key": "e77a7d31fcbae35e3288457192119357",
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "ruff format would change this file"
+    },
+    {
+      "rule": "ruff/format",
+      "key": "224096b0b032d626a03b6513a1f71ce9",
+      "file": "scripts/package.py",
+      "message": "ruff format would change this file"
+    },
+    {
+      "rule": "ruff/format",
+      "key": "749f75051e48781a87d47b28e8d145e8",
+      "file": "scripts/pin-tools.py",
+      "message": "ruff format would change this file"
+    },
+    {
+      "rule": "ruff/format",
+      "key": "b03e2350cbe18f5ff2579ea29bcf320a",
+      "file": "scripts/set-version.py",
+      "message": "ruff format would change this file"
+    },
+    {
+      "rule": "ty/invalid-argument-type",
+      "key": "1c8e4961b215f3d9bd8d781cae97a86e",
+      "file": "scripts/pin-tools.py",
+      "message": "Argument to function `toml_str` is incorrect: Expected `str`, found `str | ((v, p) -> str) | ((v) -> str) | tuple[str, str] | bool`"
+    },
+    {
+      "rule": "ty/invalid-argument-type",
+      "key": "c99e980b6bf3f88fdfc3cda75bfa3d2f",
+      "file": "scripts/pin-tools.py",
+      "message": "Argument to function `load` is incorrect: Expected `SupportsRead[str | bytes]`, found `IO[bytes] | None`"
+    },
+    {
+      "rule": "ty/invalid-argument-type",
+      "key": "cad4a7e0abad061a0b884bb93dffaf87",
+      "file": "scripts/pin-tools.py",
+      "message": "Argument to function `upstream_sums` is incorrect: Expected `str`, found `str | ((v, p) -> str) | ((v) -> str) | tuple[str, str] | bool`"
+    },
+    {
+      "rule": "ty/invalid-argument-type",
+      "key": "ee63127c8dacc79ce1dcf4119938a838",
+      "file": "scripts/pin-tools.py",
+      "message": "Argument to function `go_sum` is incorrect: Expected `str`, found `str | ((v, p) -> str) | ((v) -> str) | tuple[str, str] | bool`"
+    },
+    {
+      "rule": "ty/missing-type-argument",
+      "key": "f05b829b461fdfcd9b827546ad7c26c7",
+      "count": 3,
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "Missing type arguments for generic class `dict` (expected 2 type arguments)"
+    },
+    {
+      "rule": "ty/missing-type-argument",
+      "key": "a8fce445271a905beaf4581c24ce4c56",
+      "count": 3,
+      "file": "scripts/pin-tools.py",
+      "message": "Missing type arguments for generic class `dict` (expected 2 type arguments)"
+    },
+    {
+      "rule": "ty/missing-union-attribute",
+      "key": "2cde722ad6b8d6d5850719908c98c882",
+      "count": 3,
+      "file": "scripts/pin-tools.py",
+      "message": "Attribute `read` is not defined on `None` in union `IO[bytes] | None`"
+    },
+    {
+      "rule": "ty/no-matching-overload",
+      "key": "6ab740b77eada2079324a01976fcb93a",
+      "file": "scripts/package.py",
+      "message": "No overload of function `basename` matches arguments"
+    },
+    {
+      "rule": "ty/no-matching-overload",
+      "key": "8f31a776926877d82438de641c6c8f01",
+      "file": "scripts/package.py",
+      "message": "No overload of function `open` matches arguments"
+    },
+    {
+      "rule": "ty/not-callable",
+      "key": "8a0de0a72dd212e83aa277c3f540a5fd",
+      "file": "scripts/pin-tools.py",
+      "message": "Object of type `str` is not callable"
+    },
+    {
+      "rule": "ty/not-callable",
+      "key": "affb219569afd5c0d6af0e5beef412f5",
+      "file": "scripts/pin-tools.py",
+      "message": "Object of type `tuple[str, str]` is not callable"
+    },
+    {
+      "rule": "ty/not-callable",
+      "key": "eedb39bb385db3dbf3fdf0641242a6fe",
+      "file": "scripts/pin-tools.py",
+      "message": "Object of type `bool` is not callable"
+    },
+    {
+      "rule": "ty/not-iterable",
+      "key": "28d3b7628c2c90556b456d581eb84fc4",
+      "file": "scripts/pin-tools.py",
+      "message": "Object of type `(v) -> str` is not iterable"
+    },
+    {
+      "rule": "ty/not-iterable",
+      "key": "39ccda7a71019ba7308bb24c72101415",
+      "file": "scripts/pin-tools.py",
+      "message": "Object of type `(v, p) -> str` is not iterable"
+    },
+    {
+      "rule": "ty/not-iterable",
+      "key": "9d45bd8f4c86682a7a1f373ed5b4c5ff",
+      "file": "scripts/pin-tools.py",
+      "message": "Object of type `str | ((v, p) -> str) | ((v) -> str) | tuple[str, str] | bool` may not be iterable"
+    },
+    {
+      "rule": "ty/not-iterable",
+      "key": "dc1e680c78640a8eb599573288c5f7b0",
+      "file": "scripts/pin-tools.py",
+      "message": "Object of type `bool` is not iterable"
+    },
+    {
+      "rule": "ty/too-many-positional-arguments",
+      "key": "5c8cdadc65c7f9d5bd539e0f9a74e92f",
+      "file": "scripts/pin-tools.py",
+      "message": "Too many positional arguments: expected 1, got 2"
+    },
+    {
+      "rule": "ty/truthiness-test-of-none-union",
+      "key": "9a9f9a94efbd35a3497d8535c6abfbb5",
+      "file": "scripts/pin-tools.py",
+      "message": "Boolean test on `str | None` does not distinguish `None` from other falsy values: `None` and the empty string are both falsy"
+    },
+    {
+      "rule": "ty/unsound-return",
+      "key": "0504eefd60e2abfe28a6db4ce3e565df",
+      "file": "scripts/pin-tools.py",
+      "message": "Unsound return statement: `dict[Unknown | str, str]` is not a subtype of `dict[str, str]`"
+    },
+    {
+      "rule": "ty/unsound-return",
+      "key": "bb0ae8a52eb6f316063d28f473828e6f",
+      "file": "scripts/pin-tools.py",
+      "message": "Unsound return statement: `list[tuple[str | Any, set[str]]]` is not a subtype of `list[tuple[str, set[str]]]`"
     }
   ]
 }

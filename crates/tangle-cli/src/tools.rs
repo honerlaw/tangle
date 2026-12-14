@@ -54,9 +54,9 @@ fn tool_names(names: Vec<String>, all: bool, path: &Path, config: Option<PathBuf
         return Ok(names);
     }
     let project = Project::open(path, config.as_deref())?;
-    let enabled = tangle_external::fetched_tools(&project.config);
+    let enabled = tangle_external::fetched_tools(&project.config, project.root(), project.files())?;
     if enabled.is_empty() {
-        anyhow::bail!("tangle.toml enables no fetched tool: name tools, or pass --all");
+        anyhow::bail!("neither tangle.toml nor detection enables a fetched tool: name tools, or pass --all");
     }
     Ok(enabled)
 }

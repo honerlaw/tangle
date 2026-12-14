@@ -23,7 +23,8 @@ fn write(dir: &Path, files: &[(&str, &str)]) {
 /// `(rule id, message)` of every finding, and the exit code.
 fn check(dir: &Path) -> (i32, Vec<(String, String)>) {
     let out = Command::new(env!("CARGO_BIN_EXE_tangle"))
-        .args(["check", "--format", "json"])
+        // tangle's own rules: detection would also run the language linters.
+        .args(["check", "--only", "graph,unused,shape,declarative", "--format", "json"])
         .arg(dir)
         .output()
         .unwrap();

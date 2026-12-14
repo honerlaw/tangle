@@ -129,11 +129,11 @@ fn languages() -> Vec<Box<dyn Language>> {
 /// The `--only` families, besides rule ids.
 const FAMILIES: [&str; 5] = ["graph", "unused", "shape", "declarative", "external"];
 
-/// Every rule plugin with the family `--only` selects it by. Declarative checks come from the
-/// config, so they exist only when one is given.
+/// Every rule plugin with the family `--only` selects it by. Declarative checks and the
+/// external tools come from the project's config and files, so they exist only when one is given.
 fn rules(
     strict: bool,
-    config: Option<&tangle_core::Config>,
+    project: Option<&Project>,
     jobs: usize,
     only: &[String],
 ) -> Result<Vec<(&'static str, Box<dyn Rule>)>> {
@@ -146,14 +146,24 @@ fn rules(
     }
     rules.push(("unused", Box::new(tangle_rules::Unused)));
     rules.extend(tangle_shape::default_rules().into_iter().map(|r| ("shape", r)));
-    if let Some(config) = config {
+    if let Some(project) = project {
+        let config = &project.config;
         let mut builtin: Vec<&str> = rules.iter().flat_map(|(_, r)| r.rules()).map(|i| i.id).collect();
         builtin.extend(META_RULES.iter().map(|i| i.id));
         if !strict {
             builtin.push(tangle_rules::unresolved::UNRESOLVED.id);
         }
         rules.push(("declarative", Box::new(tangle_declare::from_config(config, &builtin)?)));
-        rules.push(("external", Box::new(tangle_external::from_config(config, jobs, only)?)));
+        rules.push((
+            "external",
+            Box::new(tangle_external::from_config(
+                config,
+                project.root(),
+                project.files(),
+                jobs,
+                only,
+            )?),
+        ));
     }
     Ok(rules)
 }
@@ -383,13 +393,15 @@ fn sync(
 ) -> Result<ExitCode> {
     let project = Project::open(path, config)?;
     // Validates each `[external.<tool>]` table before anything is written.
-    tangle_external::from_config(&project.config, 1, &[])?;
+    tangle_external::from_config(&project.config, project.root(), project.files(), 1, &[])?;
     let cfg = project.config.clone();
     let ws = Workspace::new(project, langs.to_vec());
     let root = ws.root();
     let plan = tangle_external::sync::sync_plan(root, &cfg, ws.files())?;
     if plan.files.is_empty() {
-        eprintln!("tangle: sync: tangle.toml enables none of the tools tangle owns (ruff, ty, biome)");
+        eprintln!(
+            "tangle: sync: neither tangle.toml nor detection enables a tool tangle owns (ruff, ty, biome, clippy, rustfmt)"
+        );
     }
     let mut stale = 0;
     for (rel, text) in &plan.files {
@@ -435,7 +447,7 @@ fn check<'a>(
     langs: &[&'a dyn Language],
 ) -> Result<Run<'a>> {
     let project = Project::open(path, config)?;
-    let all = rules(true, Some(&project.config), jobs, &[])?;
+    let all = rules(true, Some(&project), jobs, &[])?;
     let all_infos: Vec<(&str, RuleInfo)> = all
         .iter()
         .flat_map(|(family, r)| r.rules().into_iter().map(move |i| (*family, i)))
@@ -464,7 +476,7 @@ fn check<'a>(
         .collect();
     let rule_set: Vec<(&str, Box<dyn Rule>)> = rules(
         strict || only.iter().any(|o| o == "unresolved-import"),
-        Some(&project.config),
+        Some(&project),
         jobs,
         only,
     )?

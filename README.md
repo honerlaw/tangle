@@ -491,6 +491,35 @@ match the TypeScript and Rust the build uses, but tangle sets their strictness a
 rustfmt's and clippy's configs. ESLint is the one tool that brings its own config: its rules
 come from npm plugins, so tangle cannot own its rule set.
 
+**Detection.** No section is needed to turn these on: tangle runs each language's linters on
+what it finds.
+
+| Found | Runs |
+| --- | --- |
+| `.rs` files and a `Cargo.toml` | clippy (`--workspace`) and rustfmt, once per Cargo workspace root: a `Cargo.toml` with `[workspace]`, a package outside every workspace, or one its workspace excludes. A package inside a workspace that neither lists nor excludes it (a test fixture) is skipped: cargo refuses to build it there |
+| `.py` / `.pyi` files | Ruff over every Python file; ty once per `pyproject.toml` project, or at the root when there is none |
+| `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` files | Biome over every such file; tsc once per `tsconfig.json` under a `package.json` that declares `typescript`. A solution-style one (`"files": []`, no `include`) gives way to the projects its `references` name (Vite's `tsconfig.app.json` and `tsconfig.node.json`) |
+
+A section supplies facts, and `roots` (`projects` for tsc) replaces what detection chose. A
+section without `roots` for a language the repository does not have runs nothing.
+Which tsconfigs a repository typechecks is its own project shape: list `projects` when its
+typecheck runs another name (`tsconfig.test.json`) or skips a `tsconfig.json` detection would
+take (a root one that only serves an editor). A detected tool is switched off only with a
+reason that cites a record, as an exemption's does:
+
+```toml
+[external.tsc]
+enabled = false
+reason = "the frontend typechecks in its own build (.minerva/knowledge/2026-12-14-decision-frontend-typechecks-in-vite.md)"
+```
+
+A reason that cites no record is a `suppression-uncited` finding, and the tool still runs. A
+tool switched off with a cited reason counts as covering its files. Once any tool is enabled,
+detected or configured, `external-coverage` reports a source file no enabled tool covers: a
+`.rs` file outside every Cargo workspace root, or a `.ts` file outside every tsc project when
+Biome is switched off. Terraform files, Dockerfiles, workflows and shell scripts are judged
+only when `tangle.toml` has an `[external]` section, as before 3.0.
+
 ```toml
 [external.ruff]
 format = { line-length = 100, quote-style = "single" }   # formatter style
@@ -630,6 +659,28 @@ tangle writes.
    they find, and `tangle baseline` the rest. Pedantic lints change between clippy releases,
    so pin the toolchain in `rust-toolchain.toml`: a Rust upgrade is then a change of its own
    that re-baselines.
+
+### Upgrading to 3.0
+
+3.0 detects languages: a repository with no `[external]` section for a language now runs that
+language's linters.
+
+1. Run `tangle check`. A language that had no section now reports Ruff, ty, Biome, tsc,
+   clippy or rustfmt findings. Fix them, `tangle baseline` the rest, or switch a tool off with
+   `enabled = false` and a cited `reason`.
+2. An empty section that only turned a tool on (`[external.clippy]`) can go. A section with
+   facts or roots stays.
+3. Run `tangle sync`: a detected tool tangle owns gets its synced config, as a configured one
+   did.
+4. `tangle check` now needs each detected tool's install: cargo with clippy and rustfmt for
+   Rust, TypeScript in `node_modules` for tsc. `tangle tools fetch` fetches the detected Ruff,
+   ty and Biome.
+5. `external-coverage` now runs whenever a tool is enabled, detected or configured, for source
+   files: a `.rs` file outside every Cargo workspace root is a finding. Dockerfiles, Terraform,
+   workflows and shell scripts are judged as before, only with an `[external]` section.
+6. Under Qlty the plugin runs `tangle check --only graph,unused,shape,declarative`: Qlty runs
+   the language linters through its own plugins, so tangle runs only its own rules there, even
+   in a repository with `[external]` sections.
 
 ### Outside linters
 
@@ -866,9 +917,11 @@ relative imports resolve to submodules first, then to names in a package.
 ## Qlty plugin
 
 This repository is a Qlty plugin source (`qlty/plugins/linters/tangle/plugin.toml`).
-The plugin runs `tangle check . --format sarif` once over the whole repository
-(literal `.` target, no batching, no result caching — a cycle can change because
-of a file other than the one you edited). Add to `.qlty/qlty.toml`:
+The plugin runs `tangle check . --only graph,unused,shape,declarative --format sarif` once
+over the whole repository (literal `.` target, no batching, no result caching — a cycle can
+change because of a file other than the one you edited). It runs tangle's own rules only:
+Qlty runs the language and outside linters through its own plugins, so detection and
+`[external]` sections do not run them a second time. Add to `.qlty/qlty.toml`:
 
 ```toml
 [[source]]

@@ -5,6 +5,14 @@ fn tangle() -> Command {
     Command::new(env!("CARGO_BIN_EXE_tangle"))
 }
 
+/// `tangle check` over tangle's own rules: these tests are not about the language linters
+/// detection would run on their fixtures.
+fn tangle_check() -> Command {
+    let mut c = tangle();
+    c.args(["check", "--only", "graph,unused,shape,declarative"]);
+    c
+}
+
 fn rust_fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../tangle-lang-rust/tests/fixtures/rust-workspace")
 }
@@ -15,7 +23,7 @@ fn repo_root() -> PathBuf {
 
 #[test]
 fn exits_1_on_error_findings() {
-    let out = tangle().arg("check").arg(rust_fixture()).output().unwrap();
+    let out = tangle_check().arg(rust_fixture()).output().unwrap();
     assert_eq!(out.status.code(), Some(1), "{}", String::from_utf8_lossy(&out.stdout));
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(text.contains("error[cycle-runtime]"));
@@ -29,8 +37,8 @@ fn tangle_checks_itself_clean() {
 
 #[test]
 fn emits_valid_sarif() {
-    let out = tangle()
-        .args(["check", "--format", "sarif"])
+    let out = tangle_check()
+        .args(["--format", "sarif"])
         .arg(rust_fixture())
         .output()
         .unwrap();
@@ -61,11 +69,7 @@ fn emits_valid_sarif() {
 
 #[test]
 fn strict_reports_unresolved_imports() {
-    let out = tangle()
-        .args(["check", "--strict"])
-        .arg(rust_fixture())
-        .output()
-        .unwrap();
+    let out = tangle_check().args(["--strict"]).arg(rust_fixture()).output().unwrap();
     let text = String::from_utf8(out.stdout).unwrap();
     assert!(text.contains("error[unresolved-import]"), "{text}");
 }
@@ -76,8 +80,7 @@ fn config_can_disable_a_rule() {
     std::fs::create_dir_all(&dir).unwrap();
     let cfg = dir.join("tangle.toml");
     std::fs::write(&cfg, "[rules.cycle-runtime]\nseverity = \"off\"\n").unwrap();
-    let out = tangle()
-        .arg("check")
+    let out = tangle_check()
         .arg(rust_fixture())
         .arg("--config")
         .arg(&cfg)
@@ -107,8 +110,7 @@ fn unknown_rule_id_in_config_is_an_error() {
     let dir = temp_dir("badrule");
     let cfg = dir.join("tangle.toml");
     std::fs::write(&cfg, "[rules.cycle-runtim]\nseverity = \"off\"\n").unwrap();
-    let out = tangle()
-        .arg("check")
+    let out = tangle_check()
         .arg(rust_fixture())
         .arg("--config")
         .arg(&cfg)
@@ -124,8 +126,7 @@ fn warning_severity_does_not_fail() {
     let dir = temp_dir("warn");
     let cfg = dir.join("tangle.toml");
     std::fs::write(&cfg, "[rules.cycle-runtime]\nseverity = \"warning\"\n").unwrap();
-    let out = tangle()
-        .arg("check")
+    let out = tangle_check()
         .arg(rust_fixture())
         .arg("--config")
         .arg(&cfg)
@@ -140,8 +141,8 @@ fn warning_severity_does_not_fail() {
 fn json_format_to_output_file() {
     let dir = temp_dir("json");
     let file = dir.join("report.json");
-    let out = tangle()
-        .args(["check", "--format", "json", "-o"])
+    let out = tangle_check()
+        .args(["--format", "json", "-o"])
         .arg(&file)
         .arg(rust_fixture())
         .output()
@@ -166,8 +167,8 @@ fn graph_subcommand_dumps_json() {
 #[test]
 fn exclude_globs_skip_files() {
     // The repo's own tangle.toml excludes the fixtures; without it the planted cycles would be found.
-    let out = tangle()
-        .args(["check", "--format", "json"])
+    let out = tangle_check()
+        .args(["--format", "json"])
         .arg(repo_root())
         .output()
         .unwrap();
@@ -192,20 +193,28 @@ fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
 
 fn write(dir: &Path, files: &[(&str, &str)]) {
     for (path, text) in files {
-        std::fs::write(dir.join(path), text).unwrap();
+        let p = dir.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
     }
 }
 
 fn check(dir: &Path) -> (Option<i32>, String) {
-    let out = tangle().arg("check").arg(dir).output().unwrap();
+    let out = tangle_check().arg(dir).output().unwrap();
     (out.status.code(), String::from_utf8_lossy(&out.stdout).into_owned())
 }
+
+/// `baseline` takes no `--only`, so a fixture behind it switches detection's Biome off the way
+/// a repository does: with a reason citing a record.
+const NO_BIOME: &str = "[external.biome]\nenabled = false\nreason = \"these fixtures exercise the baseline, not Biome (.minerva/knowledge/no-biome.md)\"\n";
 
 #[test]
 fn baseline_accepts_existing_findings_and_fails_on_regressions() {
     let dir = project(
         "baseline-regression",
         &[
+            ("tangle.toml", NO_BIOME),
+            (".minerva/knowledge/no-biome.md", "# Biome is off in this fixture\n"),
             ("a.ts", "import { b } from './b';\nexport const a = () => b;\n"),
             ("b.ts", "import { a } from './a';\nexport const b = () => a;\n"),
             ("c.ts", "export const c = 1;\n"),
@@ -260,20 +269,23 @@ fn baseline_accepts_existing_findings_and_fails_on_regressions() {
     assert!(text.contains("baseline stale: it holds `cycle-runtime` at 2"), "{text}");
 
     // The lenient ratchet only reports it as fixed.
-    write(&dir, &[("tangle.toml", "[baseline]\nratchet = \"lenient\"\n")]);
+    write(
+        &dir,
+        &[("tangle.toml", &format!("{NO_BIOME}[baseline]\nratchet = \"lenient\"\n"))],
+    );
     let (code, text) = check(&dir);
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("1 baselined findings are fixed"), "{text}");
 
     // `baseline --lower` drops the stale entry, and the exact check passes again.
-    std::fs::remove_file(dir.join("tangle.toml")).unwrap();
+    write(&dir, &[("tangle.toml", NO_BIOME)]);
     let out = tangle().args(["baseline", "--lower"]).arg(&dir).output().unwrap();
     assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
     let (code, text) = check(&dir);
     assert_eq!(code, Some(0), "{text}");
 
     // --no-baseline reports everything again.
-    let out = tangle().args(["check", "--no-baseline"]).arg(&dir).output().unwrap();
+    let out = tangle_check().args(["--no-baseline"]).arg(&dir).output().unwrap();
     assert_eq!(out.status.code(), Some(0));
 }
 
@@ -302,7 +314,7 @@ fn layer_and_ban_config_is_enforced() {
             ),
         ],
     );
-    let out = tangle().args(["check", "--format", "json"]).arg(&dir).output().unwrap();
+    let out = tangle_check().args(["--format", "json"]).arg(&dir).output().unwrap();
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let mut rules: Vec<&str> = json["findings"]
         .as_array()
@@ -321,7 +333,7 @@ fn unknown_rule_keys_are_errors_even_for_disabled_rules() {
         ("typo-disabled", "[rules.layers]\nseverity = \"off\"\nlayrs = []\n"),
     ] {
         let dir = project(name, &[("tangle.toml", toml), ("a.ts", "export const a = 1;\n")]);
-        let out = tangle().arg("check").arg(&dir).output().unwrap();
+        let out = tangle_check().arg(&dir).output().unwrap();
         assert_eq!(out.status.code(), Some(2), "{name}");
         assert!(
             String::from_utf8_lossy(&out.stderr).contains("unknown key(s)"),

@@ -52,7 +52,8 @@ fn write(dir: &Path, files: &[(&str, &str)]) {
 
 fn check(dir: &Path) -> (Option<i32>, String) {
     let out = Command::new(env!("CARGO_BIN_EXE_tangle"))
-        .args(["check", "--only", "external", "--no-baseline"])
+        // Only ESLint's checks: detection would also run Biome over these `.js` files.
+        .args(["check", "--only", "eslint", "--no-baseline"])
         .arg(dir)
         .output()
         .unwrap();

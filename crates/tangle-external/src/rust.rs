@@ -147,6 +147,8 @@ pub fn clippy(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     let file = owned::run_config("clippy.toml", &clippy_config(table, Form::Run)?)?;
     let conf_dir = file.parent().expect("a config has a directory").to_path_buf();
     let mut args = vec![
+        // Every member: a root that is a package as well as a workspace lints only itself without it.
+        "--workspace",
         "--all-targets",
         "--keep-going",
         "--message-format=json",

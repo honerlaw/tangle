@@ -180,7 +180,7 @@ pub fn config(
 }
 
 /// Each directory holding a `pyproject.toml`, root-relative (`""` for the root).
-fn python_projects(files: &[PathBuf]) -> Vec<String> {
+pub(crate) fn python_projects(files: &[PathBuf]) -> Vec<String> {
     let mut out: Vec<String> = files
         .iter()
         .filter(|f| f.file_name().is_some_and(|n| n == "pyproject.toml"))

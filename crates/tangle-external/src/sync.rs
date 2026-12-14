@@ -68,6 +68,7 @@ pub struct SyncPlan {
 
 /// The synced configs for every enabled tool tangle owns.
 pub fn sync_plan(root: &Path, config: &Config, files: &[PathBuf]) -> Result<SyncPlan> {
+    let config = &crate::detect::resolve(config, root, files)?.config;
     let mut plan = SyncPlan::default();
     for (tool, table) in &config.external {
         let exempted = exemptions(config, root, tool);

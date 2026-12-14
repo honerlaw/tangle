@@ -94,6 +94,30 @@ pub struct Module {
     /// A test file (`tests` in `tangle.toml`): its imports do not count toward fan-in.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub test: bool,
+    /// Names exported from the module's own definitions, each marked when some import reaches
+    /// it after re-exports are followed. Internal to tangle: never serialized, so graph output
+    /// and every finding stay as they were.
+    #[serde(skip)]
+    pub exports: Vec<ExportBinding>,
+    /// Run or loaded from outside the import graph (see `LanguageSession::entries`). Internal
+    /// to tangle, like `exports`.
+    #[serde(skip)]
+    pub entry: bool,
+    /// The exports this module passes on (`export … from`, followed to the module that defines
+    /// each): `(name passed on, defining module, name there)`. Internal to tangle, like
+    /// `exports`.
+    #[serde(skip)]
+    pub reexports: Vec<(String, ModuleId, String)>,
+}
+
+/// One exported name of a module, and whether any import in the project reaches it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExportBinding {
+    pub name: String,
+    pub type_only: bool,
+    pub span: Span,
+    /// An import names it (through any chain of re-exports), or takes its whole module.
+    pub reached: bool,
 }
 
 /// A dependency between two modules, merged across all import sites.

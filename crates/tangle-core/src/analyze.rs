@@ -1,7 +1,9 @@
 //! Builds the dependency graph from language plugins, including re-export see-through.
 
 use crate::language::{Binding, FileFacts, Import, ImportSpec, Language, LanguageSession, Resolution};
-use crate::model::{Diagnostic, Edge, EdgeKind, ExternalImport, Graph, Module, ModuleId, Site, WHOLE_MODULE};
+use crate::model::{
+    Diagnostic, Edge, EdgeKind, ExportBinding, ExternalImport, Graph, Module, ModuleId, Site, WHOLE_MODULE,
+};
 use crate::project::Project;
 use anyhow::Result;
 use rayon::prelude::*;
@@ -35,6 +37,10 @@ struct Resolved {
     kind: EdgeKind,
     site: Site,
     names: Vec<String>,
+    /// Passes names on without using them (`export … from`).
+    reexport: bool,
+    /// The name a re-export passes on under (`b` in `export { a as b } from`).
+    alias: Option<String>,
 }
 
 /// The specifier exactly as the source spells it.
@@ -73,31 +79,16 @@ pub fn analyze(project: &Project, languages: &[&dyn Language]) -> Result<Graph> 
     pool.install(|| analyze_in_pool(project, languages))
 }
 
+type Sessions = Vec<(&'static str, Box<dyn LanguageSession>)>;
+
 fn analyze_in_pool(project: &Project, languages: &[&dyn Language]) -> Result<Graph> {
-    let mut sessions: Vec<(&'static str, Box<dyn LanguageSession>)> = Vec::new();
+    let mut sessions: Sessions = Vec::new();
     for lang in languages {
         if lang.detect(project) {
             sessions.push((lang.name(), lang.discover(project)?));
         }
     }
-
-    let mut graph = Graph::default();
-    let mut offsets = Vec::with_capacity(sessions.len());
-    for (lang, session) in &sessions {
-        offsets.push(graph.modules.len());
-        for decl in session.modules() {
-            let id = graph.modules.len();
-            graph.modules.push(Module {
-                id,
-                path: decl.path.clone(),
-                name: decl.name.clone(),
-                language: lang,
-                package: decl.package.clone(),
-                complexity: 0,
-                test: project.is_test(&decl.path),
-            });
-        }
-    }
+    let (mut graph, offsets) = declare_modules(project, &sessions);
 
     // Extract facts for every module in parallel.
     let mut facts: Vec<FileFacts> = Vec::with_capacity(graph.modules.len());
@@ -110,89 +101,175 @@ fn analyze_in_pool(project: &Project, languages: &[&dyn Language]) -> Result<Gra
     }
     for (module, f) in graph.modules.iter_mut().zip(&facts) {
         module.complexity = f.complexity;
+        module.entry |= f.entry;
     }
 
-    // Resolve every import.
     let mut resolved: Vec<Resolved> = Vec::new();
     let mut exports: Vec<Exports<'_>> = (0..graph.modules.len()).map(|_| Exports::default()).collect();
-    for (s_idx, (_, session)) in sessions.iter().enumerate() {
-        let offset = offsets[s_idx];
-        let per_module: Vec<Vec<(usize, Resolution)>> = (0..session.modules().len())
-            .into_par_iter()
-            .map(|local| {
-                facts[offset + local]
-                    .imports
-                    .iter()
-                    .enumerate()
-                    .map(|(i, imp)| (i, session.resolve(local, imp)))
-                    .collect()
-            })
-            .collect();
-        for (local, results) in per_module.into_iter().enumerate() {
-            let from = offset + local;
-            exports[from].defined = Some(&facts[from].defined);
-            for (i, resolution) in results {
-                let imp = &facts[from].imports[i];
-                let site = Site {
-                    file: graph.modules[from].path.clone(),
-                    span: imp.span,
-                };
-                match resolution {
-                    Resolution::Internal { module, symbol } => {
-                        let target = offset + module;
-                        match &imp.binding {
-                            Some(Binding::Name(name)) => {
-                                exports[from].named.insert(name.clone(), (target, symbol.clone()));
-                            }
-                            Some(Binding::Glob) => exports[from].globs.push(target),
-                            None => {}
-                        }
-                        resolved.push(Resolved {
-                            from,
-                            target,
-                            symbol,
-                            kind: imp.kind,
-                            site,
-                            names: imported_names(imp),
-                        });
-                    }
-                    Resolution::External(name) => {
-                        graph.external_imports.push(ExternalImport {
-                            from,
-                            specifier: specifier_text(&imp.spec),
-                            package: name.clone(),
-                            names: imported_names(imp),
-                            kind: imp.kind,
-                            site,
-                            resolved: true,
-                        });
-                        graph.externals.entry(from).or_default().insert(name);
-                    }
-                    Resolution::Unresolved(reason) => {
-                        if imp.report_unresolved {
-                            let specifier = specifier_text(&imp.spec);
-                            graph.external_imports.push(ExternalImport {
-                                from,
-                                package: specifier.clone(),
-                                specifier,
-                                names: imported_names(imp),
-                                kind: imp.kind,
-                                site: site.clone(),
-                                resolved: false,
-                            });
-                            graph.unresolved.push(Diagnostic { site, message: reason });
-                        }
-                    }
-                    Resolution::Ignore => {}
+    for ((_, session), offset) in sessions.iter().zip(&offsets) {
+        resolve_session(
+            &mut graph,
+            &mut exports,
+            &mut resolved,
+            &facts,
+            session.as_ref(),
+            *offset,
+        );
+    }
+    let (reached, passed) = merge_edges(&mut graph, &exports, resolved);
+    graph.unresolved.sort_by(|a, b| a.site.cmp(&b.site));
+    bind_exports(&mut graph, &facts, &reached);
+    bind_reexports(&mut graph, &facts, passed);
+    Ok(graph)
+}
+
+/// One module per declaration, in session order; returns each session's first module id.
+fn declare_modules(project: &Project, sessions: &Sessions) -> (Graph, Vec<usize>) {
+    let mut graph = Graph::default();
+    let mut offsets = Vec::with_capacity(sessions.len());
+    for (lang, session) in sessions {
+        offsets.push(graph.modules.len());
+        for decl in session.modules() {
+            let id = graph.modules.len();
+            graph.modules.push(Module {
+                id,
+                path: decl.path.clone(),
+                name: decl.name.clone(),
+                language: lang,
+                package: decl.package.clone(),
+                complexity: 0,
+                test: project.is_test(&decl.path),
+                exports: Vec::new(),
+                reexports: Vec::new(),
+                entry: false,
+            });
+        }
+    }
+    for ((_, session), offset) in sessions.iter().zip(&offsets) {
+        for local in session.entries(project) {
+            graph.modules[offset + local].entry = true;
+        }
+    }
+    (graph, offsets)
+}
+
+/// Resolve every import of one session's modules.
+fn resolve_session<'a>(
+    graph: &mut Graph,
+    exports: &mut [Exports<'a>],
+    resolved: &mut Vec<Resolved>,
+    facts: &'a [FileFacts],
+    session: &dyn LanguageSession,
+    offset: usize,
+) {
+    let per_module: Vec<Vec<(usize, Resolution)>> = (0..session.modules().len())
+        .into_par_iter()
+        .map(|local| {
+            facts[offset + local]
+                .imports
+                .iter()
+                .enumerate()
+                .map(|(i, imp)| (i, session.resolve(local, imp)))
+                .collect()
+        })
+        .collect();
+    for (local, results) in per_module.into_iter().enumerate() {
+        let from = offset + local;
+        exports[from].defined = Some(&facts[from].defined);
+        for (i, resolution) in results {
+            let imp = &facts[from].imports[i];
+            let site = Site {
+                file: graph.modules[from].path.clone(),
+                span: imp.span,
+            };
+            match resolution {
+                Resolution::Internal { module, symbol } => {
+                    let r = internal(&mut exports[from], from, offset + module, symbol, imp, site);
+                    resolved.push(r);
                 }
+                Resolution::External(name) => external(graph, from, imp, site, name),
+                Resolution::Unresolved(reason) if imp.report_unresolved => unresolved(graph, from, imp, site, reason),
+                Resolution::Unresolved(_) | Resolution::Ignore => {}
             }
         }
     }
+}
 
-    // Follow re-exports and merge edges.
+fn internal(
+    exports: &mut Exports<'_>,
+    from: ModuleId,
+    target: ModuleId,
+    symbol: Option<String>,
+    imp: &Import,
+    site: Site,
+) -> Resolved {
+    let alias = match &imp.binding {
+        Some(Binding::Name(name)) => {
+            exports.named.insert(name.clone(), (target, symbol.clone()));
+            Some(name.clone())
+        }
+        Some(Binding::Glob) => {
+            exports.globs.push(target);
+            None
+        }
+        None => None,
+    };
+    Resolved {
+        from,
+        target,
+        symbol,
+        kind: imp.kind,
+        site,
+        names: imported_names(imp),
+        reexport: imp.reexport,
+        alias,
+    }
+}
+
+fn external(graph: &mut Graph, from: ModuleId, imp: &Import, site: Site, name: String) {
+    graph.external_imports.push(ExternalImport {
+        from,
+        specifier: specifier_text(&imp.spec),
+        package: name.clone(),
+        names: imported_names(imp),
+        kind: imp.kind,
+        site,
+        resolved: true,
+    });
+    graph.externals.entry(from).or_default().insert(name);
+}
+
+fn unresolved(graph: &mut Graph, from: ModuleId, imp: &Import, site: Site, reason: String) {
+    let specifier = specifier_text(&imp.spec);
+    graph.external_imports.push(ExternalImport {
+        from,
+        package: specifier.clone(),
+        specifier,
+        names: imported_names(imp),
+        kind: imp.kind,
+        site: site.clone(),
+        resolved: false,
+    });
+    graph.unresolved.push(Diagnostic { site, message: reason });
+}
+
+/// What each module passes on, for an entry's re-exports: they are its public API.
+type Passed = BTreeMap<ModuleId, Vec<(Option<String>, Reached)>>;
+
+/// Follow re-exports and merge edges; note which exports an import reaches.
+fn merge_edges(graph: &mut Graph, exports: &[Exports<'_>], resolved: Vec<Resolved>) -> (Reached, Passed) {
+    let mut reached = Reached::default();
+    let mut passed: Passed = BTreeMap::new();
     let mut merged: BTreeMap<EdgeKey, MergedEdge> = BTreeMap::new();
     for r in resolved {
-        let (to, via) = follow(&exports, r.target, r.symbol);
+        let (to, via, symbol) = follow(exports, r.target, r.symbol);
+        if r.reexport {
+            let mut p = Reached::default();
+            p.mark(exports, to, symbol);
+            passed.entry(r.from).or_default().push((r.alias, p));
+        } else {
+            reached.mark(exports, to, symbol);
+        }
         if to == r.from {
             continue;
         }
@@ -212,12 +289,99 @@ fn analyze_in_pool(project: &Project, languages: &[&dyn Language]) -> Result<Gra
             names: names.into_iter().collect(),
         })
         .collect();
-    graph.unresolved.sort_by(|a, b| a.site.cmp(&b.site));
-    Ok(graph)
+    (reached, passed)
 }
 
-/// Follow re-exports from `module` until reaching the module that defines `symbol`.
-fn follow(exports: &[Exports<'_>], module: ModuleId, symbol: Option<String>) -> (ModuleId, Vec<ModuleId>) {
+/// Each module's own exports, marked reached when an import takes them.
+fn bind_exports(graph: &mut Graph, facts: &[FileFacts], reached: &Reached) {
+    for (module, f) in graph.modules.iter_mut().zip(facts) {
+        let id = module.id;
+        let whole = reached.whole.contains(&id);
+        let mut used: HashSet<&str> = f
+            .exports
+            .iter()
+            .filter(|e| whole || reached.names.contains(&(id, e.name.clone())))
+            .map(|e| e.name.as_str())
+            .collect();
+        // A used export's signature uses the exported types it names (one level, as knip).
+        let shown: Vec<&str> = f
+            .exports
+            .iter()
+            .filter(|e| used.contains(e.name.as_str()))
+            .flat_map(|e| e.uses.iter().map(String::as_str))
+            .collect();
+        used.extend(shown);
+        module.exports = f
+            .exports
+            .iter()
+            .map(|e| ExportBinding {
+                name: e.name.clone(),
+                type_only: e.type_only,
+                span: e.span,
+                reached: used.contains(e.name.as_str()),
+            })
+            .collect();
+    }
+}
+
+/// (name passed on, defining module, name there) for each module that re-exports.
+fn bind_reexports(graph: &mut Graph, facts: &[FileFacts], passed: Passed) {
+    for (module, list) in passed {
+        let mut pairs: Vec<(String, ModuleId, String)> = Vec::new();
+        for (alias, p) in list {
+            let named = p.names.into_iter();
+            let whole = p
+                .whole
+                .into_iter()
+                .flat_map(|w| facts[w].exports.iter().map(move |e| (w, e.name.clone())));
+            for (d, n) in named.chain(whole) {
+                pairs.push((alias.clone().unwrap_or_else(|| n.clone()), d, n));
+            }
+        }
+        pairs.sort();
+        pairs.dedup();
+        graph.modules[module].reexports = pairs;
+    }
+}
+
+/// The exports imports reach: by name, or every export of a module taken whole.
+#[derive(Default)]
+struct Reached {
+    names: HashSet<(ModuleId, String)>,
+    whole: HashSet<ModuleId>,
+}
+
+impl Reached {
+    /// An import landed on `module` (after re-exports) naming `symbol`, or the whole module.
+    fn mark(&mut self, exports: &[Exports<'_>], module: ModuleId, symbol: Option<String>) {
+        let mut todo = vec![(module, symbol)];
+        while let Some((m, sym)) = todo.pop() {
+            if let Some(s) = sym {
+                self.names.insert((m, s));
+                continue;
+            }
+            // A whole module (`import * as ns`, `require`, `import()`) takes every name it
+            // offers, including the ones it only passes on.
+            if !self.whole.insert(m) {
+                continue;
+            }
+            let ex = &exports[m];
+            for (target, target_sym) in ex.named.values() {
+                let (to, _, s) = follow(exports, *target, target_sym.clone());
+                todo.push((to, s));
+            }
+            todo.extend(ex.globs.iter().map(|g| (*g, None)));
+        }
+    }
+}
+
+/// Follow re-exports from `module` until reaching the module that defines `symbol`: that module,
+/// the modules seen through, and the symbol's name there (`None` for the whole module).
+fn follow(
+    exports: &[Exports<'_>],
+    module: ModuleId,
+    symbol: Option<String>,
+) -> (ModuleId, Vec<ModuleId>, Option<String>) {
     let mut cur = module;
     let mut sym = symbol;
     let mut via = Vec::new();
@@ -253,7 +417,7 @@ fn follow(exports: &[Exports<'_>], module: ModuleId, symbol: Option<String>) -> 
         }
         break;
     }
-    (cur, via)
+    (cur, via, sym)
 }
 
 /// Whether `module` makes `symbol` available, directly or through glob re-exports.

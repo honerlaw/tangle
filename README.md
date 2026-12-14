@@ -4,7 +4,8 @@ One conventions engine across languages. tangle builds a module dependency graph
 with [tree-sitter](https://tree-sitter.github.io/) and runs structural rules over
 it (import cycles, coupling, layering, import bans, independence, re-export
 fan-out, complexity × coupling hotspots), plus file-shape rules (one export per
-file, file length, copied code, per-function cognitive complexity), declarative checks written in `tangle.toml` (values
+file, file length, copied code, per-function cognitive complexity), unused-code rules
+(unused files, exports and npm dependencies, undeclared dependencies), declarative checks written in `tangle.toml` (values
 that must agree across files, code patterns, coverage lists, required files), and
 the repository's own native linters (Biome, ESLint, tsc, Ruff, ty, rustfmt, clippy)
 at its lockfile versions, and outside linters for workflows, scripts, containers,
@@ -77,7 +78,7 @@ tangle check                 # analyze the current directory; exit 1 on error fi
 tangle check path/to/repo --format sarif -o tangle.sarif
 tangle check --strict        # also fail on imports tangle could not resolve
 tangle check --only banned-edges,independence   # run a subset of rules
-tangle check --only shape    # or a family: graph, shape, declarative, external
+tangle check --only shape    # or a family: graph, unused, shape, declarative, external
 tangle check --only eslint   # or one native linter
 tangle check --jobs 4        # native linter pool width (default: one per core)
 tangle baseline              # accept the current findings (writes tangle-baseline.json)
@@ -110,11 +111,16 @@ Exit codes: `0` no error-level findings, `1` error-level findings, `2` tool erro
 | `file-length` | off until configured | A file longer than the limit its glob sets |
 | `copied-code` | off until configured | Copied tokens between two files, or inside one, per file pair |
 | `cognitive-complexity` | off until configured | A function whose cognitive complexity exceeds `max` (15) |
+| `unused-file` | off until configured | A source file no entry reaches through imports |
+| `unused-export` | off until configured | A TypeScript/JavaScript export that no import in the project uses |
+| `unused-dependency` | off until configured | An npm dependency its `package.json` declares but nothing imports, runs or configures |
+| `undeclared-dependency` | off until configured | An npm package imported without being declared by its package or the workspace root |
 | `suppression-uncited` | error | An exemption without `permanent:`, a reason of three or more words, or an existing record it cites |
 | `suppression-unused` | error | An exemption that exempts no finding |
 | `baseline` | error | A baseline entry above what is measured, or a `[baseline.ceiling]` that differs from its entries' total |
 
-Families for `--only`: `graph` (the import-graph rules) and `shape` (`one-export`,
+Families for `--only`: `graph` (the import-graph rules), `unused` (`unused-file`,
+`unused-export`, `unused-dependency`, `undeclared-dependency`) and `shape` (`one-export`,
 `file-length`, `copied-code`, `cognitive-complexity`). The `suppression-*` and `baseline` findings always run;
 they judge only the rules that ran.
 
@@ -322,6 +328,76 @@ max = 15                           # the default, sonarjs's and SonarQube's
     comparable.
   - **Cost:** like the other shape rules it parses every file it selects, about 1 s of wall
     time per 17,000 files on 8 cores. Keep generated code out with `paths` or `exclude`.
+
+### Unused code
+
+The `unused` rules replace knip's files, exports, dependencies and unlisted checks. Each stays
+off until its `[rules.<id>]` section exists.
+
+```toml
+[rules.unused-file]
+# Files run from outside the import graph. Given on either rule, they apply to both.
+entries = ["apps/web/src/app/**", "vitest.config.ts", "scripts/**"]
+
+[rules.unused-export]
+
+[rules.unused-dependency]
+
+[rules.undeclared-dependency]
+```
+
+- **Entries** are what runs a file from outside the graph. tangle finds most of them itself:
+  - tests (the `tests` globs), and the globs given as `entries`;
+  - every target a `package.json` names (`exports`, `main`, `module`, `types`, `typings`,
+    `bin`), mapped from `dist` back to source as imports are, and every file a `scripts`
+    command names;
+  - declaration files (`.d.ts`);
+  - Python `__main__.py`, `conftest.py`, a module with a top-level
+    `if __name__ == "__main__":`, and the targets of `pyproject.toml`'s
+    `[project.scripts]`, `gui-scripts` and `entry-points`;
+  - every module of a Rust crate's `mod` tree.
+
+  Framework conventions (file-based routes, tool config files) are not known: list them in
+  `entries`.
+- **`unused-file`**: a TypeScript, JavaScript or Python module that no entry reaches over
+  imports of any kind (type-only included), and a `.rs` file inside a crate that is in no
+  `mod` tree and is not the build script. A barrel an import is seen through is reached, a
+  Python package's `__init__.py` is reached with any module inside it, and a React Native
+  platform variant (`x.web.tsx`, `.ios`, `.android`, `.native`) is reached with `x`.
+- **`unused-export`**: an export of a reached, non-entry module that no other module
+  imports. It follows re-exports, aliases (`export { a as b } from`) and namespace imports;
+  `import * as ns` or `require` uses every export. An entry's re-exports are its public API,
+  so they count as used. An export used only inside its own file is still reported. A used
+  function, class or variable uses the exported types its signature names (parameters,
+  return type, members, initializer; not its body), as knip does; a type alias or interface
+  does not pass its own uses on. A platform variant's export is used when `x`'s
+  same-named export is.
+- **`unused-dependency`**: a declared dependency (any of `dependencies`, `devDependencies`,
+  `optionalDependencies`, `peerDependencies`) of a package that:
+  - no reached module of the package imports (`.tsx`/`.jsx` import the JSX runtime:
+    `react`, or tsconfig `jsxImportSource`);
+  - no `scripts` command runs, by package name, last name segment, or its known command
+    (`typescript` runs `tsc`). A root dependency also serves the scripts of workspace
+    packages that do not declare it;
+  - no JSON config file in the package directory, or a non-dependency field of its
+    `package.json`, names as a string (`"dep"` or `"dep/…"`);
+  - is not an `@types/x` whose `x` is imported or listed in a tsconfig `types`
+    (`@types/node`: when a Node built-in is imported);
+  - is not a peer dependency of a used dependency. Peers come from the committed lockfile
+    (`package-lock.json`, `npm-shrinkwrap.json` or `pnpm-lock.yaml`, the nearest above the
+    package), resolved as Node resolves them, and peers of peers follow. Optional peers
+    count. Under pnpm, a dependency's peers are read at the version the package's own
+    importer entry lists, so a peer the package does not declare is not followed further.
+    With no lockfile, or a yarn one, peers are not known and a dependency used only as a
+    peer is reported.
+
+  A workspace package's use of a name only the root declares counts for the root.
+  `node_modules` is never read, so the answer is the same installed or not.
+- **`undeclared-dependency`**: a bare import of a package that neither the importing file's
+  package nor the workspace root declares. Node built-ins, relative and `#` imports are
+  skipped. One finding per package and dependency, at its first import.
+- **Keys:** a file by its path, an export by file and name, a dependency by manifest and
+  name, so a baseline survives moved lines.
 
 ### Declarative checks
 
@@ -768,6 +844,6 @@ always checked by the tangle it contains. Bumping an outside tool is a change to
 
 Workspace: `tangle-core` (graph model, `Language`/`Rule` traits, re-export
 see-through, exemptions, baselines, outputs), `tangle-lang-rust`, `tangle-lang-typescript`,
-`tangle-lang-python`, `tangle-rules` (rules and coupling metrics), `tangle-shape`
+`tangle-lang-python`, `tangle-rules` (graph and unused-code rules, coupling metrics), `tangle-shape`
 (file-shape rules), `tangle-declare` (declarative checks), `tangle-external` (native and
 outside linters, the tool catalog, kustomize rendering), `tangle-cli`.

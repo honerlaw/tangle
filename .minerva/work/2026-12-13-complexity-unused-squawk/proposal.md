@@ -123,8 +123,8 @@ until configured:
   (`*`, namespace, `require`, `import()`) uses every export of its target. Entry modules'
   exports are public API and never reported.
 - **`unused-dependency`** / **`undeclared-dependency`** (npm): per workspace package (nearest
-  `package.json`), **from manifests only: `node_modules` is never read**, so a project gives the
-  same result installed or not (`2026-11-29-pattern-dependency-graph-must-not-depend-on-build-state`;
+  `package.json`), **from manifests and the committed lockfile only: `node_modules` is never
+  read**, so a project gives the same result installed or not (`2026-11-29-pattern-dependency-graph-must-not-depend-on-build-state`;
   decided by the owner, 2026-12-13). A declared dependency (`dependencies`, `devDependencies`,
   `optionalDependencies`, `peerDependencies`) is used when a module of the package imports it;
   when a command word in the package's `scripts` equals its name, its last path segment
@@ -132,7 +132,11 @@ until configured:
   table (`typescript` → `tsc`, `tsc`; extended only by tangle releases); when it is `@types/x`
   and `x` is used or listed in a tsconfig `types`; or when its name is a whole string value in a
   JSON config file in the package directory (`app.json` plugins, `tsconfig*.json` `extends`,
-  `biome.json`…). Anything else used only by a tool is a cited exemption. An imported external package
+  `biome.json`…); or when it is a peer dependency (optional peers included, peers of peers
+  followed) of a used dependency, read from the committed `package-lock.json`/`npm-shrinkwrap.json`
+  (Node's lookup from the package directory) or `pnpm-lock.yaml` (the importer's resolved version);
+  with no lockfile, or yarn's, there is no peer source (replan 2026-12-13, "peer dependencies
+  come from the committed lockfile"). Anything else used only by a tool is a cited exemption. An imported external package
   declared neither in the nearest `package.json` nor in the workspace root's is undeclared. Node
   built-ins are never undeclared.
 - Anything else a repository keeps on purpose is a tangle exemption citing a record; there is

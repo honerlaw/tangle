@@ -16,6 +16,9 @@ pub fn graph(names: &[&str], edges: &[(usize, usize, EdgeKind)]) -> Graph {
             package: None,
             complexity: 0,
             test: false,
+            exports: Vec::new(),
+            entry: false,
+            reexports: Vec::new(),
         })
         .collect();
     let edges = edges

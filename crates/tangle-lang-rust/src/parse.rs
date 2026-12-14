@@ -142,6 +142,7 @@ impl Walker<'_> {
                             span: Span::from_node_in(&span_node, self.src),
                             binding: if in_fn { None } else { binding },
                             report_unresolved: true,
+                            reexport: false,
                         });
                     }
                 }
@@ -211,6 +212,7 @@ impl Walker<'_> {
                         span: Span::from_node_in(&node, self.src),
                         binding: None,
                         report_unresolved: false,
+                        reexport: false,
                     });
                 }
                 // The prefix was captured as part of this path; still visit what it nests
@@ -302,6 +304,7 @@ impl Walker<'_> {
                 span: Span::from_node_in(&node, self.src),
                 binding: None,
                 report_unresolved: false,
+                reexport: false,
             });
         }
     }

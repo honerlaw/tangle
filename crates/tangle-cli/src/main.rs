@@ -39,7 +39,7 @@ enum Command {
         /// Treat unresolved imports as findings (`unresolved-import`).
         #[arg(long)]
         strict: bool,
-        /// Run only these rule ids, tools or families (`graph`, `shape`, `declarative`, `external`), repeatable or comma-separated.
+        /// Run only these rule ids, tools or families (`graph`, `unused`, `shape`, `declarative`, `external`), repeatable or comma-separated.
         #[arg(long, value_delimiter = ',')]
         only: Vec<String>,
         /// Config file (defaults to `<path>/tangle.toml` when present).
@@ -115,7 +115,7 @@ fn languages() -> Vec<Box<dyn Language>> {
 }
 
 /// The `--only` families, besides rule ids.
-const FAMILIES: [&str; 4] = ["graph", "shape", "declarative", "external"];
+const FAMILIES: [&str; 5] = ["graph", "unused", "shape", "declarative", "external"];
 
 /// Every rule plugin with the family `--only` selects it by. Declarative checks come from the
 /// config, so they exist only when one is given.
@@ -132,6 +132,7 @@ fn rules(
     if strict {
         rules.push(("graph", Box::new(tangle_rules::UnresolvedImports)));
     }
+    rules.push(("unused", Box::new(tangle_rules::Unused)));
     rules.extend(tangle_shape::default_rules().into_iter().map(|r| ("shape", r)));
     if let Some(config) = config {
         let mut builtin: Vec<&str> = rules.iter().flat_map(|(_, r)| r.rules()).map(|i| i.id).collect();
@@ -410,7 +411,7 @@ fn check<'a>(
     // Only the built-in rules take a `[rules.<id>]` section.
     let known: Vec<(&str, &[&str])> = all_infos
         .iter()
-        .filter(|(f, _)| matches!(*f, "graph" | "shape"))
+        .filter(|(f, _)| matches!(*f, "graph" | "unused" | "shape"))
         .map(|(_, i)| (i.id, i.options))
         .collect();
     project.config.validate(&known)?;

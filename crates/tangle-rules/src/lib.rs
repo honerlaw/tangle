@@ -9,6 +9,7 @@ pub mod metrics;
 mod select;
 pub mod structure;
 pub mod unresolved;
+pub mod unused;
 
 #[cfg(test)]
 mod testutil;
@@ -19,6 +20,7 @@ pub use independence::Independence;
 pub use layers::Architecture;
 pub use structure::Structure;
 pub use unresolved::UnresolvedImports;
+pub use unused::Unused;
 
 use tangle_core::Rule;
 

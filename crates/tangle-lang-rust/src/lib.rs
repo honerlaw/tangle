@@ -360,6 +360,12 @@ impl LanguageSession for RustSession {
         Ok(self.facts[module].clone())
     }
 
+    /// Every module is in some target's `mod` tree, so cargo compiles it: a `.rs` file outside
+    /// every tree is never a module at all.
+    fn entries(&self, _project: &Project) -> Vec<LocalId> {
+        (0..self.modules.len()).collect()
+    }
+
     fn resolve(&self, from: LocalId, import: &Import) -> Resolution {
         let ImportSpec::Path { segments, context } = &import.spec else {
             return Resolution::Ignore;

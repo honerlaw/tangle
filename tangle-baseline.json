@@ -17,13 +17,6 @@
     },
     {
       "rule": "cognitive-complexity",
-      "key": "7eba0efd17e91646937ec124153374f0",
-      "metric": 31.0,
-      "file": "crates/tangle-core/src/analyze.rs",
-      "message": "`analyze_in_pool` has cognitive complexity 31 (max 15): split it or flatten its branches"
-    },
-    {
-      "rule": "cognitive-complexity",
       "key": "ae8cabc01eaeb94fd9161e587bb8d724",
       "metric": 17.0,
       "file": "crates/tangle-core/src/baseline.rs",
@@ -182,20 +175,6 @@
       "metric": 17.0,
       "file": "crates/tangle-lang-typescript/src/extract.rs",
       "message": "`Extractor::import_statement` has cognitive complexity 17 (max 15): split it or flatten its branches"
-    },
-    {
-      "rule": "cognitive-complexity",
-      "key": "c9fb6ab613442fb57c46fad43719214b",
-      "metric": 17.0,
-      "file": "crates/tangle-lang-typescript/src/extract.rs",
-      "message": "`Extractor::finish` has cognitive complexity 17 (max 15): split it or flatten its branches"
-    },
-    {
-      "rule": "cognitive-complexity",
-      "key": "e8665f5ab9baad1345ba39ef0c309f9c",
-      "metric": 37.0,
-      "file": "crates/tangle-lang-typescript/src/extract.rs",
-      "message": "`Extractor::export_statement` has cognitive complexity 37 (max 15): split it or flatten its branches"
     },
     {
       "rule": "cognitive-complexity",

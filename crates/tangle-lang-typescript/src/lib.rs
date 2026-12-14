@@ -39,6 +39,13 @@ const OUTPUT_EXTENSIONS: &[&str] = &[
 
 pub struct TypeScriptLanguage;
 
+/// A declaration file (`.d.ts`, `.d.mts`, `.d.cts`): the compiler loads it through `include`.
+fn is_declaration(path: &Path) -> bool {
+    path.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| [".d.ts", ".d.mts", ".d.cts"].iter().any(|e| n.ends_with(e)))
+}
+
 fn is_source(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
@@ -376,6 +383,33 @@ impl LanguageSession for TsSession {
         let path = &self.modules[module].path;
         let source = project.read(path)?;
         Ok(extract::extract(&source, Dialect::for_path(path, self.elision[module])))
+    }
+
+    /// Each package's entry points (`exports`, `main`, `module`, `types`, `bin`, mapped back from
+    /// build output to source) and the project files its `scripts` name; declaration files,
+    /// which the compiler loads without an import.
+    fn entries(&self, _project: &Project) -> Vec<LocalId> {
+        let mut out: Vec<LocalId> = self
+            .modules
+            .iter()
+            .enumerate()
+            .filter(|(_, m)| is_declaration(&m.path))
+            .map(|(i, _)| i)
+            .collect();
+        for (dir, manifest) in &self.manifests {
+            for target in package::all_targets(manifest) {
+                let target = target.trim_start_matches("./");
+                let rel = normalize(&dir.join(target));
+                if let Resolution::Internal { module, .. } = self.classify(&rel, "./entry", None) {
+                    out.push(module);
+                } else if let Ok(r) = self.resolver.resolve(self.root.join(dir), &format!("./{target}"))
+                    && let Resolution::Internal { module, .. } = self.classify(r.path(), "./entry", None)
+                {
+                    out.push(module);
+                }
+            }
+        }
+        out
     }
 
     fn resolve(&self, from: LocalId, import: &Import) -> Resolution {

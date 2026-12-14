@@ -1204,7 +1204,9 @@ dependencies = [
  "anyhow",
  "globset",
  "serde",
+ "serde_json",
  "tangle-core",
+ "tangle-select",
  "toml",
 ]
 

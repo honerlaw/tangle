@@ -117,3 +117,52 @@ Approach unchanged. The performance success criterion becomes:
   the files it selects, so a file selected by three shape rules is parsed three times.
 - Noted for later, not in this unit: a per-run parse cache shared by the shape rules (it does not
   help one rule alone), and skipping files marked `@generated` by default.
+
+## Replan 2026-12-13 — peer dependencies come from the committed lockfile
+
+**Original plan:** `unused-dependency` reads manifests only. A declared dependency counts as used
+when a module imports it, a script runs it, a JSON config names it, or it is the `@types/` of a
+used package. Anything else used only by a tool is a cited exemption.
+
+**What changed:** run against knip 6.x on scratch copies, every extra tangle `unused-dependency`
+finding was a dependency nothing imports that is a peer dependency of a package the code does
+use. There were 17 on lorestrom 0cf6261, for example `@mantine/core` (a peer of
+`@blocknote/mantine`), `yjs` (of `@blocknote/core`), `jiti` (of `eslint`) and `graphology-types`
+(of `graphology`). There were 6 on tryanllm: `react-native-screens`,
+`react-native-safe-area-context`, `react-native-web`, `react-dom`, `expo-constants` and
+`expo-linking`, each a peer of `expo-router`. knip finds peers by reading installed manifests.
+These findings are not true positives, so the knip-parity criterion ("otherwise tangle is
+fixed") failed. Exemptions would not have fixed it cleanly:
+- a path-wide exemption on a manifest hides that manifest's real unused dependencies;
+- lorestrom would need more than the five exemptions the adoption criterion allows.
+
+**New plan:** add one usage source. A declared dependency is used when it is a peer dependency
+of a used dependency, where "used" includes peers of peers and optional peers. Peers are read
+from the committed lockfile, never `node_modules`, so the result is still the same whether the
+project is installed or not: the reason behind the owner's manifests-only decision and
+`2026-11-29-pattern-dependency-graph-must-not-depend-on-build-state`.
+- `package-lock.json` and `npm-shrinkwrap.json` (v2/v3): the copy Node would load is found from
+  the package's directory, through `node_modules/<dep>` of each parent, up to the lockfile.
+- `pnpm-lock.yaml` (v6–v9): the version comes from the importer, then `packages["name@version"]`
+  supplies its `peerDependencies`. It is parsed with tangle-select's YAML reader.
+- Only project files are read, so a gitignored lockfile is ignored.
+- With no lockfile, or with yarn, there is no peer source. The README documents this gap.
+- A stale lockfile errs only toward "used".
+
+Skeptic (fresh context): ACCEPT-WITH-CHANGES. Folded:
+- the bullet is reworded rather than reversed;
+- Node-style and importer-version lookup replaces a name-wide union;
+- peers of peers only, never ordinary dependencies;
+- "used" is decided over every source before peers are followed;
+- optional peers count, documented;
+- only lockfiles that are project files are read;
+- two-sided and hoisted-versus-nested tests.
+
+It also asked to reuse `install.rs`'s lockfile functions. Those return one version for a tool
+and cannot list peers, so the fold shares their YAML reader (`tangle_select::doc`) instead.
+
+After the change: tryanllm's tangle findings equal knip's in-scope findings. lorestrom's 5
+extras are:
+- 3 that lorestrom's knip config ignores with a stated tool use;
+- `expo-system-ui`, used through Expo;
+- 1 true positive.

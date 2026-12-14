@@ -145,7 +145,10 @@ TOOLS = {
     },
 }
 
-CHECKOV = {"version": "3.3.29", "python": "3.12"}
+# checkov's transitive dependencies are not pinned upstream, so its lock is resolved as of a fixed
+# date: the date is an input to the lock, like the version, and moves with every checkov bump.
+# The resolver can differ between uv releases; `--check` names the uv the lock was made with.
+CHECKOV = {"version": "3.3.29", "python": "3.12", "exclude-newer": "2026-12-04T00:00:00Z", "uv": "0.10.7"}
 
 # Which wheel serves which platform, by its tag.
 WHEEL_TAGS = {
@@ -356,6 +359,7 @@ def checkov_requirements() -> str:
         [
             "uv", "pip", "compile", "-", "--generate-hashes", "--universal", "--no-header",
             "--python-version", CHECKOV["python"], "--quiet", "--no-annotate",
+            "--exclude-newer", CHECKOV["exclude-newer"],
         ],
         stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
     ) as p:
@@ -373,6 +377,13 @@ def main() -> None:
     }
     if "--check" in sys.argv:
         stale = [p for p, text in files.items() if not p.is_file() or p.read_text() != text]
+        uv = subprocess.run(["uv", "--version"], capture_output=True, text=True).stdout.split()
+        if stale and len(uv) > 1 and uv[1] != CHECKOV["uv"]:
+            print(
+                f"note: checkov's lock was resolved with uv {CHECKOV['uv']}, this is uv {uv[1]}: "
+                "a resolver difference shows up as a stale lock",
+                file=sys.stderr,
+            )
         if stale:
             sys.exit(f"stale: {', '.join(str(p.relative_to(ROOT)) for p in stale)}")
         return

@@ -208,18 +208,31 @@ pub fn dependencies(root: &Path, files: &[PathBuf]) -> BTreeSet<String> {
 
 /// Each domain's setting: `all` when the repository uses it (or it keys on no package), else
 /// `none`.
-fn domains(deps: &BTreeSet<String>) -> Map<String, Value> {
+/// The domains the repository uses: `project` and `types` always, a framework's when a
+/// `package.json` depends on it; never Biome-plugin or GitHub rules, which are not a codebase's.
+fn enabled_domains(deps: &BTreeSet<String>) -> BTreeSet<&'static str> {
     rules()
         .domains
         .iter()
-        .map(|(domain, packages)| {
-            let on = match domain.as_str() {
-                "project" | "types" => true,
-                // Rules for writing Biome plugins and GitHub-specific files: not a codebase's.
-                "biomePlugin" | "github" => false,
-                _ => packages.iter().any(|p| deps.contains(p)),
-            };
-            (domain.clone(), json!(if on { "all" } else { "none" }))
+        .filter(|(domain, packages)| match domain.as_str() {
+            "project" | "types" => true,
+            "biomePlugin" | "github" => false,
+            _ => packages.iter().any(|p| deps.contains(p)),
+        })
+        .map(|(domain, _)| domain.as_str())
+        .collect()
+}
+
+/// Each domain's setting: `all` when enabled, else `none`.
+fn domains(enabled: &BTreeSet<&str>) -> Map<String, Value> {
+    rules()
+        .domains
+        .keys()
+        .map(|d| {
+            (
+                d.clone(),
+                json!(if enabled.contains(d.as_str()) { "all" } else { "none" }),
+            )
         })
         .collect()
 }
@@ -228,17 +241,19 @@ fn toml_to_json(v: &toml::Value) -> Value {
     serde_json::to_value(v).unwrap_or(Value::Null)
 }
 
-/// Each stable rule's setting, by group: excluded rules off, the rest at error, and a rule in a
-/// domain left to its domain unless it carries options.
-fn rule_settings(o: &Options) -> Map<String, Value> {
+/// Each stable rule's setting, by group. Every rule that runs is listed at error, since a domain
+/// alone would run its rules at their default severity, some of which are not errors. Excluded
+/// rules are off; a rule whose domains are all off is left out, even with options.
+fn rule_settings(o: &Options, enabled: &BTreeSet<&str>) -> Map<String, Value> {
     let excluded: BTreeSet<&str> = EXCLUDED.iter().map(|(r, _, _)| *r).collect();
     let mut groups: Map<String, Value> = Map::new();
     for r in &rules().rules {
+        let runs = r.domains.is_empty() || r.domains.iter().any(|d| enabled.contains(d.as_str()));
         let setting = match o.rule_options.get(&r.name) {
             _ if excluded.contains(r.name.as_str()) => json!("off"),
+            _ if !runs => continue,
             Some(opts) => json!({ "level": "error", "options": toml_to_json(opts) }),
-            None if r.domains.is_empty() => json!("error"),
-            None => continue,
+            None => json!("error"),
         };
         groups
             .entry(r.group.clone())
@@ -289,10 +304,11 @@ pub fn config(
     let o = read(table)?;
     let mut rules_v = Map::new();
     rules_v.insert("recommended".into(), json!(false));
-    rules_v.extend(rule_settings(&o));
+    let enabled = enabled_domains(deps);
+    rules_v.extend(rule_settings(&o, &enabled));
     let mut cfg = json!({
         "root": true,
-        "linter": { "enabled": true, "rules": Value::Object(rules_v), "domains": Value::Object(domains(deps)) },
+        "linter": { "enabled": true, "rules": Value::Object(rules_v), "domains": Value::Object(domains(&enabled)) },
         "assist": { "enabled": true, "actions": { "source": { "organizeImports": "on" } } },
         "formatter": { "enabled": true },
     });
@@ -399,10 +415,18 @@ mod tests {
             let got = &cfg["linter"]["rules"][&r.group][&r.name];
             if excluded.contains(r.name.as_str()) {
                 assert_eq!(got, "off", "{}", r.name);
-            } else if r.domains.is_empty() {
-                assert_eq!(got, "error", "{}", r.name);
+            } else if r.domains.is_empty()
+                || r.domains
+                    .iter()
+                    .any(|d| ["react", "project", "types"].contains(&d.as_str()))
+            {
+                assert_eq!(got, "error", "{} runs at error", r.name);
             } else {
-                assert!(got.is_null(), "{} is left to its domain", r.name);
+                assert!(
+                    got.is_null(),
+                    "{} belongs to a domain the repository does not use",
+                    r.name
+                );
             }
         }
         assert_eq!(cfg["linter"]["rules"]["recommended"], false);
@@ -427,10 +451,14 @@ mod tests {
                 glob: "gen/**".into(),
             },
         ];
-        let deps = BTreeSet::new();
+        let deps: BTreeSet<String> = ["react-native".to_string()].into();
         let sync = config(&t, &deps, &["fixtures/**".into()], &ex, Form::Sync).unwrap();
         assert!(sync.starts_with(&format!("// {GENERATED}\n")));
         let cfg: Value = serde_json::from_str(sync.split_once('\n').unwrap().1).unwrap();
+        // Without react-native, the rule stays off though it has options.
+        let without = config(&t, &BTreeSet::new(), &[], &[], Form::Run).unwrap();
+        let without: Value = serde_json::from_str(&without).unwrap();
+        assert!(without["linter"]["rules"]["correctness"]["noReactNativeRawText"].is_null());
         assert_eq!(cfg["formatter"]["indentStyle"], "space");
         assert_eq!(cfg["formatter"]["lineWidth"], 120);
         assert_eq!(cfg["javascript"]["formatter"]["quoteStyle"], "single");

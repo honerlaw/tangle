@@ -247,8 +247,6 @@ impl External {
         })
     }
 
-    /// Every file a catalog tool lints goes to an enabled tool; every manifest under a
-    /// kustomization directory is one some kustomization names.
     /// `external-config`: a lint-config file or repository install that disagrees with what
     /// tangle runs for the tools it owns.
     fn owned_config(&self, ws: &Workspace<'_>) -> Result<Vec<Finding>> {
@@ -264,6 +262,8 @@ impl External {
             .collect())
     }
 
+    /// Every file a catalog tool lints goes to an enabled tool; every manifest under a
+    /// kustomization directory is one some kustomization names.
     fn coverage(&self, ws: &Workspace<'_>, k8s: Option<&kustomize::Rendered>) -> Vec<Finding> {
         let mut out = Vec::new();
         let mut uncovered = |rel: &Path, what: &str, enable: &str| {
@@ -402,11 +402,11 @@ fn finding(tool: &str, raw: Raw) -> Finding {
     }
 }
 
-/// Run every job, `width` at a time, and parse each as it finishes. The first failure wins,
-/// but every started job is waited for.
 /// What a job reported, each with the tool that reported it.
 type Reported = Vec<(&'static str, Raw)>;
 
+/// Run every job, `width` at a time, and parse each as it finishes. The first failure wins,
+/// but every started job is waited for.
 fn run_pool(jobs: Vec<Job>, root: &Path, width: usize) -> Result<Reported> {
     let queue = Mutex::new(jobs.into_iter().collect::<std::collections::VecDeque<_>>());
     let results: Mutex<Vec<Result<Reported>>> = Mutex::new(Vec::new());

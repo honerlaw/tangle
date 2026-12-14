@@ -239,10 +239,15 @@ fn direct(program: &Path, dir: &Path, args: &[&str]) -> serde_json::Value {
 
 #[test]
 fn editors_running_the_synced_configs_see_what_check_reports() {
-    let config = r#"exclude = ["gen/**"]
+    let config = r#"exclude = ["gen/**", "tmp?/**"]
 
 [external.ruff]
 [external.biome]
+
+[[exemptions]]
+rule = "ruff/E402"
+path = "conftest.py"
+reason = "fixtures load after the environment is set up (.minerva/knowledge/k.md)"
 
 [[exemptions]]
 rule = "ruff/T201"
@@ -281,6 +286,18 @@ reason = "a glob Biome cannot express (.minerva/knowledge/k.md)"
             ("web/a.ts", loose),
             ("web/legacy/old.ts", loose),
             ("web/b1.ts", loose),
+            // `tmp?/**` is an exclude Biome cannot express: editors lint tmp1/.
+            ("tmp1/x.ts", loose),
+            // The exemption is the root's conftest.py, not every conftest.py.
+            (
+                "conftest.py",
+                "\"\"\"Fixtures.\"\"\"\n\nX = 1\nimport os  # noqa: F401\n",
+            ),
+            ("sub/__init__.py", ""),
+            (
+                "sub/conftest.py",
+                "\"\"\"Fixtures.\"\"\"\n\nX = 1\nimport os  # noqa: F401\n",
+            ),
         ],
     ) else {
         return;
@@ -308,9 +325,25 @@ reason = "a glob Biome cannot express (.minerva/knowledge/k.md)"
             .any(|(r, f, _)| r == "external-config" && f == "tangle.toml"),
         "{found:#?}"
     );
+    // One for the exemption, one for the exclude.
     assert_eq!(
         found.iter().filter(|(r, _, _)| r == "external-config").count(),
-        1,
+        2,
+        "{found:#?}"
+    );
+    // The uncited exemption is not applied, and is itself a finding.
+    assert!(
+        found
+            .iter()
+            .any(|(r, f, _)| r == "suppression-uncited" && f == "tangle.toml"),
+        "{found:#?}"
+    );
+    assert!(
+        found.iter().any(|(r, f, _)| r == "ruff/E402" && f == "sub/conftest.py"),
+        "{found:#?}"
+    );
+    assert!(
+        !found.iter().any(|(r, f, _)| r == "ruff/E402" && f == "conftest.py"),
         "{found:#?}"
     );
     assert!(found.iter().all(|(r, _, _)| r != "suppression-unused"), "{found:#?}");
@@ -361,7 +394,58 @@ reason = "a glob Biome cannot express (.minerva/knowledge/k.md)"
     // web/b1.ts: exempted in `check`, reported in the editor (and as external-config above).
     let b1: Vec<_> = editor.iter().filter(|(_, f, _)| f == "web/b1.ts").cloned().collect();
     assert!(!b1.is_empty(), "{editor:#?}");
-    let editor: std::collections::BTreeSet<_> = editor.into_iter().filter(|(_, f, _)| f != "web/b1.ts").collect();
+    // tmp1/: excluded by `check`, linted by the editor (the inexpressible exclude above).
+    assert!(editor.iter().any(|(_, f, _)| f == "tmp1/x.ts"), "{editor:#?}");
+    let editor: std::collections::BTreeSet<_> = editor
+        .into_iter()
+        .filter(|(_, f, _)| f != "web/b1.ts" && f != "tmp1/x.ts")
+        .collect();
     assert_eq!(editor, want);
     assert!(editor.iter().any(|(_, f, _)| f == "web/a.ts"), "{editor:#?}");
+}
+
+#[test]
+fn a_tampered_owned_tool_fails_verify_and_check() {
+    let Some(dir) = project(
+        "owned-tamper",
+        &[
+            ("tangle.toml", "[external.ruff]\n[external.ty]\n[external.biome]\n"),
+            ("a.py", "X = 1\n"),
+            ("a.ts", "export const x = 1;\n"),
+        ],
+    ) else {
+        return;
+    };
+    // A cache of this test's own, so the shared one is never touched.
+    let cache = dir.join(".cache");
+    let run = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_tangle"))
+            .args(args)
+            .current_dir(&dir)
+            .env("TANGLE_CACHE", &cache)
+            .output()
+            .unwrap()
+    };
+    let fetched = run(&["tools", "fetch", "ruff", "ty", "biome"]);
+    assert!(fetched.status.success(), "{}", String::from_utf8_lossy(&fetched.stderr));
+    assert!(run(&["tools", "verify"]).status.success());
+    for tool in ["ruff", "ty", "biome"] {
+        let version = &tangle_external::catalog::catalog().tools[tool].version;
+        let binary = cache.join("tools").join(tool).join(version).join(tool);
+        let mut bytes = std::fs::read(&binary).unwrap_or_else(|e| panic!("{}: {e}", binary.display()));
+        bytes.push(0);
+        std::fs::write(&binary, &bytes).unwrap();
+        let verify = run(&["tools", "verify"]);
+        assert_eq!(
+            verify.status.code(),
+            Some(1),
+            "{tool}: {}",
+            String::from_utf8_lossy(&verify.stdout)
+        );
+        let check = run(&["check", ".", "--no-baseline", "--only", tool]);
+        assert_eq!(check.status.code(), Some(2), "{tool}");
+        bytes.pop();
+        std::fs::write(&binary, &bytes).unwrap();
+    }
+    assert!(run(&["tools", "verify"]).status.success());
 }

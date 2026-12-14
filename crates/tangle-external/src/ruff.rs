@@ -157,8 +157,15 @@ pub fn config(
         }
     }
     if !exclude.is_empty() {
-        let globs = exclude.iter().map(|g| toml::Value::from(g.trim_start_matches("./")));
-        doc.insert("extend-exclude".into(), toml::Value::Array(globs.collect()));
+        let globs = exclude
+            .iter()
+            .filter_map(|g| owned::segment_globs(g, true))
+            .flatten()
+            .map(|g| owned::anchored(&g));
+        doc.insert(
+            "extend-exclude".into(),
+            strings(globs.collect::<Vec<_>>().iter().map(String::as_str)),
+        );
     }
     doc.insert("lint".into(), lint(&o, exempted, form).into());
     let format = format(&o, exempted, form);
@@ -227,7 +234,11 @@ fn lint(o: &Options, exempted: &[Exempted], form: Form) -> toml::Table {
     if form == Form::Sync {
         let mut per_file = toml::Table::new();
         for e in exempted.iter().filter(|e| e.code != "format") {
-            for g in owned::segment_globs(&e.glob, true).unwrap_or_default() {
+            for g in owned::segment_globs(&e.glob, true)
+                .unwrap_or_default()
+                .iter()
+                .map(|g| owned::anchored(g))
+            {
                 if let toml::Value::Array(codes) = per_file.entry(g).or_insert_with(|| toml::Value::Array(Vec::new())) {
                     codes.push(e.code.clone().into());
                 }
@@ -255,6 +266,7 @@ fn format(o: &Options, exempted: &[Exempted], form: Form) -> toml::Table {
             .filter(|e| e.code == "format")
             .filter_map(|e| owned::segment_globs(&e.glob, true))
             .flatten()
+            .map(|g| owned::anchored(&g))
             .collect();
         if !excluded.is_empty() {
             format.insert("exclude".into(), strings(excluded.iter().map(String::as_str)));
@@ -406,6 +418,27 @@ mod tests {
             "{run}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn slash_less_globs_are_anchored_at_the_root() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let ex = [Exempted {
+            code: "E402".into(),
+            glob: "conftest.py".into(),
+        }];
+        let sync = config(dir, &[], &table(""), &["*.tmp.py".into()], &ex, Form::Sync).unwrap();
+        let doc: toml::Table = toml::from_str(sync.split_once('\n').unwrap().1).unwrap();
+        // Ruff matches a slash-less pattern against every basename; tangle's is the root's file.
+        assert!(doc["lint"]["per-file-ignores"].get("./conftest.py").is_some(), "{sync}");
+        let excluded: Vec<&str> = doc["extend-exclude"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        // tangle's `*` crosses `/`: the root's files and every one below.
+        assert_eq!(excluded, ["./*.tmp.py", "*/**/*.tmp.py"]);
     }
 
     #[test]

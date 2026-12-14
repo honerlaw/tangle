@@ -14,7 +14,6 @@ use crate::catalog;
 use crate::owned::{self, Exempted, Form, GENERATED};
 use crate::tools::{Ctx, Job, dir, here, outside_job, parse_ty, slash};
 use anyhow::{Result, bail};
-use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 const REMOVED: &[(&str, &str)] = &[("warnings", "every rule tangle enables is an error")];
@@ -46,58 +45,95 @@ pub fn roots(table: &toml::Table) -> Result<Vec<String>> {
 
 /// The ty config for the project at `project` (project-relative to `root` as `rel`).
 pub fn config(root: &Path, rel: &str, exclude: &[String], exempted: &[Exempted], form: Form) -> Result<String> {
-    let mut out = String::new();
-    if form == Form::Sync {
-        writeln!(out, "# {GENERATED}")?;
+    let mut doc = toml::Table::new();
+    if let Some((major, minor)) = owned::requires_python(&root.join(rel)) {
+        let mut env = toml::Table::new();
+        env.insert("python-version".into(), format!("{major}.{minor}").into());
+        doc.insert("environment".into(), env.into());
     }
-    let project = root.join(rel);
-    if let Some((major, minor)) = owned::requires_python(&project) {
-        writeln!(out, "[environment]\npython-version = \"{major}.{minor}\"\n")?;
-    }
-    writeln!(out, "[rules]\nall = \"error\"")?;
-    // tangle's excludes, re-based on the project.
+    let mut rules = toml::Table::new();
+    rules.insert("all".into(), "error".into());
+    doc.insert("rules".into(), rules.into());
     let prefix = rel.trim_start_matches("./").trim_end_matches('/');
-    let local: Vec<String> = exclude
-        .iter()
-        .map(|g| g.trim_start_matches("./"))
-        .filter_map(|g| rebase(prefix, g))
-        .collect();
+    // tangle's excludes, re-based on the project. In a run they only save work: tangle drops
+    // findings in excluded files anyway.
+    let local = local_globs(
+        prefix,
+        exclude.iter().filter_map(|g| owned::segment_globs(g, true)).flatten(),
+    );
     if !local.is_empty() {
-        let globs: Vec<String> = local.iter().map(|g| format!("{g:?}")).collect();
-        writeln!(out, "\n[src]\nexclude = [{}]", globs.join(", "))?;
+        let mut src = toml::Table::new();
+        src.insert("exclude".into(), strings(local));
+        doc.insert("src".into(), src.into());
     }
     if form == Form::Sync {
-        for e in exempted {
-            let Some(globs) = owned::segment_globs(&e.glob, true) else {
-                continue;
-            };
-            let globs: Vec<String> = globs
-                .iter()
-                .filter_map(|g| rebase(prefix, g))
-                .map(|g| format!("{g:?}"))
-                .collect();
-            if globs.is_empty() {
-                continue;
-            }
-            writeln!(
-                out,
-                "\n[[overrides]]\ninclude = [{}]\n[overrides.rules]\n{} = \"ignore\"",
-                globs.join(", "),
-                e.code
-            )?;
+        let overrides: Vec<toml::Value> = exempted
+            .iter()
+            .filter_map(|e| {
+                let include = local_globs(prefix, owned::segment_globs(&e.glob, true)?);
+                if include.is_empty() {
+                    return None;
+                }
+                let mut rules = toml::Table::new();
+                rules.insert(e.code.clone(), "ignore".into());
+                let mut o = toml::Table::new();
+                o.insert("include".into(), strings(include));
+                o.insert("rules".into(), rules.into());
+                Some(o.into())
+            })
+            .collect();
+        if !overrides.is_empty() {
+            doc.insert("overrides".into(), toml::Value::Array(overrides));
         }
     }
-    Ok(out)
+    let text = toml::to_string(&doc)?;
+    Ok(match form {
+        Form::Sync => format!("# {GENERATED}\n{text}"),
+        Form::Run => text,
+    })
 }
 
-/// A root-relative glob re-based on the project at `prefix`, or `None` when it cannot match
-/// inside it.
+fn strings(items: Vec<String>) -> toml::Value {
+    toml::Value::Array(items.into_iter().map(toml::Value::from).collect())
+}
+
+/// Root-relative segment globs re-based on the project at `prefix`, anchored for ty's
+/// gitignore-style matching; a glob that cannot match inside the project is dropped.
+fn local_globs(prefix: &str, globs: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut out: Vec<String> = globs
+        .into_iter()
+        .filter_map(|g| rebase(prefix, &g))
+        .map(|g| owned::anchored(&g))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// A root-relative segment glob re-based on the project at `prefix`, or `None` when no path
+/// inside the project can match it. Each of the glob's leading segments is matched against the
+/// prefix's: a wildcard segment that matches is consumed, as it can only match the prefix's
+/// segment inside the project; `**` matches any depth, so what follows it applies inside too.
 fn rebase(prefix: &str, glob: &str) -> Option<String> {
-    if prefix.is_empty() || prefix == "." || glob.starts_with("**/") {
-        Some(glob.to_string())
-    } else {
-        glob.strip_prefix(&format!("{prefix}/")).map(str::to_string)
+    if prefix.is_empty() || prefix == "." {
+        return Some(glob.to_string());
     }
+    let mut segments = glob.split('/').peekable();
+    for dir in prefix.split('/') {
+        match segments.peek() {
+            Some(&"**") => return Some(segments.collect::<Vec<_>>().join("/")),
+            Some(seg) => {
+                let one = globset::GlobBuilder::new(seg).literal_separator(true).build().ok()?;
+                if !one.compile_matcher().is_match(dir) {
+                    return None;
+                }
+                segments.next();
+            }
+            None => return None,
+        }
+    }
+    let rest: Vec<&str> = segments.collect();
+    (!rest.is_empty()).then(|| rest.join("/"))
 }
 
 /// The environment ty reads, or an error when the project needs one and has none.
@@ -198,6 +234,14 @@ pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
                 std::sync::Arc::new(parse_ty),
             );
             job.cwd = project;
+            // ty merges a user-level config from `$XDG_CONFIG_HOME/ty/`: point it at nothing.
+            job.env.push((
+                "XDG_CONFIG_HOME".into(),
+                owned::empty_dir("no-user-config")?
+                    .into_os_string()
+                    .into_string()
+                    .unwrap_or_default(),
+            ));
             job.warnings = false;
             Ok(job)
         })
@@ -233,7 +277,17 @@ mod tests {
             run.contains("all = \"error\"") && run.contains("python-version = \"3.12\""),
             "{run}"
         );
-        assert!(run.contains("exclude = [\"fixtures/**\", \"**/build/**\"]"), "{run}");
+        let doc: toml::Table = toml::from_str(&run).unwrap();
+        assert_eq!(
+            doc["src"]["exclude"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|v| v.as_str().unwrap())
+                .collect::<Vec<_>>(),
+            ["**/build/**", "fixtures/**"],
+            "{run}"
+        );
         assert!(!run.contains("overrides"), "{run}");
         let sync = config(&dir, "svc", &[], &ex, Form::Sync).unwrap();
         assert!(
@@ -243,6 +297,29 @@ mod tests {
         let _: toml::Table = toml::from_str(&sync).unwrap();
         assert!(roots(&toml::from_str("warnings = true").unwrap()).is_err());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn globs_are_rebased_on_the_project_and_anchored() {
+        // Leading segments must match the project's path; a wildcard that matches is consumed.
+        assert_eq!(
+            rebase("packages/pipeline", "packages/pipeline/gen/**").as_deref(),
+            Some("gen/**")
+        );
+        assert_eq!(
+            rebase("packages/pipeline", "packages/*/gen/**").as_deref(),
+            Some("gen/**")
+        );
+        assert_eq!(rebase("packages/pipeline", "**/gen/**").as_deref(), Some("**/gen/**"));
+        assert_eq!(rebase("packages/pipeline", "*/*/x.py").as_deref(), Some("x.py"));
+        assert_eq!(rebase("packages/pipeline", "apps/**"), None);
+        assert_eq!(rebase("packages/pipeline", "packages"), None);
+        assert_eq!(rebase(".", "conftest.py").as_deref(), Some("conftest.py"));
+        // A slash-less glob is the project's own file, not one at any depth.
+        let tangle_star = owned::segment_globs("packages/*.py", true).unwrap();
+        // tangle's `*` crosses `/`: every .py at any depth under the project.
+        assert_eq!(local_globs("packages/pipeline", tangle_star), ["**/*.py"]);
+        assert_eq!(local_globs(".", ["conftest.py".to_string()]), ["./conftest.py"]);
     }
 
     #[test]

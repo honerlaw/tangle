@@ -46,6 +46,8 @@ pub const OWNED_TOOLS: &[Tool] = &[
 pub struct SyncPlan {
     pub files: Vec<(PathBuf, String)>,
     pub inexpressible: Vec<(String, Exempted)>,
+    /// tangle `exclude` globs no tool config can carry: editors would lint those files.
+    pub inexpressible_excludes: Vec<String>,
 }
 
 /// The synced configs for every enabled tool tangle owns.
@@ -81,6 +83,14 @@ pub fn sync_plan(root: &Path, config: &Config, files: &[PathBuf]) -> Result<Sync
         plan.inexpressible
             .extend(left_out.into_iter().map(|e| (tool.clone(), e.clone())));
     }
+    // Ruff and ty take `?` and `[...]`; Biome takes neither.
+    let biome = config.external.contains_key("biome");
+    plan.inexpressible_excludes = config
+        .exclude
+        .iter()
+        .filter(|g| !plan.files.is_empty() && segment_globs(g, !biome).is_none())
+        .cloned()
+        .collect();
     for (path, _) in &mut plan.files {
         // `./ty.toml` is `ty.toml`.
         *path = path
@@ -128,6 +138,13 @@ pub fn config_problems(root: &Path, config: &Config, files: &[PathBuf]) -> Resul
             _ => {}
         }
     }
+    out.extend(plan.inexpressible_excludes.iter().map(|g| ConfigProblem {
+        file: PathBuf::from("tangle.toml"),
+        message: format!(
+            "the exclude {g:?} cannot be written into the synced configs (a tool cannot express its glob), so editors still lint what it excludes: rewrite the glob"
+        ),
+        key: format!("inexpressible-exclude:{g}"),
+    }));
     out.extend(plan.inexpressible.iter().map(|(tool, e)| ConfigProblem {
         file: PathBuf::from("tangle.toml"),
         message: format!(
@@ -233,14 +250,35 @@ fn requirement_names(v: Option<&toml::Value>) -> Vec<String> {
 /// Whether a `pyproject.toml` declares `tool` as a dependency anywhere.
 fn declares(doc: &toml::Table, tool: &str) -> bool {
     let project = doc.get("project");
-    [
-        requirement_names(project.and_then(|p| p.get("dependencies"))),
-        requirement_names(project.and_then(|p| p.get("optional-dependencies"))),
-        requirement_names(doc.get("dependency-groups")),
-    ]
-    .iter()
-    .flatten()
-    .any(|n| n == tool)
+    let tool_table = doc.get("tool");
+    let poetry = tool_table.and_then(|t| t.get("poetry"));
+    // Poetry lists dependencies as table keys: `[tool.poetry.dependencies]`,
+    // `[tool.poetry.dev-dependencies]` and `[tool.poetry.group.<name>.dependencies]`.
+    let mut poetry_tables: Vec<&toml::Value> = ["dependencies", "dev-dependencies"]
+        .iter()
+        .filter_map(|k| poetry?.get(*k))
+        .collect();
+    if let Some(groups) = poetry.and_then(|p| p.get("group")).and_then(|g| g.as_table()) {
+        poetry_tables.extend(groups.values().filter_map(|g| g.get("dependencies")));
+    }
+    let in_poetry = poetry_tables
+        .iter()
+        .filter_map(|t| t.as_table())
+        .any(|t| t.keys().any(|k| k.eq_ignore_ascii_case(tool)));
+    in_poetry
+        || [
+            requirement_names(project.and_then(|p| p.get("dependencies"))),
+            requirement_names(project.and_then(|p| p.get("optional-dependencies"))),
+            requirement_names(doc.get("dependency-groups")),
+            requirement_names(
+                tool_table
+                    .and_then(|t| t.get("uv"))
+                    .and_then(|u| u.get("dev-dependencies")),
+            ),
+        ]
+        .iter()
+        .flatten()
+        .any(|n| n == tool)
 }
 
 fn skew(rel: &Path, tool: &str, locked: &str) -> Option<ConfigProblem> {
@@ -267,6 +305,10 @@ mod tests {
         assert!(declares(&doc, "ruff"));
         assert!(declares(&doc, "httpx"));
         assert!(!declares(&doc, "ty"));
+        let uv: toml::Table = toml::from_str("[tool.uv]\ndev-dependencies = [\"ty>=0.0.1\"]\n").unwrap();
+        assert!(declares(&uv, "ty"));
+        let poetry: toml::Table = toml::from_str("[tool.poetry.group.dev.dependencies]\nruff = \"^0.9\"\n").unwrap();
+        assert!(declares(&poetry, "ruff"));
         assert!(foreign(Path::new("svc/.ruff.toml"), ".ruff.toml", &["ruff"]).is_some());
         assert!(foreign(Path::new("biome.json"), "biome.json", &["ruff"]).is_none());
     }

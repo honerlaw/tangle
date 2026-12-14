@@ -543,8 +543,8 @@ projects = ["packages/api/tsconfig.json", "packages/api/tsconfig.test.json"]
   tools' excludes, and each cited exemption as the tool's own per-path suppression, so an
   editor shows what `tangle check` reports. An exemption whose glob the tool cannot express is
   left out and reported. Point the editor extension at the binary `tangle tools list` shows.
-  Commit the synced files, and run `tangle sync --check` in CI, or let `external-config` catch
-  drift.
+  Commit the synced files. `external-config` catches a synced file that has drifted;
+  `tangle sync --check` also catches one that is missing.
 - **ty's environment.** ty resolves imports from `VIRTUAL_ENV`, else the nearest `.venv` from
   the project up to the root. A project that declares dependencies and has neither is a run
   error naming `uv sync`.

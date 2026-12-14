@@ -131,6 +131,24 @@ fn segment_options(segment: &str) -> Option<Vec<String>> {
     Some(out)
 }
 
+/// A glob anchored at its config's directory: Ruff matches a slash-less pattern against every
+/// file's basename, and ty's gitignore-style patterns match one at any depth, but tangle's
+/// `conftest.py` is the root's file only.
+pub fn anchored(glob: &str) -> String {
+    if glob.contains('/') {
+        glob.to_string()
+    } else {
+        format!("./{glob}")
+    }
+}
+
+/// An empty directory under tangle's cache, for a variable that must point at nothing.
+pub fn empty_dir(name: &str) -> Result<PathBuf> {
+    let dir = catalog::cache_root()?.join("configs").join(name);
+    std::fs::create_dir_all(&dir).with_context(|| format!("cannot create {}", dir.display()))?;
+    Ok(dir)
+}
+
 /// `{a,b}` alternatives, flattened (no nesting, as tangle's configs never need it).
 fn expand_braces(glob: &str) -> Option<Vec<String>> {
     let Some(open) = glob.find('{') else {
@@ -151,6 +169,12 @@ fn expand_braces(glob: &str) -> Option<Vec<String>> {
 /// The lower bound of a `requires-python` specifier as `(major, minor)`: `>=3.11,<4` is
 /// `(3, 11)`, `~=3.10` is `(3, 10)`, `==3.12.*` is `(3, 12)`.
 pub fn python_floor(spec: &str) -> Option<(u32, u32)> {
+    let number = |s: &str| -> Option<u32> {
+        let digits: String = s.trim().chars().take_while(char::is_ascii_digit).collect();
+        digits.parse().ok()
+    };
+    // The clauses all hold at once: the floor is the highest lower bound, and Ruff and ty
+    // know no Python before 3.7.
     spec.split(',')
         .filter_map(|clause| {
             let c = clause.trim();
@@ -160,17 +184,12 @@ pub fn python_floor(spec: &str) -> Option<(u32, u32)> {
                 .or_else(|| c.strip_prefix("=="))
                 .or_else(|| c.strip_prefix('>'))?;
             let mut parts = rest.trim().split('.');
-            let major = parts.next()?.trim().parse().ok()?;
-            let minor = parts
-                .next()
-                .unwrap_or("0")
-                .trim()
-                .trim_end_matches('*')
-                .parse()
-                .unwrap_or(0);
+            let major = number(parts.next()?)?;
+            let minor = parts.next().and_then(number).unwrap_or(0);
             Some((major, minor))
         })
-        .min()
+        .max()
+        .map(|floor| floor.max((3, 7)))
 }
 
 /// The project's `requires-python` floor, read from `<dir>/pyproject.toml`.
@@ -282,6 +301,9 @@ mod tests {
         assert_eq!(python_floor("~=3.10"), Some((3, 10)));
         assert_eq!(python_floor("==3.12.*"), Some((3, 12)));
         assert_eq!(python_floor("<4"), None);
+        assert_eq!(python_floor(">=3.8,>=3.10"), Some((3, 10)));
+        assert_eq!(python_floor(">=3.10rc1"), Some((3, 10)));
+        assert_eq!(python_floor(">=3.6"), Some((3, 7)));
     }
 
     #[test]

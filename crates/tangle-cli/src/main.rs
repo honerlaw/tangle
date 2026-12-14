@@ -407,6 +407,11 @@ fn sync(
             println!("wrote {shown}");
         }
     }
+    for g in &plan.inexpressible_excludes {
+        eprintln!(
+            "tangle: sync: left out the exclude {g:?}: a tool cannot express it (`tangle check` reports it as external-config)"
+        );
+    }
     for (tool, e) in &plan.inexpressible {
         eprintln!(
             "tangle: sync: left out the exemption of `{tool}/{}` for {:?}: {tool} cannot express it (`tangle check` reports it as external-config)",

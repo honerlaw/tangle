@@ -233,7 +233,7 @@ fn lint(o: &Options, exempted: &[Exempted], form: Form) -> toml::Table {
     }
     if form == Form::Sync {
         let mut per_file = toml::Table::new();
-        for e in exempted.iter().filter(|e| e.code != "format") {
+        for e in exempted.iter().filter(|e| e.code != "format" && e.code != SYNTAX) {
             for g in owned::segment_globs(&e.glob, true)
                 .unwrap_or_default()
                 .iter()
@@ -276,10 +276,13 @@ fn format(o: &Options, exempted: &[Exempted], form: Form) -> toml::Table {
 }
 
 /// Exemptions the synced config cannot carry.
+/// The code tangle gives a file Ruff cannot parse: no Ruff selector names it.
+const SYNTAX: &str = "syntax";
+
 pub fn inexpressible(exempted: &[Exempted]) -> Vec<&Exempted> {
     exempted
         .iter()
-        .filter(|e| owned::segment_globs(&e.glob, true).is_none())
+        .filter(|e| e.code == SYNTAX || owned::segment_globs(&e.glob, true).is_none())
         .collect()
 }
 
@@ -418,6 +421,27 @@ mod tests {
             "{run}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn a_syntax_exemption_is_inexpressible() {
+        let ex = [
+            Exempted {
+                code: "syntax".into(),
+                glob: "gen/**".into(),
+            },
+            Exempted {
+                code: "T201".into(),
+                glob: "gen/**".into(),
+            },
+        ];
+        assert_eq!(
+            inexpressible(&ex).iter().map(|e| e.code.as_str()).collect::<Vec<_>>(),
+            ["syntax"]
+        );
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let sync = config(dir, &[], &table(""), &[], &ex, Form::Sync).unwrap();
+        assert!(!sync.contains("\"syntax\""), "{sync}");
     }
 
     #[test]

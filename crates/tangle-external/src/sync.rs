@@ -47,7 +47,7 @@ pub struct SyncPlan {
     pub files: Vec<(PathBuf, String)>,
     pub inexpressible: Vec<(String, Exempted)>,
     /// tangle `exclude` globs no tool config can carry: editors would lint those files.
-    pub inexpressible_excludes: Vec<String>,
+    pub inexpressible_excludes: Vec<(String, &'static str)>,
 }
 
 /// The synced configs for every enabled tool tangle owns.
@@ -84,12 +84,22 @@ pub fn sync_plan(root: &Path, config: &Config, files: &[PathBuf]) -> Result<Sync
             .extend(left_out.into_iter().map(|e| (tool.clone(), e.clone())));
     }
     // Ruff and ty take `?` and `[...]`; Biome takes neither.
-    let biome = config.external.contains_key("biome");
+    let on = |t: &str| config.external.contains_key(t);
+    let python = on("ruff") || on("ty");
     plan.inexpressible_excludes = config
         .exclude
         .iter()
-        .filter(|g| !plan.files.is_empty() && segment_globs(g, !biome).is_none())
-        .cloned()
+        .filter(|_| !plan.files.is_empty())
+        .filter_map(|g| {
+            let tool = if python && segment_globs(g, true).is_none() {
+                "Ruff, ty or Biome"
+            } else if on("biome") && segment_globs(g, false).is_none() {
+                "Biome"
+            } else {
+                return None;
+            };
+            Some((g.clone(), tool))
+        })
         .collect();
     for (path, _) in &mut plan.files {
         // `./ty.toml` is `ty.toml`.
@@ -138,10 +148,10 @@ pub fn config_problems(root: &Path, config: &Config, files: &[PathBuf]) -> Resul
             _ => {}
         }
     }
-    out.extend(plan.inexpressible_excludes.iter().map(|g| ConfigProblem {
+    out.extend(plan.inexpressible_excludes.iter().map(|(g, tool)| ConfigProblem {
         file: PathBuf::from("tangle.toml"),
         message: format!(
-            "the exclude {g:?} cannot be written into the synced configs (a tool cannot express its glob), so editors still lint what it excludes: rewrite the glob"
+            "the exclude {g:?} cannot be written into the synced config ({tool} cannot express its glob), so editors still lint what it excludes: rewrite the glob"
         ),
         key: format!("inexpressible-exclude:{g}"),
     }));

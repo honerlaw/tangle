@@ -130,8 +130,12 @@ pub fn npm_lock_version(root: &Path, importer: &Path, pkg: &str) -> Option<Strin
 }
 
 /// The version of `pkg` the `uv.lock` at or above `project` records, or `None`.
+/// The version of `pkg` recorded by the nearest `uv.lock` or `poetry.lock` (both list
+/// `[[package]]` tables with `name` and `version`) from `project` up to `root`.
 pub fn uv_lock_version(root: &Path, project: &Path, pkg: &str) -> Option<String> {
-    let lock = upward(project, root).map(|d| d.join("uv.lock")).find(|l| l.is_file())?;
+    let lock = upward(project, root)
+        .flat_map(|d| [d.join("uv.lock"), d.join("poetry.lock")])
+        .find(|l| l.is_file())?;
     let table: toml::Table = toml::from_str(&std::fs::read_to_string(&lock).ok()?).ok()?;
     table.get("package")?.as_array()?.iter().find_map(|p| {
         (p.get("name")?.as_str()? == pkg)
@@ -284,5 +288,21 @@ mod tests {
             Some("0.9.1")
         );
         assert_eq!(uv_lock_version(&root, &root.join("svc"), "ty"), None);
+    }
+
+    #[test]
+    fn a_poetry_lock_records_versions_too() {
+        let dir = std::env::temp_dir().join(format!("tangle-poetry-lock-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("svc")).unwrap();
+        std::fs::write(
+            dir.join("poetry.lock"),
+            "[[package]]\nname = \"ruff\"\nversion = \"0.9.1\"\n",
+        )
+        .unwrap();
+        assert_eq!(
+            uv_lock_version(&dir, &dir.join("svc"), "ruff").as_deref(),
+            Some("0.9.1")
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

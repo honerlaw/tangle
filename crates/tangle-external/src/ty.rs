@@ -102,7 +102,7 @@ fn strings(items: Vec<String>) -> toml::Value {
 fn local_globs(prefix: &str, globs: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut out: Vec<String> = globs
         .into_iter()
-        .filter_map(|g| rebase(prefix, &g))
+        .flat_map(|g| rebase(prefix, &g))
         .map(|g| owned::anchored(&g))
         .collect();
     out.sort();
@@ -114,26 +114,44 @@ fn local_globs(prefix: &str, globs: impl IntoIterator<Item = String>) -> Vec<Str
 /// inside the project can match it. Each of the glob's leading segments is matched against the
 /// prefix's: a wildcard segment that matches is consumed, as it can only match the prefix's
 /// segment inside the project; `**` matches any depth, so what follows it applies inside too.
-fn rebase(prefix: &str, glob: &str) -> Option<String> {
+fn rebase(prefix: &str, glob: &str) -> Vec<String> {
     if prefix.is_empty() || prefix == "." {
-        return Some(glob.to_string());
+        return vec![glob.to_string()];
     }
-    let mut segments = glob.split('/').peekable();
-    for dir in prefix.split('/') {
-        match segments.peek() {
-            Some(&"**") => return Some(segments.collect::<Vec<_>>().join("/")),
-            Some(seg) => {
-                let one = globset::GlobBuilder::new(seg).literal_separator(true).build().ok()?;
-                if !one.compile_matcher().is_match(dir) {
-                    return None;
-                }
-                segments.next();
+    let dirs: Vec<&str> = prefix.split('/').collect();
+    let segments: Vec<&str> = glob.split('/').collect();
+    let mut out = Vec::new();
+    rebase_into(&dirs, &segments, &mut out);
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Every remainder of `segments` once they have matched all of `dirs`: `**` matches no directory
+/// or absorbs one and stays, so a glob after it can still match the project's own path.
+fn rebase_into(dirs: &[&str], segments: &[&str], out: &mut Vec<String>) {
+    let Some((dir, rest_dirs)) = dirs.split_first() else {
+        if !segments.is_empty() {
+            out.push(segments.join("/"));
+        }
+        return;
+    };
+    match segments.split_first() {
+        None => {}
+        Some((&"**", rest)) => {
+            rebase_into(dirs, rest, out);
+            rebase_into(rest_dirs, segments, out);
+        }
+        Some((seg, rest)) => {
+            let matches = globset::GlobBuilder::new(seg)
+                .literal_separator(true)
+                .build()
+                .is_ok_and(|g| g.compile_matcher().is_match(dir));
+            if matches {
+                rebase_into(rest_dirs, rest, out);
             }
-            None => return None,
         }
     }
-    let rest: Vec<&str> = segments.collect();
-    (!rest.is_empty()).then(|| rest.join("/"))
 }
 
 /// The environment ty reads, or an error when the project needs one and has none.
@@ -302,19 +320,19 @@ mod tests {
     #[test]
     fn globs_are_rebased_on_the_project_and_anchored() {
         // Leading segments must match the project's path; a wildcard that matches is consumed.
+        assert_eq!(rebase("packages/pipeline", "packages/pipeline/gen/**"), ["gen/**"],);
+        assert_eq!(rebase("packages/pipeline", "packages/*/gen/**"), ["gen/**"],);
+        assert_eq!(rebase("packages/pipeline", "**/gen/**"), ["**/gen/**"],);
+        assert_eq!(rebase("packages/pipeline", "*/*/x.py"), ["x.py"],);
+        assert!(rebase("packages/pipeline", "apps/**").is_empty());
+        assert!(rebase("packages/pipeline", "packages").is_empty());
+        // After `**`, the rest can still match the project's own path, or one nested in it.
         assert_eq!(
-            rebase("packages/pipeline", "packages/pipeline/gen/**").as_deref(),
-            Some("gen/**")
+            rebase("packages/pipeline", "**/pipeline/gen/*.py"),
+            ["**/pipeline/gen/*.py", "gen/*.py"]
         );
-        assert_eq!(
-            rebase("packages/pipeline", "packages/*/gen/**").as_deref(),
-            Some("gen/**")
-        );
-        assert_eq!(rebase("packages/pipeline", "**/gen/**").as_deref(), Some("**/gen/**"));
-        assert_eq!(rebase("packages/pipeline", "*/*/x.py").as_deref(), Some("x.py"));
-        assert_eq!(rebase("packages/pipeline", "apps/**"), None);
-        assert_eq!(rebase("packages/pipeline", "packages"), None);
-        assert_eq!(rebase(".", "conftest.py").as_deref(), Some("conftest.py"));
+        assert_eq!(rebase("packages/pipeline", "*/**/*/x.py"), ["**/*/x.py", "x.py"]);
+        assert_eq!(rebase(".", "conftest.py"), ["conftest.py"],);
         // A slash-less glob is the project's own file, not one at any depth.
         let tangle_star = owned::segment_globs("packages/*.py", true).unwrap();
         // tangle's `*` crosses `/`: every .py at any depth under the project.

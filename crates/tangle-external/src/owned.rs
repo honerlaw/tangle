@@ -135,7 +135,8 @@ fn segment_options(segment: &str) -> Option<Vec<String>> {
 /// file's basename, and ty's gitignore-style patterns match one at any depth, but tangle's
 /// `conftest.py` is the root's file only.
 pub fn anchored(glob: &str) -> String {
-    if glob.contains('/') {
+    // A trailing `/` does not anchor: gitignore-style `vendor/` is any `vendor` directory.
+    if glob.trim_end_matches('/').contains('/') {
         glob.to_string()
     } else {
         format!("./{glob}")

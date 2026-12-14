@@ -559,8 +559,9 @@ disallowed-methods = ["std::process::exit"]
   - clippy reads only the `clippy.toml` tangle writes (thresholds at clippy's defaults);
     rustfmt only the `rustfmt.toml` tangle writes. `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`,
     `CARGO_BUILD_RUSTFLAGS` and the `CLIPPY_*` variables do not reach a run.
-  - Neither clippy nor rustfmt has a per-path config, so their `[[exemptions]]` apply in
-    `tangle check` only, like inline `tangle: allow` comments: an editor still shows the finding.
+  - Neither clippy nor rustfmt has a stable per-path config, so their `[[exemptions]]` and
+    tangle's `exclude` apply in `tangle check` only, like inline `tangle: allow` comments: an
+    editor still shows those findings.
     In an editor, pass clippy the same groups: rust-analyzer's `check.command = "clippy"` with
     `check.extraArgs = ["--", "-W", "clippy::all", "-W", "clippy::pedantic"]`.
 - **No other config is read.** `ruff.toml`, `.ruff.toml`, `[tool.ruff]`, `ty.toml`,

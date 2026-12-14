@@ -96,6 +96,10 @@ const REMOVED: &[(&str, &str)] = &[
     ("warnings", "every rule tangle enables is an error"),
 ];
 
+/// Files per Biome job: small enough that the pool balances Biome's single-threaded jobs
+/// across cores (see the pool decision in the README).
+const CHUNK: usize = 500;
+
 /// The extensions Biome lints for tangle.
 pub const EXTENSIONS: &[&str] = &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"];
 
@@ -341,7 +345,7 @@ pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     let text = config(table, &deps, ctx.exclude, &[], Form::Run)?;
     let file = owned::run_config("biome.json", &text)?;
     let program = catalog::ready("biome")?.program;
-    Ok(owned::chunks(&files, 2000)
+    Ok(owned::chunks(&files, CHUNK)
         .into_iter()
         .map(|chunk| {
             let mut args = vec![

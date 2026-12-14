@@ -42,6 +42,7 @@ pub mod tools;
 pub mod ty;
 
 use anyhow::{Context as _, Result, anyhow, bail};
+use rayon::prelude::*;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -192,7 +193,13 @@ impl Rule for External {
             jobs.extend((tool.plan)(&plan_ctx, table)?);
         }
         jobs.sort_by_key(|j| std::cmp::Reverse(j.weight));
-        let raws = run_pool(jobs, root, self.jobs)?;
+        // The directive scan reads every file a tool lints: it runs while the tools do.
+        let (raws, uncited) = std::thread::scope(|scope| {
+            let scan = scope.spawn(|| self.uncited_directives(ws));
+            let raws = run_pool(jobs, root, self.jobs);
+            (raws, scan.join().expect("the directive scan does not panic"))
+        });
+        let raws = raws?;
         // A tool may report a file outside the repository's own tree (one it reached through
         // a symlink or an ignored directory): tangle checks only the workspace.
         let known: std::collections::HashSet<&Path> = ws.files().iter().map(PathBuf::as_path).collect();
@@ -213,7 +220,7 @@ impl Rule for External {
             })
             .map(|(tool, raw)| finding(tool, raw))
             .collect();
-        findings.extend(self.uncited_directives(ws)?);
+        findings.extend(uncited?);
         if self.owned_config {
             findings.extend(self.owned_config(ws)?);
         }
@@ -333,22 +340,16 @@ impl External {
                 .iter()
                 .map(|d| PathBuf::from(d.trim_start_matches("./").trim_start_matches('.')))
                 .collect();
-            for rel in ws.files() {
-                if !tool.directives.reads(rel) || !dirs.iter().any(|d| rel.starts_with(d)) {
-                    continue;
-                }
-                let Ok(text) = std::fs::read_to_string(ws.root().join(rel)) else {
-                    continue;
-                };
-                out.extend(directives::uncited(
-                    tool.name,
-                    tool.directives,
-                    rel,
-                    &text,
-                    ws.root(),
-                    &records,
-                ));
-            }
+            let found: Vec<Finding> = ws
+                .files()
+                .par_iter()
+                .filter(|rel| tool.directives.reads(rel) && dirs.iter().any(|d| rel.starts_with(d)))
+                .flat_map_iter(|rel| {
+                    let text = std::fs::read_to_string(ws.root().join(rel)).unwrap_or_default();
+                    directives::uncited(tool.name, tool.directives, rel, &text, ws.root(), &records)
+                })
+                .collect();
+            out.extend(found);
         }
         Ok(out)
     }

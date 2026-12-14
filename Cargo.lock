@@ -1144,6 +1144,7 @@ dependencies = [
  "flate2",
  "globset",
  "memchr",
+ "rayon",
  "regex",
  "saphyr",
  "serde",

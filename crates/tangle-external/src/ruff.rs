@@ -12,7 +12,7 @@ use crate::catalog;
 use crate::owned::{self, Exempted, Form, GENERATED};
 use crate::tools::{Ctx, Job, outside_job, parse_ruff, parse_ruff_format, routed};
 use anyhow::{Result, bail};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// Rules tangle leaves off, each with its kind.
 pub const EXCLUDED: &[(&str, &str, &str)] = &[
@@ -96,6 +96,11 @@ fn read(table: &toml::Table) -> Result<Options> {
             bail!("[external.ruff] unknown key `{key}` (known: format, rule-options)");
         }
     }
+    if table.get("format").is_some_and(toml::Value::is_bool) {
+        bail!(
+            "[external.ruff] `format = true` was removed in tangle 1.0: `ruff format --check` always runs, and `format` now holds formatter style (README, \"Upgrading to 1.0\")"
+        );
+    }
     let table_at = |k: &str| -> Result<toml::Table> {
         match table.get(k) {
             None => Ok(toml::Table::new()),
@@ -129,6 +134,7 @@ fn read(table: &toml::Table) -> Result<Options> {
 /// The Ruff config for `root`: `form` decides paths' base and whether exemptions are compiled.
 pub fn config(
     root: &Path,
+    files: &[PathBuf],
     table: &toml::Table,
     exclude: &[String],
     exempted: &[Exempted],
@@ -136,9 +142,15 @@ pub fn config(
 ) -> Result<String> {
     let o = read(table)?;
     let mut doc = toml::Table::new();
-    if let Some((major, minor)) = owned::requires_python(root) {
+    let projects = python_projects(files);
+    let floor = projects
+        .iter()
+        .filter_map(|d| owned::requires_python(&root.join(d)))
+        .min();
+    if let Some((major, minor)) = floor {
         doc.insert("target-version".into(), format!("py{major}{minor}").into());
     }
+    doc.insert("src".into(), src(root, &projects, form));
     for key in FORMAT_TOP {
         if let Some(v) = o.format.get(*key) {
             doc.insert((*key).into(), v.clone());
@@ -158,6 +170,36 @@ pub fn config(
         Form::Sync => format!("# {GENERATED}\n{text}"),
         Form::Run => text,
     })
+}
+
+/// Each directory holding a `pyproject.toml`, root-relative (`""` for the root).
+fn python_projects(files: &[PathBuf]) -> Vec<String> {
+    let mut out: Vec<String> = files
+        .iter()
+        .filter(|f| f.file_name().is_some_and(|n| n == "pyproject.toml"))
+        .map(|f| crate::tools::slash(f.parent().unwrap_or(Path::new(""))))
+        .collect();
+    out.sort();
+    out.dedup();
+    out
+}
+
+/// Where first-party packages live, for isort: the root and each Python project, each with its
+/// `src/` layout. Absolute in a run config, which lives outside the repository.
+fn src(root: &Path, projects: &[String], form: Form) -> toml::Value {
+    let mut dirs: Vec<String> = vec![String::new()];
+    dirs.extend(projects.iter().filter(|d| !d.is_empty()).cloned());
+    let mut out = Vec::new();
+    for d in dirs {
+        for sub in [d.clone(), if d.is_empty() { "src".into() } else { format!("{d}/src") }] {
+            out.push(match (form, sub.as_str()) {
+                (Form::Run, _) => crate::tools::slash(&root.join(&sub)),
+                (Form::Sync, "") => ".".into(),
+                (Form::Sync, _) => sub,
+            });
+        }
+    }
+    toml::Value::Array(out.into_iter().map(toml::Value::from).collect())
 }
 
 fn strings<'a>(items: impl IntoIterator<Item = &'a str>) -> toml::Value {
@@ -235,7 +277,7 @@ pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     if files.is_empty() {
         return Err(crate::tools::nothing_to_lint("ruff", "Python file"));
     }
-    let text = config(ctx.root, table, ctx.exclude, &[], Form::Run)?;
+    let text = config(ctx.root, ctx.files, table, ctx.exclude, &[], Form::Run)?;
     let file = owned::run_config("ruff.toml", &text)?;
     let program = catalog::ready("ruff")?.program;
     let mut jobs = Vec::new();
@@ -307,7 +349,7 @@ mod tests {
             code: "T201".into(),
             glob: "scripts/*.py".into(),
         }];
-        let run = config(dir, &t, &["fixtures/**".into()], &ex, Form::Run).unwrap();
+        let run = config(dir, &[], &t, &["fixtures/**".into()], &ex, Form::Run).unwrap();
         assert!(
             run.contains("select = [\"ALL\"]") && run.contains("preview = false"),
             "{run}"
@@ -324,12 +366,40 @@ mod tests {
         assert!(run.contains("known-first-party = [\"app\"]"), "{run}");
         assert!(run.contains("extend-exclude = [\"fixtures/**\"]"), "{run}");
         assert!(!run.contains("per-file-ignores") && !run.contains(GENERATED), "{run}");
-        let sync = config(dir, &t, &["fixtures/**".into()], &ex, Form::Sync).unwrap();
+        let sync = config(dir, &[], &t, &["fixtures/**".into()], &ex, Form::Sync).unwrap();
         assert!(sync.starts_with(&format!("# {GENERATED}")), "{sync}");
         assert!(sync.contains("\"scripts/*.py\" = [\"T201\"]"), "{sync}");
         assert!(sync.contains("\"scripts/*/**/*.py\" = [\"T201\"]"), "{sync}");
         // The written config parses as TOML.
         let _: toml::Table = toml::from_str(&sync).unwrap();
+    }
+
+    #[test]
+    fn nested_projects_set_the_version_floor_and_first_party_roots() {
+        let dir = std::env::temp_dir().join(format!("tangle-ruff-projects-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("packages/pipeline")).unwrap();
+        std::fs::write(
+            dir.join("packages/pipeline/pyproject.toml"),
+            "[project]\nname = \"p\"\nrequires-python = \">=3.12\"\n",
+        )
+        .unwrap();
+        let files = [PathBuf::from("packages/pipeline/pyproject.toml")];
+        let sync = config(&dir, &files, &table(""), &[], &[], Form::Sync).unwrap();
+        let doc: toml::Table = toml::from_str(sync.split_once('\n').unwrap().1).unwrap();
+        assert_eq!(doc["target-version"].as_str(), Some("py312"), "{sync}");
+        let src: Vec<&str> = doc["src"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_str().unwrap())
+            .collect();
+        assert_eq!(src, [".", "src", "packages/pipeline", "packages/pipeline/src"]);
+        let run = config(&dir, &files, &table(""), &[], &[], Form::Run).unwrap();
+        assert!(
+            run.contains(&crate::tools::slash(&dir.join("packages/pipeline/src"))),
+            "{run}"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -345,6 +415,13 @@ mod tests {
                 .contains("Upgrading to 1.0")
         );
         assert!(read(&table("roots = [\".\"]")).is_err());
+        assert!(
+            read(&table("format = true"))
+                .err()
+                .unwrap()
+                .to_string()
+                .contains("always runs")
+        );
         assert!(read(&table("format = { select = [\"E\"] }")).is_err());
     }
 }

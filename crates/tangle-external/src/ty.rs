@@ -199,7 +199,6 @@ pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
             );
             job.cwd = project;
             job.warnings = false;
-            job.env.push(("TY_MAX_PARALLELISM".into(), "1".into()));
             Ok(job)
         })
         .collect()

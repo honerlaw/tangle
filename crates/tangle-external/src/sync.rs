@@ -55,7 +55,7 @@ pub fn sync_plan(root: &Path, config: &Config, files: &[PathBuf]) -> Result<Sync
         let exempted = exemptions(config, root, tool);
         let left_out: Vec<&Exempted> = match tool.as_str() {
             "ruff" => {
-                let text = crate::ruff::config(root, table, &config.exclude, &exempted, Form::Sync)?;
+                let text = crate::ruff::config(root, files, table, &config.exclude, &exempted, Form::Sync)?;
                 plan.files.push(("ruff.toml".into(), text));
                 crate::ruff::inexpressible(&exempted)
             }

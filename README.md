@@ -523,7 +523,16 @@ projects = ["packages/api/tsconfig.json", "packages/api/tsconfig.test.json"]
   `rule-options` takes only options that name the repository's own entities or can only add
   findings (isort's first-party packages, banned APIs, Biome's `noReactNativeRawText` skip
   list). A threshold, an ignore list or a rule level is a config error: live with a finding
-  through a cited `[[exemptions]]` entry or the baseline.
+  through a cited `[[exemptions]]` entry or the baseline. The allowlists:
+
+  | Tool | `format` | `rule-options` |
+  |---|---|---|
+  | Ruff | `line-length`, `indent-width`, `quote-style`, `indent-style`, `line-ending`, `skip-magic-trailing-comma`, `docstring-code-format` | `isort`: `known-first-party`, `known-third-party`, `known-local-folder`, `extra-standard-library`; `flake8-tidy-imports`: `banned-api`, `banned-module-level-imports`; `flake8-import-conventions`: `extend-aliases`, `banned-aliases`, `banned-from`; `flake8-bugbear`: `extend-immutable-calls`; `flake8-type-checking`: `runtime-evaluated-base-classes`, `runtime-evaluated-decorators`; `pep8-naming`: `classmethod-decorators`, `staticmethod-decorators`; `pydocstyle`: `property-decorators` |
+  | Biome | `indent-style`, `indent-width`, `line-width`, `line-ending`, `bracket-spacing`, `quote-style`, `jsx-quote-style`, `quote-properties`, `trailing-commas`, `semicolons`, `arrow-parentheses`, `bracket-same-line` | `noReactNativeRawText`: `skip`; `noRestrictedImports`: `paths`, `patterns`; `noRestrictedGlobals`: `deniedGlobals`; `noRestrictedTypes`: `types`; `useExhaustiveDependencies`: `hooks` |
+  | ty | — | — (`roots` names its projects) |
+
+  Ruff's `target-version` and first-party `src` come from the workspace's `pyproject.toml`
+  files, ty's `python-version` from each project's `requires-python`.
 - **No other config is read.** `ruff.toml`, `.ruff.toml`, `[tool.ruff]`, `ty.toml`,
   `[tool.ty]`, `biome.json(c)` (nested ones included) and the `RUFF_*`, `TY_*` and `BIOME_*`
   variables do not reach a run. A config file `tangle sync` did not write, or one that

@@ -1,7 +1,7 @@
 # Proposal: strict-native-linters
 
 **Date**: 2026-12-14
-**Status**: Draft
+**Status**: Shipped (2026-12-14) — phase 1 as tangle 1.0.0, phase 2 as 2.0.0, phase 3 as 3.0.0
 
 ## Goal
 
@@ -68,11 +68,12 @@ describes (they run at the repository's version, with no checked-in rule list); 
   - *unstable* — Biome nursery, Ruff preview, clippy `nursery`.
 
   The README lists every exclusion with its kind, and each phase's PR reviews its list.
-- **Rule lists are checked in.** `scripts/pin-tools.py` records each pinned tool's full rule list
-  next to the catalog: Ruff from `ruff rule --all --output-format json`, Biome from the
-  `configuration_schema.json` in the pinned `@biomejs/biome` npm package (stable = every group but
-  `nursery`), ty from `ty.schema.json` at the pinned tag (ty's `[rules]` takes `all = "error"`;
-  20 of its 163 rules are off by default). Tests read those lists.
+- **Rule lists.** Only Biome's is checked in: `scripts/pin-tools.py` records it from the pinned
+  release (`catalog/biome-rules.json`, every stable rule; nursery excluded). Ruff 0.17 no longer
+  marks stable and preview groups in its source, so its config selects `ALL` with
+  `preview = false`, which is the stable set; ty's `[rules]` takes `all = "error"`. A framework's
+  Biome rules (its domain) are on when a `package.json` depends on that framework. Tests read the
+  Biome list and assert each exclusion's kind.
 - **The repository owns facts, and only facts**, written in `tangle.toml` under the tool's
   `[external.<tool>]` section:
   - *formatter style* (`[external.biome.format]`, `[external.ruff.format]`,
@@ -132,11 +133,9 @@ describes (they run at the repository's version, with no checked-in rule list); 
   After a tangle bump that changes a pinned tool or its rule list, the synced files drift by
   design; the fix is `tangle sync`, which the release notes say.
 - **Files come from the workspace.** Ruff and Biome lint the workspace's own file list.
-- **Pool.** Ruff, ty and Biome parallelize internally; per
-  `2026-12-01-constraint-a-linters-own-workers-oversubscribe-a-shared-pool` each runs either with
-  its own threads capped (`RAYON_NUM_THREADS`, Biome `--threads`) or with pool width reserved for
-  it, chosen by measurement, never both wide; the choice and its timings are recorded in the
-  scratchpad and promoted with the adoption reference entry.
+- **Pool.** Ruff and Biome run as single-threaded file chunks in the shared pool (Biome has no
+  `--threads`; `RAYON_NUM_THREADS=1` caps it); ty runs as one job on its own threads. Chosen by
+  measurement (`2026-12-14-decision-owned-linters-run-in-hermetic-file-chunks`).
 - **Editors** point their Biome / Ruff / ty extensions at the cached binary `tangle tools list`
   prints; the README shows how.
 - **Inline directives** stay held to the citation rule, unchanged.
@@ -190,41 +189,64 @@ check. tangle imposes strictness on top:
   --allowUnreachableCode false --allowUnusedLabels false --forceConsistentCasingInFileNames`. A flag
   the repository's TypeScript version does not know is a run error naming the minimum version.
   Flags that change emit or module semantics are not forced.
-- **clippy**: `-W clippy::all -W clippy::pedantic` before `-D warnings`, so a `[lints]` table in
-  `Cargo.toml` cannot relax them (a `forbid` there or in source only makes it stricter);
-  `CLIPPY_CONF_DIR` points at tangle's `clippy.toml` holding only allowlisted facts (thresholds
-  stay at clippy's defaults); `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS` and `CLIPPY_ARGS` are removed
-  from the job.
+- **clippy**: `cargo clippy --workspace --all-targets --keep-going -- -W clippy::all -W
+  clippy::pedantic -W warnings`. Flags after `--` override a `[lints]` table in `Cargo.toml` (a
+  `forbid` there or in source only makes it stricter). Every warning is a finding, so the groups
+  run as warnings: under `-D warnings` a crate whose lints fail stops its dependents from being
+  checked (`2026-12-14-bug-denied-clippy-lints-leave-dependent-crates-unchecked`), and the
+  trailing `-W warnings` neutralizes a `.cargo/config.toml` `-D warnings`. A build that fails
+  without a compile error (a build script, a proc macro) is a run error. `CLIPPY_CONF_DIR` points
+  at tangle's `clippy.toml` holding only allowlisted facts (thresholds stay at clippy's defaults);
+  `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_BUILD_RUSTFLAGS` and `CLIPPY_*` are removed from
+  the job. clippy and rustfmt have no per-path config, so their `[[exemptions]]` stay CI-only
+  (never reported as inexpressible), as does tangle's `exclude` for them.
 - **rustfmt**: `cargo fmt -- --config-path <dir>` from `[external.rustfmt.style]`; the edition
   comes from `Cargo.toml`.
 - `tangle sync` / `external-config` cover `clippy.toml` and `rustfmt.toml`.
 - tangle adopts this on itself: its `rustfmt.toml` becomes `[external.rustfmt.style]` plus a synced
-  file, and clippy pedantic's 337 current warnings are fixed or held in `tangle-baseline.json`
-  (the baseline holds any finding by rule and fingerprint).
+  file, and clippy pedantic's 400 warnings are held in `tangle-baseline.json`. Pedantic lints
+  change between clippy releases, so tangle pins its toolchain in `rust-toolchain.toml`
+  (`2026-12-14-decision-tangle-pins-rust-so-its-pedantic-baseline-holds`).
+- The tsc install lookup takes the nearest `node_modules` holding both the shim and the package
+  (`2026-12-14-bug-pnpm-writes-bin-shims-where-the-package-is-not-installed`).
 - README "Upgrading to 2.0".
 
 ### Phase 3 — language detection (tangle 3.0.0)
 
-- Without an `[external.<tool>]` section, tangle enables each language's tools from what it
-  finds: Rust (a `Cargo.toml` that is not a member of an enclosing workspace) → clippy + rustfmt
-  per workspace root; Python (`.py` files) → Ruff over every Python file, ty per `pyproject.toml`
-  project (or the root when there is none); TypeScript/JavaScript (`.ts`/`.tsx`/`.js`/`.jsx`/
-  `.mjs`/`.cjs`) → Biome over every such file, tsc per `tsconfig.json` (solution-style tsconfigs
-  with `"files": []` are skipped; their references are found on their own).
-- An `[external.<tool>]` section overrides the detected roots and supplies facts; a detected tool
-  is switched off only with `enabled = false` plus a `reason` held to the citation rule.
-- `external-coverage` extends to source files. A source file is covered when an enabled tool for
-  its language is scoped to it: Biome and Ruff by their file list, ty by a project root above it,
-  clippy and rustfmt by a Cargo workspace root above it, tsc by a detected or configured project
-  whose directory is above it. A tool switched off with a cited reason covers its files (the
-  citation is the recorded decision). An uncovered file is a finding.
-- `external-config` now applies to every detected tool.
-- `tangle tools fetch` and `tangle tools list` include the detected catalog tools.
-- tangle adopts detection on itself: its `tangle.toml` drops the `[external.rustfmt]` /
-  `[external.clippy]` sections, and its own Python (`scripts/*.py`, `scripts/cognitive-parity/`,
-  work-unit scripts) and JavaScript (`packaging/npm/`, `tools/release/stubs/`,
-  `scripts/cognitive-parity/*.cjs`) are fixed, exempted with cited reasons, or baselined.
-- README "Upgrading to 3.0".
+- Without an `[external.<tool>]` section, tangle enables each language's tools from what it finds
+  (`detect::resolve`, applied wherever the config is read: `check`, `baseline`, `sync`,
+  `tools fetch`):
+  - **Rust** (`.rs` files) → clippy (`--workspace`) and rustfmt per Cargo workspace root: a
+    `Cargo.toml` with `[workspace]`, a package outside every workspace, or one its workspace
+    excludes. A package inside a workspace that neither lists nor excludes it is skipped; cargo
+    refuses to build it there.
+  - **Python** (`.py`/`.pyi`) → Ruff over every Python file; ty per `pyproject.toml` project that
+    holds Python files of its own, or the root when none does.
+  - **TypeScript/JavaScript** (`.ts`/`.tsx`/`.mts`/`.cts`/`.js`/`.jsx`/`.mjs`/`.cjs`) → Biome over
+    every such file; tsc per `tsconfig.json` under a `package.json` that declares `typescript`.
+    A solution-style tsconfig (read as JSONC: `"files": []` and no `include`) gives way to the
+    projects its `references` name.
+- An `[external.<tool>]` section supplies facts; `roots` (`projects` for tsc) replaces the detected
+  roots. A section without them, for a language the repository does not have, runs nothing. A
+  detected tool is switched off only with `enabled = false` plus a `reason` held to the citation
+  rule. An uncited switch is a `suppression-uncited` finding at the section, and the tool still
+  runs.
+- `external-coverage` runs whenever any tool is enabled, detected or configured, and extends to
+  source files. A source file is covered when an enabled tool for its language is scoped to it,
+  or when that tool was switched off with a cited reason. Terraform, Dockerfiles, workflows and
+  shell are judged only when `tangle.toml` has an `[external]` section, as before.
+- `external-config` applies to every detected tool tangle owns. `tangle tools fetch` fetches the
+  detected catalog tools; `tangle tools list` already lists the whole catalog.
+- A host that embeds tangle for its own rules runs `tangle check --only
+  graph,unused,shape,declarative`, which detects nothing: the Qlty plugin does
+  (`2026-12-14-decision-an-embedding-host-runs-tangle-without-its-language-linters`). There is no
+  `--no-detect` flag.
+- tangle adopts detection on itself:
+  - its `tangle.toml` drops `[external.clippy]` and keeps `[external.rustfmt.style]` as a fact;
+  - `.minerva/work/**` joins `exclude`, since work-unit scripts are frozen records;
+  - its own Python and JavaScript findings are baselined (312);
+  - the synced `ruff.toml`, `ty.toml` and `biome.jsonc` are committed.
+- README: the detection table, switching off, coverage scope, and "Upgrading to 3.0".
 
 ### Non-goals
 
@@ -282,7 +304,10 @@ check. tangle imposes strictness on top:
   a baseline entry, or is listed as a dropped loosening; the port needs nothing but `tangle.toml`
   edits, `tangle sync` and deleting the old files; afterwards `tangle check` completes without a
   run error and `external-config` is clean; the mapping and the per-tool finding, exemption and
-  baseline counts are recorded in a `reference` knowledge entry.
+  baseline counts are recorded in a `reference` knowledge entry. In Phase 3, adoption means no
+  `[external]` roots for the native tools: fact-only sections stay, and tsc `projects` stays where
+  the repository's typecheck differs from filename detection (seekless; see
+  `2026-12-14-reference-language-detection-adoption-in-tryanllm-seekless-lorestrom`).
 - Performance (per phase): on the seekless scratch copy, a warm `tangle check` with the same tools
   enabled is within 15% of the warm time measured just before that phase (the pre-unit time is
   re-measured first; 26.0 s was recorded in
@@ -306,7 +331,9 @@ check. tangle imposes strictness on top:
    sync parity for `clippy.toml` and `rustfmt.toml`, tsc and clippy, adoption and performance.
 3. **Language detection** — zero-config enablement, `enabled = false` with a cited reason, source
    coverage, tangle adopting detection on itself, "Upgrading to 3.0". Its criteria: CI and
-   release, detection, adoption with no `[external]` section for the native tools, performance.
+   release, detection, adoption with no `[external]` roots for the native tools (sections that
+   carry only facts stay; tsc `projects` stays where the repository's typecheck differs from
+   filename detection, its project shape being a non-goal), performance.
 
 ## Open Questions
 

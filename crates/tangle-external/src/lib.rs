@@ -36,6 +36,7 @@ pub mod kustomize;
 pub mod outside;
 pub mod owned;
 pub mod ruff;
+pub mod rust;
 pub mod squawk;
 pub mod sync;
 pub mod tools;
@@ -431,7 +432,13 @@ fn run_pool(jobs: Vec<Job>, root: &Path, width: usize) -> Result<Reported> {
 }
 
 /// Variables outside tools read as configuration; a hermetic job runs without them.
-const SCRUBBED_PREFIXES: [&str; 12] = [
+const SCRUBBED_PREFIXES: [&str; 16] = [
+    // clippy: CLIPPY_CONF_DIR, CLIPPY_ARGS (tangle sets the one it means), and the rustc flags a
+    // variable could add, `--cap-lints` among them.
+    "CLIPPY_",
+    "RUSTFLAGS",
+    "CARGO_ENCODED_RUSTFLAGS",
+    "CARGO_BUILD_RUSTFLAGS",
     "RUFF_",
     "TY_",
     "BIOME_",

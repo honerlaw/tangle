@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use tangle_core::Config;
 
 /// The tools tangle owns.
-pub const OWNED: &[&str] = &["ruff", "ty", "biome"];
+pub const OWNED: &[&str] = &["ruff", "ty", "biome", "clippy", "rustfmt"];
 
 /// The language linters tangle owns: run from its catalog under the configs it writes.
 pub const OWNED_TOOLS: &[Tool] = &[
@@ -29,6 +29,22 @@ pub const OWNED_TOOLS: &[Tool] = &[
         plan: crate::ruff::plan,
         scope: crate::ruff::scope,
         directives: &crate::directives::RUFF,
+    },
+    Tool {
+        name: "clippy",
+        family: "clippy/",
+        summary: "Clippy and rustc warnings, all targets, with clippy::all and clippy::pedantic: every warning a finding",
+        plan: crate::rust::clippy,
+        scope: crate::rust::clippy_scope,
+        directives: &crate::directives::CLIPPY,
+    },
+    Tool {
+        name: "rustfmt",
+        family: "rustfmt/",
+        summary: "Rust files rustfmt would change, under the config tangle writes",
+        plan: crate::rust::rustfmt,
+        scope: crate::rust::rustfmt_scope,
+        directives: &crate::directives::RUSTFMT,
     },
     Tool {
         name: "ty",
@@ -78,6 +94,18 @@ pub fn sync_plan(root: &Path, config: &Config, files: &[PathBuf]) -> Result<Sync
                 plan.files.push(("biome.jsonc".into(), text));
                 crate::biome::inexpressible(&exempted)
             }
+            // Neither has a per-path config: their exemptions stay CI-only, like inline
+            // `tangle: allow` comments.
+            "clippy" => {
+                plan.files
+                    .push(("clippy.toml".into(), crate::rust::clippy_config(table, Form::Sync)?));
+                Vec::new()
+            }
+            "rustfmt" => {
+                plan.files
+                    .push(("rustfmt.toml".into(), crate::rust::rustfmt_config(table, Form::Sync)?));
+                Vec::new()
+            }
             _ => Vec::new(),
         };
         plan.inexpressible
@@ -120,7 +148,13 @@ pub struct ConfigProblem {
     pub key: String,
 }
 
-const UPGRADING: &str = "README, \"Upgrading to 1.0\"";
+/// The README section that moved a tool's config into tangle.toml.
+fn upgrading(tool: &str) -> &'static str {
+    match tool {
+        "clippy" | "rustfmt" => "README, \"Upgrading to 2.0\"",
+        _ => "README, \"Upgrading to 1.0\"",
+    }
+}
 
 /// Every `external-config` problem for the enabled tools tangle owns.
 pub fn config_problems(root: &Path, config: &Config, files: &[PathBuf]) -> Result<Vec<ConfigProblem>> {
@@ -185,12 +219,15 @@ fn foreign(rel: &Path, name: &str, enabled: &[&str]) -> Option<ConfigProblem> {
         "ruff.toml" | ".ruff.toml" => "ruff",
         "ty.toml" => "ty",
         "biome.json" | "biome.jsonc" => "biome",
+        "clippy.toml" | ".clippy.toml" => "clippy",
+        "rustfmt.toml" | ".rustfmt.toml" => "rustfmt",
         _ => return None,
     };
     enabled.contains(&tool).then(|| ConfigProblem {
         file: rel.to_path_buf(),
         message: format!(
-            "tangle runs {tool} under the config it writes and does not read this file: move its settings into [external.{tool}] or cited [[exemptions]], delete it, and run `tangle sync` ({UPGRADING})"
+            "tangle runs {tool} under the config it writes and does not read this file: move its settings into [external.{tool}] or cited [[exemptions]], delete it, and run `tangle sync` ({})",
+            upgrading(tool)
         ),
         key: "foreign".into(),
     })
@@ -211,7 +248,8 @@ fn pyproject(root: &Path, rel: &Path, enabled: &[&str]) -> Vec<ConfigProblem> {
             out.push(ConfigProblem {
                 file: rel.to_path_buf(),
                 message: format!(
-                    "[tool.{tool}] is not read: tangle runs {tool} under the config it writes; move its settings into [external.{tool}] or cited [[exemptions]] and remove the table ({UPGRADING})"
+                    "[tool.{tool}] is not read: tangle runs {tool} under the config it writes; move its settings into [external.{tool}] or cited [[exemptions]] and remove the table ({})",
+                    upgrading(tool)
                 ),
                 key: format!("tool.{tool}"),
             });

@@ -32,8 +32,11 @@ findings.
     hex-encoding fingerprints without `format!` and indexing inline directives by file.
 
 ## Implications
-- Result: 6.61 s against 5.80 s, which is +14%, while reporting 116,021 findings instead of 302.
-  This is within the bound, but close to it.
+- Result, on the final Phase 1 binary: a median of 6.48 s against 5.71 s, which is +13.5%, over 7
+  alternating old/new pairs (the median per-pair ratio is +12.4%). The run started at a 1-minute load
+  average of 3.36. It reports 117,500 findings instead of 302. This is within the bound, but close
+  to it. An earlier single measurement, taken before the Ruff 0.17 format-parser fix and the Biome
+  domain-severity fix, was 6.61 s against 5.80 s.
 - Most of the remaining gap is in tangle, and grows with the number of findings: exemption
   matching, fingerprints and JSON.
 - ty runs wide inside the pool, against

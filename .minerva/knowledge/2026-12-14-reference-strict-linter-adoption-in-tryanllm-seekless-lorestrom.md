@@ -3,7 +3,7 @@
 **Date**: 2026-12-14
 **Type**: reference
 **Theme**: adoption
-**Summary**: Phase 1 adoption on scratch copies: every lint setting mapped or dropped, then 137 / 116,211 / 5,236 findings baselined, dominated by style rules no repository had on
+**Summary**: Phase 1 adoption on scratch copies: every lint setting mapped or dropped, then 139 / 117,677 / 5,457 findings baselined, dominated by style rules no repository had on
 **Context**: .minerva/work/2026-12-14-strict-native-linters (phase 1; see git history if the worktree has been cleaned up)
 
 ## Context
@@ -32,15 +32,22 @@ seekless a2e8ee25c, lorestrom 0cf6261.
 - **Lost tightening.** seekless set pylint `max-statements = 30`; tangle keeps Ruff's default of 50.
   Its other thresholds (mccabe 12, max-args 6) were looser than the defaults and now fail.
 
-**Counts** (no run error and `external-config` clean in each, after the port). The seekless Ruff count
-includes 34 `ruff/format` findings, counted after fixing the format parser for Ruff 0.17. The
-baseline was taken before that fix.
+**Counts** (no run error and `external-config` clean in each, after the port). They are from the
+final Phase 1 binary. The seekless Ruff count includes 34 `ruff/format` findings, which appeared once
+the format parser read Ruff 0.17's output. The baseline column is every finding `check --no-baseline`
+reports, tangle's own rules included.
 
 | Repository | Ruff | ty | Biome | Baseline |
 |---|---|---|---|---|
 | tryanllm | — | — | 137 | 139 (2 are new osv advisories) |
-| seekless | 49,637 | 5,112 | 60,991 | 116,211 (15.5 MB) |
-| lorestrom | — | — | 5,236 | 5,236 |
+| seekless | 49,637 | 5,112 | 62,423 | 117,677 (15.7 MB) |
+| lorestrom | — | — | 5,430 | 5,457 |
+
+An earlier measurement found 1,432 fewer Biome findings in seekless and 194 fewer in lorestrom.
+Back then, rules in an enabled domain ran at Biome's default severity, and that default is warn or info
+for, among others, `noJsxPropsBind` (618 in seekless), `useComponentExportOnlyModules` (196),
+`useConsistentTestIt` (180) and `noLeakedRender` (163). Listing every rule of an enabled domain at error
+surfaced them.
 
 **What dominates.** Most findings come from rules no repository had on:
 - Ruff:
@@ -57,7 +64,7 @@ baseline was taken before that fix.
 
 ## Implications
 - "Every stable rule" means adopting a repository is mostly baselining. In seekless the baseline
-  file grows to 15.5 MB.
+  file grows to 15.7 MB.
 - Some of the rules flooding the counts restrict style rather than catch bugs (`noTernary`, `S101`
   under pytest, `CPY001`). Excluding them would need a new exclusion kind, decided on its own;
   meanwhile a repository can exempt one per path with a cited reason.

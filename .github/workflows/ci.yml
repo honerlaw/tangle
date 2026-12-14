@@ -30,8 +30,7 @@ jobs:
       # rustup is on every runner image; no action is needed to drive it.
       - name: Rust toolchain
         run: |
-          rustup toolchain install stable --profile minimal --component clippy,rustfmt
-          rustup default stable
+          rustup toolchain install
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
       # checkov has no standalone binary: tangle installs it with uv from a hash-locked
       # requirements file, and the known-bad fixture test enables checkov.

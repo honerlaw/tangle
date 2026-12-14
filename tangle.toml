@@ -18,7 +18,8 @@ entries = ["scripts/**", ".minerva/**"]
 
 [rules.undeclared-dependency]
 
-[external.rustfmt]
+[external.rustfmt.style]
+max_width = 120
 
 [external.clippy]
 

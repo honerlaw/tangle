@@ -2,6 +2,1448 @@
   "version": 2,
   "findings": [
     {
+      "rule": "clippy/assert_is_empty",
+      "key": "03d0c621301d9dd768171690cfbacd5a",
+      "file": "crates/tangle-cli/tests/cli.rs",
+      "message": "used `assert!` to check that a value is empty"
+    },
+    {
+      "rule": "clippy/assert_is_empty",
+      "key": "9c41d1c37d71a19b0f4acc0820b2b597",
+      "file": "crates/tangle-cli/tests/unused.rs",
+      "message": "used `assert!` to check that a value is empty"
+    },
+    {
+      "rule": "clippy/assert_is_empty",
+      "key": "36ebc447b3d8252b91418b9825dda890",
+      "count": 2,
+      "file": "crates/tangle-external/src/squawk.rs",
+      "message": "used `assert!` to check that a value is empty"
+    },
+    {
+      "rule": "clippy/assert_is_empty",
+      "key": "bb45d44836a39e1f34821d9caec57583",
+      "count": 2,
+      "file": "crates/tangle-external/src/ty.rs",
+      "message": "used `assert!` to check that a value is empty"
+    },
+    {
+      "rule": "clippy/assert_is_empty",
+      "key": "1f395bb02b5f1a6ca0f49b7e8ff93905",
+      "file": "crates/tangle-lang-typescript/src/extract.rs",
+      "message": "used `assert!` to check that a value is empty"
+    },
+    {
+      "rule": "clippy/assert_is_empty",
+      "key": "cc131c7aadf5270a163729a5c9d7b69a",
+      "file": "crates/tangle-lang-typescript/src/tsconfig.rs",
+      "message": "used `assert!` to check that a value is empty"
+    },
+    {
+      "rule": "clippy/assert_is_empty",
+      "key": "a42ace9aad04f3d51aea53b708bdfc0b",
+      "file": "crates/tangle-rules/src/unused/tests.rs",
+      "message": "used `assert!` to check that a value is empty"
+    },
+    {
+      "rule": "clippy/assert_is_empty",
+      "key": "e93749ac33ab33eebf2fc0f7cb5035c6",
+      "count": 2,
+      "file": "crates/tangle-shape/src/cognitive/tests.rs",
+      "message": "used `assert!` to check that a value is empty"
+    },
+    {
+      "rule": "clippy/assert_is_empty",
+      "key": "8fa042cb0deb738fcd00f719af4051fd",
+      "count": 4,
+      "file": "crates/tangle-shape/tests/copied_code.rs",
+      "message": "used `assert!` to check that a value is empty"
+    },
+    {
+      "rule": "clippy/assert_is_empty",
+      "key": "1e01491afeac65fbd6972046e3a90161",
+      "count": 5,
+      "file": "crates/tangle-shape/tests/one_export.rs",
+      "message": "used `assert!` to check that a value is empty"
+    },
+    {
+      "rule": "clippy/assigning_clones",
+      "key": "22a2b9900960ef5d8b6e674c09d57d5b",
+      "file": "crates/tangle-core/src/analyze.rs",
+      "message": "assigning the result of `Clone::clone()` may be inefficient"
+    },
+    {
+      "rule": "clippy/assigning_clones",
+      "key": "224357dc5320d930ef68caedd3f330cb",
+      "file": "crates/tangle-core/src/baseline.rs",
+      "message": "assigning the result of `Clone::clone()` may be inefficient"
+    },
+    {
+      "rule": "clippy/case_sensitive_file_extension_comparisons",
+      "key": "bd195d2e9fa14fb7bf33b56ed4232872",
+      "file": "crates/tangle-cli/tests/owned.rs",
+      "message": "case-sensitive file extension comparison"
+    },
+    {
+      "rule": "clippy/case_sensitive_file_extension_comparisons",
+      "key": "627cfff74ced93d2ce2cfefb826bc810",
+      "count": 3,
+      "file": "crates/tangle-external/src/catalog.rs",
+      "message": "case-sensitive file extension comparison"
+    },
+    {
+      "rule": "clippy/case_sensitive_file_extension_comparisons",
+      "key": "2e9f2829c6e34ae161526692353f0f22",
+      "count": 2,
+      "file": "crates/tangle-external/src/outside.rs",
+      "message": "case-sensitive file extension comparison"
+    },
+    {
+      "rule": "clippy/case_sensitive_file_extension_comparisons",
+      "key": "e8a132892c8b5b71972611e3e8e0669f",
+      "file": "crates/tangle-lang-typescript/src/tsconfig.rs",
+      "message": "case-sensitive file extension comparison"
+    },
+    {
+      "rule": "clippy/cast_lossless",
+      "key": "7712669ac90f5751296d8851883e6a2f",
+      "file": "crates/tangle-rules/src/structure.rs",
+      "message": "casts from `u32` to `f64` can be expressed infallibly using `From`"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "8dad2753e86772770ec47a76694a158f",
+      "file": "crates/tangle-cli/tests/cli.rs",
+      "message": "casting `u64` to `usize` may truncate the value on targets with 32-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "0013372acc587c4205ae7ecf0996bdfb",
+      "file": "crates/tangle-core/src/baseline.rs",
+      "message": "casting `u64` to `usize` may truncate the value on targets with 32-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "7da8d3d107d910a096caf44d37b94dcc",
+      "count": 2,
+      "file": "crates/tangle-core/src/exempt.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "8d118f1b1654cdb3f1dce22fd8b5ad7f",
+      "count": 7,
+      "file": "crates/tangle-core/src/model.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "9808e57002546077efdb7d9f0bdde987",
+      "file": "crates/tangle-declare/src/lib.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "6295b0f4aba9436a595c331d1fe355f6",
+      "count": 2,
+      "file": "crates/tangle-external/src/directives.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "b3de3e3f2f40dd432e2e7893666cba13",
+      "count": 12,
+      "file": "crates/tangle-external/src/tools.rs",
+      "message": "casting `u64` to `u32` may truncate the value"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "f59ae5cb23b34817ee47c12d06b9e7c2",
+      "file": "crates/tangle-lang-python/src/extract.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "201e221af65a1205fea2808a3753ad9b",
+      "file": "crates/tangle-rules/src/testutil.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "ce3e371d086a08127c3f27a1ad0a9372",
+      "count": 3,
+      "file": "crates/tangle-rules/src/unused.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "91fe819914f57a7beea8c9beed87789d",
+      "file": "crates/tangle-select/src/consts.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "0633ef13311ad75c5ff1e1bcbe14ac05",
+      "count": 2,
+      "file": "crates/tangle-select/src/doc.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "c4548eb2cad643593e4ff18d2126e836",
+      "file": "crates/tangle-select/src/pattern.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "b8bb0db4d4024cdbaecc2ccb34973034",
+      "file": "crates/tangle-select/src/query.rs",
+      "message": "casting `i64` to `usize` may truncate the value on targets with 32-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "3da3e192b0b6bfd0f2b10e13be1186bb",
+      "file": "crates/tangle-select/src/selector.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "8af769be20f2eee31fde845f4d6ecd8b",
+      "count": 3,
+      "file": "crates/tangle-shape/src/copied_code.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "107454a3233228600afa6fab57814ada",
+      "file": "crates/tangle-shape/src/file_length.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_truncation",
+      "key": "163e489b2281dcdf941b96b148fa1ee6",
+      "file": "crates/tangle-shape/src/one_export.rs",
+      "message": "casting `usize` to `u32` may truncate the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_wrap",
+      "key": "cb51a50262496cb82d37314e41a476fd",
+      "file": "crates/tangle-cli/src/main.rs",
+      "message": "casting `u64` to `i64` may wrap around the value"
+    },
+    {
+      "rule": "clippy/cast_possible_wrap",
+      "key": "c73f486736dfc1e8306d7f4cfb44373c",
+      "file": "crates/tangle-external/src/outside.rs",
+      "message": "casting `usize` to `i64` may wrap around the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_possible_wrap",
+      "key": "7f3a8a75f7a89e08e7482aa9b73468f7",
+      "file": "crates/tangle-select/src/query.rs",
+      "message": "casting `usize` to `i64` may wrap around the value on targets with 64-bit wide pointers"
+    },
+    {
+      "rule": "clippy/cast_precision_loss",
+      "key": "45c2d1a6bf7e443cacb3a8ad641b059e",
+      "file": "crates/tangle-rules/src/bans.rs",
+      "message": "casting `usize` to `f64` may cause a loss of precision (`usize` can be up to 64 bits wide depending on the target architecture, but `f64`'s mantissa is only 52 bits wide)"
+    },
+    {
+      "rule": "clippy/cast_precision_loss",
+      "key": "87e5d2114e33c5cc313ee05fa86c4de8",
+      "file": "crates/tangle-rules/src/cycles.rs",
+      "message": "casting `usize` to `f64` may cause a loss of precision (`usize` can be up to 64 bits wide depending on the target architecture, but `f64`'s mantissa is only 52 bits wide)"
+    },
+    {
+      "rule": "clippy/cast_precision_loss",
+      "key": "a52cacd61c9f64a2fce5fb9ef6744871",
+      "file": "crates/tangle-rules/src/independence.rs",
+      "message": "casting `usize` to `f64` may cause a loss of precision (`usize` can be up to 64 bits wide depending on the target architecture, but `f64`'s mantissa is only 52 bits wide)"
+    },
+    {
+      "rule": "clippy/cast_precision_loss",
+      "key": "dae9cbc6ea4892bd6b20b64843f391c9",
+      "count": 2,
+      "file": "crates/tangle-rules/src/metrics.rs",
+      "message": "casting `usize` to `f64` may cause a loss of precision (`usize` can be up to 64 bits wide depending on the target architecture, but `f64`'s mantissa is only 52 bits wide)"
+    },
+    {
+      "rule": "clippy/cast_precision_loss",
+      "key": "1d4721f190585d02344a004545d1a8ce",
+      "count": 3,
+      "file": "crates/tangle-rules/src/structure.rs",
+      "message": "casting `usize` to `f64` may cause a loss of precision (`usize` can be up to 64 bits wide depending on the target architecture, but `f64`'s mantissa is only 52 bits wide)"
+    },
+    {
+      "rule": "clippy/cast_precision_loss",
+      "key": "496298a4bb6d5c25d8f861c1eba9872f",
+      "file": "crates/tangle-shape/src/one_export.rs",
+      "message": "casting `usize` to `f64` may cause a loss of precision (`usize` can be up to 64 bits wide depending on the target architecture, but `f64`'s mantissa is only 52 bits wide)"
+    },
+    {
+      "rule": "clippy/cast_sign_loss",
+      "key": "429481fbcac832137fe4523ef36d5d3c",
+      "file": "crates/tangle-external/src/outside.rs",
+      "message": "casting `i64` to `u64` may lose the sign of the value"
+    },
+    {
+      "rule": "clippy/cast_sign_loss",
+      "key": "54efe3e06f915567b00ca2cdc1a30bf2",
+      "file": "crates/tangle-select/src/query.rs",
+      "message": "casting `i64` to `usize` may lose the sign of the value"
+    },
+    {
+      "rule": "clippy/default_trait_access",
+      "key": "60ad0b57c632e5e225af8044f7e1c0b9",
+      "file": "crates/tangle-core/src/baseline.rs",
+      "message": "calling `Span::default()` is more clear than this expression"
+    },
+    {
+      "rule": "clippy/default_trait_access",
+      "key": "e7a7c364595dd4e99e518488a48798b3",
+      "file": "crates/tangle-rules/src/layers.rs",
+      "message": "calling `Config::default()` is more clear than this expression"
+    },
+    {
+      "rule": "clippy/default_trait_access",
+      "key": "e37b5e4883d3118129ed048929764696",
+      "file": "crates/tangle-rules/src/structure.rs",
+      "message": "calling `Config::default()` is more clear than this expression"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "9b12e97579b229e6089d1f4926c04a4d",
+      "count": 2,
+      "file": "crates/tangle-cli/tests/external.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "b11ec8f5f043b4075a47246918d15bb1",
+      "file": "crates/tangle-cli/tests/import_bans.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "69ea2c7da7ea52f0fe940a0d0e648453",
+      "file": "crates/tangle-external/src/catalog.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "c029a717f7b69fff86496f8deecb694b",
+      "file": "crates/tangle-external/src/install.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "aa51793bdda5a18b86445bf59730fba0",
+      "file": "crates/tangle-external/src/lib.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "28d50c3293416859e9b7a2df899dcb3c",
+      "count": 2,
+      "file": "crates/tangle-external/src/outside.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "01321e19ddbcb181e54680a8338fc06e",
+      "file": "crates/tangle-external/src/tools.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "7a70b5e39afbe5697b25107254080f53",
+      "file": "crates/tangle-lang-typescript/tests/ts_monorepo.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "dc21ccdba8dcf5136b14a258b9e7ea4f",
+      "file": "crates/tangle-rules/src/bans.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "f390a87c670e846abc170ad2b602c23e",
+      "count": 2,
+      "file": "crates/tangle-rules/src/metrics.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "3c4d11cc3f75029289e438001f3be96d",
+      "file": "crates/tangle-select/src/selector.rs",
+      "message": "backticks are unbalanced"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "b4b601d37c8e85144b8d99357858debe",
+      "file": "crates/tangle-shape/src/cognitive/mod.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "394167a8bc11b8c03f0c9b97ed16a0f0",
+      "file": "crates/tangle-shape/src/cognitive/score.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "c77306bab4e85afac75e626d982f8f6f",
+      "file": "crates/tangle-shape/src/file_length.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "f62b887993ecb622ec2ee79116e6a2e6",
+      "count": 2,
+      "file": "crates/tangle-shape/src/lang.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "78b764b13556637b53172adba74b8e4a",
+      "count": 4,
+      "file": "crates/tangle-shape/src/one_export.rs",
+      "message": "item in documentation is missing backticks"
+    },
+    {
+      "rule": "clippy/doc_markdown",
+      "key": "379505c1f519e42a30764a93604f6ea7",
+      "file": "crates/tangle-shape/src/select.rs",
+      "message": "backticks are unbalanced"
+    },
+    {
+      "rule": "clippy/explicit_iter_loop",
+      "key": "0d888008a0f16c50c7bacd470b6a2fa5",
+      "file": "crates/tangle-cli/tests/declarative.rs",
+      "message": "it is more concise to loop over references to containers instead of using explicit iteration methods"
+    },
+    {
+      "rule": "clippy/format_collect",
+      "key": "94ced9210d0f18a2886271e01030377c",
+      "count": 2,
+      "file": "crates/tangle-cli/tests/shape_and_exemptions.rs",
+      "message": "use of `format!` to build up a string from an iterator"
+    },
+    {
+      "rule": "clippy/format_collect",
+      "key": "8b497dd659381d53b0bf758775e96aee",
+      "file": "crates/tangle-external/src/catalog.rs",
+      "message": "use of `format!` to build up a string from an iterator"
+    },
+    {
+      "rule": "clippy/format_collect",
+      "key": "a7bf40dcef09f2df9b0124fb0edc8097",
+      "count": 2,
+      "file": "crates/tangle-shape/tests/copied_code.rs",
+      "message": "use of `format!` to build up a string from an iterator"
+    },
+    {
+      "rule": "clippy/format_push_string",
+      "key": "5d02cf440d0c6c105d52ad3386f776ca",
+      "count": 2,
+      "file": "crates/tangle-cli/tests/cognitive.rs",
+      "message": "`format!(..)` appended to existing `String`"
+    },
+    {
+      "rule": "clippy/format_push_string",
+      "key": "0da882d4dc4f9a0ab469791839e8d58e",
+      "file": "crates/tangle-core/src/output.rs",
+      "message": "`format!(..)` appended to existing `String`"
+    },
+    {
+      "rule": "clippy/format_push_string",
+      "key": "2fb1a6d9793e04835a83be9bd18f453e",
+      "count": 2,
+      "file": "crates/tangle-external/src/outside.rs",
+      "message": "`format!(..)` appended to existing `String`"
+    },
+    {
+      "rule": "clippy/format_push_string",
+      "key": "f7a66d23c201e506905a5eca13a2bf6d",
+      "count": 3,
+      "file": "crates/tangle-external/src/squawk.rs",
+      "message": "`format!(..)` appended to existing `String`"
+    },
+    {
+      "rule": "clippy/format_push_string",
+      "key": "8413411948d22a187447322e93e97f8c",
+      "count": 2,
+      "file": "crates/tangle-rules/src/cycles.rs",
+      "message": "`format!(..)` appended to existing `String`"
+    },
+    {
+      "rule": "clippy/format_push_string",
+      "key": "2c341284e1e9e3e8f6c278ded7ea0ca1",
+      "file": "crates/tangle-shape/src/cognitive/tests.rs",
+      "message": "`format!(..)` appended to existing `String`"
+    },
+    {
+      "rule": "clippy/format_push_string",
+      "key": "35251df205b6959da16ab4eaf095da81",
+      "count": 2,
+      "file": "crates/tangle-shape/tests/copied_code.rs",
+      "message": "`format!(..)` appended to existing `String`"
+    },
+    {
+      "rule": "clippy/implicit_clone",
+      "key": "acb6a2c0301824734fe74b137e766479",
+      "file": "crates/tangle-external/src/kustomize.rs",
+      "message": "implicitly cloning a `String` by calling `to_string` on its dereferenced type"
+    },
+    {
+      "rule": "clippy/items_after_statements",
+      "key": "a19a70f3d8f07a074aa1b10f0ef36aaf",
+      "file": "crates/tangle-core/src/exempt.rs",
+      "message": "adding items after statements is confusing, since items exist from the start of the scope"
+    },
+    {
+      "rule": "clippy/items_after_statements",
+      "key": "e4ba3579c2e8849304ddc6372f667810",
+      "file": "crates/tangle-core/src/finding.rs",
+      "message": "adding items after statements is confusing, since items exist from the start of the scope"
+    },
+    {
+      "rule": "clippy/items_after_statements",
+      "key": "b96922585acd308e3280ded77d0deb19",
+      "file": "crates/tangle-external/src/catalog.rs",
+      "message": "adding items after statements is confusing, since items exist from the start of the scope"
+    },
+    {
+      "rule": "clippy/manual_assert_eq",
+      "key": "14f4b3438fd2f285f0b9814e9cafa4b2",
+      "file": "crates/tangle-external/src/biome.rs",
+      "message": "used `assert!` with an equality comparison"
+    },
+    {
+      "rule": "clippy/manual_string_new",
+      "key": "814ad579229e947992d89033b4ecb96e",
+      "file": "crates/tangle-lang-python/src/extract.rs",
+      "message": "empty String is being created manually"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "8170b1eecdf54169eb4bcd8f6eef185b",
+      "file": "crates/tangle-cli/src/main.rs",
+      "message": "called `map(<f>).unwrap_or(<a>)` on a `Result` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "6e4f290722bd6e3daa9ecf352949d754",
+      "file": "crates/tangle-core/src/exempt.rs",
+      "message": "called `map(<f>).unwrap_or_else(<g>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "e2446dcac6ef51e06e9d0134060157d1",
+      "file": "crates/tangle-core/src/exempt.rs",
+      "message": "called `map(<f>).unwrap_or(<a>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "7bef62ce77abf3ad7f69acf68d8baa31",
+      "count": 2,
+      "file": "crates/tangle-declare/src/lib.rs",
+      "message": "called `map(<f>).unwrap_or(<a>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "8a702ae6fc895f0c2b18ea1e1728bf7e",
+      "file": "crates/tangle-declare/src/lib.rs",
+      "message": "called `map(<f>).unwrap_or_else(<g>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "13ffb9be557869ddd241ac91ca5e4e51",
+      "file": "crates/tangle-external/src/biome.rs",
+      "message": "called `map(<f>).unwrap_or(<a>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "67fcdb6e4b9d10471ad9200b15582360",
+      "count": 3,
+      "file": "crates/tangle-external/src/catalog.rs",
+      "message": "called `map(<f>).unwrap_or(<a>)` on a `Result` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "39525ba92a9eacda77902c4c171063ae",
+      "count": 2,
+      "file": "crates/tangle-external/src/kustomize.rs",
+      "message": "called `map(<f>).unwrap_or(<a>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "72cbcb1829af4b299eee06029ca83daf",
+      "file": "crates/tangle-external/src/lib.rs",
+      "message": "called `map(<f>).unwrap_or(<a>)` on a `Result` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "8d30e11b6bcbee60c9cb7a935a9d27fa",
+      "file": "crates/tangle-external/src/ruff.rs",
+      "message": "called `map(<f>).unwrap_or(<a>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "458df1ce4983450468023962bfd4d4a0",
+      "file": "crates/tangle-external/src/tools.rs",
+      "message": "called `map(<f>).unwrap_or_else(<g>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "abd70f4df0b6480a377ce2acfeb1105c",
+      "file": "crates/tangle-external/src/tools.rs",
+      "message": "called `map(<f>).unwrap_or(<a>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "89783e70d4b677a520d902cbe9c766ec",
+      "count": 2,
+      "file": "crates/tangle-lang-rust/src/cargo.rs",
+      "message": "called `map(<f>).unwrap_or_else(<g>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "cdba121276d786f0c83d35f1b24eab62",
+      "count": 3,
+      "file": "crates/tangle-lang-typescript/src/extract.rs",
+      "message": "called `map(<f>).unwrap_or_else(<g>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "48cf84343d7aa5405f6bf987f537d310",
+      "file": "crates/tangle-rules/src/select.rs",
+      "message": "called `map(<f>).unwrap_or_else(<g>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "d5ed9c41203e1b09883c0f7bf268aa29",
+      "file": "crates/tangle-select/src/consts.rs",
+      "message": "called `map(<f>).unwrap_or_else(<g>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "9d93b47e98132e2ab5b81bba83ec6f0c",
+      "count": 3,
+      "file": "crates/tangle-select/src/doc.rs",
+      "message": "called `map(<f>).unwrap_or(<a>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "167aafe017505a24b848001382a216f5",
+      "file": "crates/tangle-shape/src/one_export.rs",
+      "message": "called `map(<f>).unwrap_or(<a>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/map_unwrap_or",
+      "key": "699b7095c0cb62861f48e5142bfdc554",
+      "count": 2,
+      "file": "crates/tangle-shape/src/one_export.rs",
+      "message": "called `map(<f>).unwrap_or_else(<g>)` on an `Option` value"
+    },
+    {
+      "rule": "clippy/match_same_arms",
+      "key": "a39adfe66c7d27c090003c375068b8a8",
+      "file": "crates/tangle-lang-typescript/src/extract.rs",
+      "message": "these match arms have identical bodies"
+    },
+    {
+      "rule": "clippy/match_same_arms",
+      "key": "1c0baa43d82872d30cec37d7e44e0868",
+      "count": 2,
+      "file": "crates/tangle-select/src/query.rs",
+      "message": "these match arms have identical bodies"
+    },
+    {
+      "rule": "clippy/match_same_arms",
+      "key": "19f5b0c1da939bc054475884d56b5189",
+      "file": "crates/tangle-shape/src/cognitive/score.rs",
+      "message": "these match arms have identical bodies"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "3b78884245d58c2ef9c077555a11c7b4",
+      "file": "crates/tangle-core/src/analyze.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "e0d2167def4bc630dced9483e408a81d",
+      "count": 4,
+      "file": "crates/tangle-core/src/baseline.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "ebe1759631a3f4455c2e4dd13e280a31",
+      "count": 3,
+      "file": "crates/tangle-core/src/config.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "d4d0e1171d31075f5525a166d7f71990",
+      "file": "crates/tangle-core/src/exempt.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "c7082b6c8db163821a87caebd9c7b1d7",
+      "count": 3,
+      "file": "crates/tangle-core/src/finding.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "2a81110d1c7dee0bb111c2d3307094f5",
+      "count": 2,
+      "file": "crates/tangle-core/src/language.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "d1bec57d37e518866e38364bdbd1216f",
+      "count": 4,
+      "file": "crates/tangle-core/src/project.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "7c78ad007a08bd538aca4f5a18d79842",
+      "count": 2,
+      "file": "crates/tangle-core/src/workspace.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "1fd6e3af1d88af51040054f8947f735c",
+      "file": "crates/tangle-declare/src/lib.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "dcd75261df7570529351e80b9d7c3fd7",
+      "count": 3,
+      "file": "crates/tangle-external/src/biome.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "dbbc22e4531a9281652c8ce8742c0081",
+      "count": 4,
+      "file": "crates/tangle-external/src/catalog.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "5c60e01d0addf7514e4b888b13a44f80",
+      "count": 2,
+      "file": "crates/tangle-external/src/install.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "2a87b463ac2404958dd1b5179caa6557",
+      "count": 3,
+      "file": "crates/tangle-external/src/kustomize.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "5664a0acd955ca6710c8f078c58f7a14",
+      "count": 2,
+      "file": "crates/tangle-external/src/lib.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "b5cc1619ac8a9800fff3a2738ea62f4e",
+      "count": 4,
+      "file": "crates/tangle-external/src/owned.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "1084193dc89e5cfd045ead961761ea5e",
+      "count": 3,
+      "file": "crates/tangle-external/src/ruff.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "21a9c7fb397f7aeef99b7840b07cccca",
+      "count": 6,
+      "file": "crates/tangle-external/src/rust.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "1c7ceab9d58e0d6200e9dda879fc7c1f",
+      "count": 3,
+      "file": "crates/tangle-external/src/squawk.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "601597042affde0b7be4f866d5844b79",
+      "count": 2,
+      "file": "crates/tangle-external/src/sync.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "322f450d78c6fd3aa2b39b5c7092241b",
+      "count": 5,
+      "file": "crates/tangle-external/src/ty.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "83f9b7dbb156469bb8ff3f159ab68965",
+      "count": 2,
+      "file": "crates/tangle-select/src/consts.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "17357cb32dc8e0fba7c9267bfbedf174",
+      "count": 2,
+      "file": "crates/tangle-select/src/doc.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "db1f57bb79af029b2635964bd36bad07",
+      "file": "crates/tangle-select/src/pattern.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "f0197752fd07e88293a2565a975963e9",
+      "file": "crates/tangle-select/src/query.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "79c65fc5f078ccb421903ff88d19c260",
+      "count": 3,
+      "file": "crates/tangle-select/src/selector.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_errors_doc",
+      "key": "5ee05e303a958caacc787e3a9280703e",
+      "count": 3,
+      "file": "crates/tangle-shape/src/select.rs",
+      "message": "docs for function returning `Result` missing `# Errors` section"
+    },
+    {
+      "rule": "clippy/missing_panics_doc",
+      "key": "3a533b4689a1cfbb5e8a2478415ed81c",
+      "file": "crates/tangle-external/src/catalog.rs",
+      "message": "docs for function which may panic missing `# Panics` section"
+    },
+    {
+      "rule": "clippy/missing_panics_doc",
+      "key": "8649a1f9262011cc9c05ab607bf03533",
+      "file": "crates/tangle-external/src/install.rs",
+      "message": "docs for function which may panic missing `# Panics` section"
+    },
+    {
+      "rule": "clippy/missing_panics_doc",
+      "key": "cd74cf3aa47cedecfd4288970571a837",
+      "file": "crates/tangle-external/src/kustomize.rs",
+      "message": "docs for function which may panic missing `# Panics` section"
+    },
+    {
+      "rule": "clippy/missing_panics_doc",
+      "key": "7fc466fe31c64f96f085e60276ac5878",
+      "file": "crates/tangle-external/src/rust.rs",
+      "message": "docs for function which may panic missing `# Panics` section"
+    },
+    {
+      "rule": "clippy/missing_panics_doc",
+      "key": "f210bdada0cc7a56f48c01964cd40ed1",
+      "file": "crates/tangle-select/src/doc.rs",
+      "message": "docs for function which may panic missing `# Panics` section"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "6c79575c3fe2ea2456e4f3521a2a9c45",
+      "count": 7,
+      "file": "crates/tangle-core/src/baseline.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "84839e3f3750eef98bc4097e9e101bf6",
+      "file": "crates/tangle-core/src/complexity.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "2bcebe917c53c57ce7c48c3ad2cbf617",
+      "count": 3,
+      "file": "crates/tangle-core/src/config.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "cc0c404015723427d2e7f0105fbd80df",
+      "count": 3,
+      "file": "crates/tangle-core/src/exempt.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "47459566c95a3a22d54cdcbf429b1897",
+      "count": 3,
+      "file": "crates/tangle-core/src/finding.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "ef472292ed047bc14fa8b741fb85d6b3",
+      "count": 2,
+      "file": "crates/tangle-core/src/finding.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "49192928a8f25d9c1b366192c56a4fcf",
+      "count": 3,
+      "file": "crates/tangle-core/src/model.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "c63b1e87761fef9b042d438de38540f3",
+      "count": 2,
+      "file": "crates/tangle-core/src/npm.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "714471f1d5086466a5d9d52e1dff0821",
+      "count": 3,
+      "file": "crates/tangle-core/src/output.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "1c907cd761ce913c32efe6dd07bf4797",
+      "count": 5,
+      "file": "crates/tangle-core/src/project.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "86e894ce31e9a8c983daf8f891a9b625",
+      "count": 2,
+      "file": "crates/tangle-core/src/workspace.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "b145254aa4c93542256417fb8b80c881",
+      "count": 3,
+      "file": "crates/tangle-external/src/biome.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "e5ab8f24d57761614aa251aaa3d7e046",
+      "count": 4,
+      "file": "crates/tangle-external/src/catalog.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "632943fd0efc862a1955a6351a840639",
+      "count": 2,
+      "file": "crates/tangle-external/src/directives.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "d60d32f5adf22e2c812ca5467a64d8a4",
+      "count": 2,
+      "file": "crates/tangle-external/src/directives.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "4789567f7ba888b004ee274675b7bd76",
+      "count": 2,
+      "file": "crates/tangle-external/src/install.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "27e28dd2d648194b4d40599f017eaa45",
+      "file": "crates/tangle-external/src/kustomize.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "a28d284f29c5e9cbeeb365b7e3c14dae",
+      "file": "crates/tangle-external/src/kustomize.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "ce6beba1041384086d6834d07e581e96",
+      "file": "crates/tangle-external/src/lib.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "c60864a977a013d50e242ce40e612689",
+      "count": 4,
+      "file": "crates/tangle-external/src/outside.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "f8f3d0fb2873429da88afedbcac0c806",
+      "count": 5,
+      "file": "crates/tangle-external/src/owned.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "8f673b77c51924aa4a4352ae7bfb3474",
+      "file": "crates/tangle-external/src/ruff.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "4bfd1cf2407141c23663645c0134b432",
+      "file": "crates/tangle-external/src/squawk.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "0f8655b8ea5d60c79653eaeb9a392663",
+      "file": "crates/tangle-external/src/tools.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "c42101cf648d2b99fc2177ce4f4713a5",
+      "file": "crates/tangle-rules/src/cycles.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "2254cc9ed6585fed948b30aa2f73ad7c",
+      "file": "crates/tangle-rules/src/lib.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "9564c41fc26131214f6ea5db36e8639b",
+      "count": 2,
+      "file": "crates/tangle-rules/src/metrics.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "64328e253a20fbd3195fe35bb7528695",
+      "file": "crates/tangle-rules/src/structure.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "7b5b7a1c5bab06c6f02c5c383f9fe6b8",
+      "count": 5,
+      "file": "crates/tangle-select/src/doc.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "8f6399b07c224fe8961f81ec31d0df7b",
+      "count": 2,
+      "file": "crates/tangle-select/src/pattern.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "982417f40cc9956b3c6d2674b7f61bac",
+      "count": 2,
+      "file": "crates/tangle-select/src/query.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "c149690db206019652a1473ced2d11c2",
+      "count": 4,
+      "file": "crates/tangle-select/src/selector.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "7bee92fb5fd61e4793eb2664a6e111ab",
+      "file": "crates/tangle-shape/src/cognitive/score.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "69fb92df00f55dfd1b0640f01d67a8fa",
+      "file": "crates/tangle-shape/src/copied_code.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "6ce0a795b495b83d81695ff360dd0463",
+      "count": 2,
+      "file": "crates/tangle-shape/src/lang.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "d8a0d41630dba3bee553031532fd6ae6",
+      "count": 5,
+      "file": "crates/tangle-shape/src/lang.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "337d43cdb0f61600fd2e6f72757fb7c6",
+      "file": "crates/tangle-shape/src/lib.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "fff4005fc895952ce5eda59db3573c3c",
+      "count": 2,
+      "file": "crates/tangle-shape/src/one_export.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "49e5c820299afa9593867979f6566816",
+      "file": "crates/tangle-shape/src/select.rs",
+      "message": "this function could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/must_use_candidate",
+      "key": "59bb06a9b66056f2a3b339783ffbe5bd",
+      "file": "crates/tangle-shape/src/select.rs",
+      "message": "this method could have a `#[must_use]` attribute"
+    },
+    {
+      "rule": "clippy/needless_pass_by_value",
+      "key": "4dad84197836a81e3db36127ead49327",
+      "file": "crates/tangle-cli/src/tools.rs",
+      "message": "this argument is passed by value, but not consumed in the function body"
+    },
+    {
+      "rule": "clippy/needless_pass_by_value",
+      "key": "e8077d3b6ce2572711a96e5aff457751",
+      "file": "crates/tangle-declare/src/lib.rs",
+      "message": "this argument is passed by value, but not consumed in the function body"
+    },
+    {
+      "rule": "clippy/needless_pass_by_value",
+      "key": "d8b8999ebd0b495d4f65531ab4737d61",
+      "file": "crates/tangle-lang-python/src/lib.rs",
+      "message": "this argument is passed by value, but not consumed in the function body"
+    },
+    {
+      "rule": "clippy/needless_pass_by_value",
+      "key": "6404becbe5b8fe52b9310dde4cebe589",
+      "file": "crates/tangle-lang-typescript/src/lib.rs",
+      "message": "this argument is passed by value, but not consumed in the function body"
+    },
+    {
+      "rule": "clippy/needless_raw_string_hashes",
+      "key": "2321d17c64ae2ab2f1d87dc5e9c3226b",
+      "file": "crates/tangle-lang-typescript/src/extract.rs",
+      "message": "unnecessary hashes around raw string literal"
+    },
+    {
+      "rule": "clippy/needless_raw_string_hashes",
+      "key": "d007eabed998cd1dad52659482ddeb25",
+      "file": "crates/tangle-rules/src/bans_tests.rs",
+      "message": "unnecessary hashes around raw string literal"
+    },
+    {
+      "rule": "clippy/needless_raw_string_hashes",
+      "key": "a9c1e4fa933415b0fbcb23527403c4de",
+      "file": "crates/tangle-rules/src/independence.rs",
+      "message": "unnecessary hashes around raw string literal"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "c591189de823db108146d59cc25f0556",
+      "count": 2,
+      "file": "crates/tangle-cli/src/main.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "45ecbb71283a6a1834a92d4468f85cd4",
+      "file": "crates/tangle-core/src/baseline.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "4e202163de7e9e3cf08df2c4de3b6d94",
+      "count": 2,
+      "file": "crates/tangle-core/src/config.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "5ca1f5babf2af37e818b1169e8dbb70c",
+      "count": 3,
+      "file": "crates/tangle-external/src/catalog.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "043bb35eddf94c294c9e4081250d44dd",
+      "file": "crates/tangle-external/src/tools.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "09c19fabb0159acaf29b6671421da364",
+      "file": "crates/tangle-lang-python/tests/py_src.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "ef8896c33497fb466db36010edac807c",
+      "count": 2,
+      "file": "crates/tangle-lang-rust/src/cargo.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "eae6adc4f3008948d120dd30114d7b25",
+      "file": "crates/tangle-lang-rust/src/lib.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "b2d463a9846eb833af01ee0a925aacd7",
+      "file": "crates/tangle-lang-rust/tests/rust_edge_cases.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "d21a390cbee0fb33dee3bc0b94cc8ce9",
+      "count": 2,
+      "file": "crates/tangle-lang-typescript/src/lib.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "4d4011d0de457212e49abd894405f642",
+      "file": "crates/tangle-lang-typescript/src/tsconfig.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "88d74f987c37e1d9f6cc9cb4884613c8",
+      "file": "crates/tangle-lang-typescript/tests/ts_monorepo.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "40ffb08637e25ba219106929fe789e8c",
+      "count": 2,
+      "file": "crates/tangle-rules/src/testutil.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "ac04ec44817b8599e5e8cfa3cb5c5d3b",
+      "count": 2,
+      "file": "crates/tangle-select/src/doc.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "627d37c8dccb67cb1afa837561b85d0c",
+      "file": "crates/tangle-select/src/pattern.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "f2dcc22f1d034a28029de7d9f9d942d4",
+      "file": "crates/tangle-select/src/query.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "9975f5b13d9bd310dbf32d5caf4195df",
+      "file": "crates/tangle-shape/src/copied_code.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/redundant_closure_for_method_calls",
+      "key": "cfcfff0f940e7fcc409815a813d813ab",
+      "file": "crates/tangle-shape/src/one_export.rs",
+      "message": "redundant closure"
+    },
+    {
+      "rule": "clippy/return_self_not_must_use",
+      "key": "a805b8895e7047870f717094b323f40a",
+      "count": 2,
+      "file": "crates/tangle-core/src/baseline.rs",
+      "message": "missing `#[must_use]` attribute on a method returning `Self`"
+    },
+    {
+      "rule": "clippy/semicolon_if_nothing_returned",
+      "key": "5369a3758e7db3f5da8958d4d0ffcade",
+      "count": 2,
+      "file": "crates/tangle-lang-typescript/src/extract.rs",
+      "message": "consider adding a `;` to the last statement for consistent formatting"
+    },
+    {
+      "rule": "clippy/single_match_else",
+      "key": "0544deb6887dfcdef3c1ff0a261884f8",
+      "file": "crates/tangle-cli/src/main.rs",
+      "message": "you seem to be trying to use `match` for destructuring a single pattern. Consider using `if let`"
+    },
+    {
+      "rule": "clippy/single_match_else",
+      "key": "5a3c4aa2c0d6f11e51cf01a3b7ca7ab3",
+      "file": "crates/tangle-core/src/baseline.rs",
+      "message": "you seem to be trying to use `match` for destructuring a single pattern. Consider using `if let`"
+    },
+    {
+      "rule": "clippy/single_match_else",
+      "key": "0f52f7e64a88f4efb29d60a7ac3cab17",
+      "file": "crates/tangle-lang-python/src/extract.rs",
+      "message": "you seem to be trying to use `match` for an equality check. Consider using `if`"
+    },
+    {
+      "rule": "clippy/single_match_else",
+      "key": "726fac50fd9ca3d27fe00d70f2b5ac88",
+      "file": "crates/tangle-lang-typescript/src/tsconfig.rs",
+      "message": "you seem to be trying to use `match` for destructuring a single pattern. Consider using `if let`"
+    },
+    {
+      "rule": "clippy/single_match_else",
+      "key": "8291060396630f61c160153ae138d0ca",
+      "file": "crates/tangle-select/src/pattern.rs",
+      "message": "you seem to be trying to use `match` for destructuring a single pattern. Consider using `if let`"
+    },
+    {
+      "rule": "clippy/single_match_else",
+      "key": "4e55aacb9bc94ede554d9e95551c3ca5",
+      "file": "crates/tangle-shape/src/copied_code.rs",
+      "message": "you seem to be trying to use `match` for destructuring a single pattern. Consider using `if let`"
+    },
+    {
+      "rule": "clippy/stable_sort_primitive",
+      "key": "ec02bef725801e0a85648517082090da",
+      "file": "crates/tangle-cli/tests/cli.rs",
+      "message": "used `sort` on primitive type `str`"
+    },
+    {
+      "rule": "clippy/stable_sort_primitive",
+      "key": "0fb4fa5f9a52c1dc191535a92eefd81f",
+      "file": "crates/tangle-core/src/model.rs",
+      "message": "used `sort` on primitive type `tuple`"
+    },
+    {
+      "rule": "clippy/stable_sort_primitive",
+      "key": "a0288e25399db5e6707f7ce840a97483",
+      "file": "crates/tangle-rules/src/chains.rs",
+      "message": "used `sort` on primitive type `tuple`"
+    },
+    {
+      "rule": "clippy/too_many_lines",
+      "key": "5def030469e62f68a84315270b04333b",
+      "file": "crates/tangle-cli/src/main.rs",
+      "message": "this function has too many lines (160/100)"
+    },
+    {
+      "rule": "clippy/too_many_lines",
+      "key": "0cc7237f59de7b6ad46b729a68c808d9",
+      "file": "crates/tangle-core/src/exempt.rs",
+      "message": "this function has too many lines (128/100)"
+    },
+    {
+      "rule": "clippy/too_many_lines",
+      "key": "96ad4d8b79f9d60598c969fe548d92d8",
+      "file": "crates/tangle-declare/src/lib.rs",
+      "message": "this function has too many lines (116/100)"
+    },
+    {
+      "rule": "clippy/too_many_lines",
+      "key": "a25568de35750051fbaddcb56d120ddf",
+      "file": "crates/tangle-declare/src/lib.rs",
+      "message": "this function has too many lines (160/100)"
+    },
+    {
+      "rule": "clippy/too_many_lines",
+      "key": "8c219231f26de0755e4be8e11f627739",
+      "file": "crates/tangle-external/src/kustomize.rs",
+      "message": "this function has too many lines (116/100)"
+    },
+    {
+      "rule": "clippy/too_many_lines",
+      "key": "1a0afcc7cf00823f41106d300ceb058c",
+      "file": "crates/tangle-external/src/outside.rs",
+      "message": "this function has too many lines (130/100)"
+    },
+    {
+      "rule": "clippy/too_many_lines",
+      "key": "4939e80c383abd589cc2d4c454439b6f",
+      "file": "crates/tangle-lang-python/src/extract.rs",
+      "message": "this function has too many lines (146/100)"
+    },
+    {
+      "rule": "clippy/too_many_lines",
+      "key": "4ac3f485e6b3704823c5fa548db172b0",
+      "file": "crates/tangle-lang-rust/src/lib.rs",
+      "message": "this function has too many lines (119/100)"
+    },
+    {
+      "rule": "clippy/too_many_lines",
+      "key": "bd2a52fe29aaff35acfc3d0c1f6ac2ea",
+      "file": "crates/tangle-lang-typescript/src/extract.rs",
+      "message": "this function has too many lines (101/100)"
+    },
+    {
+      "rule": "clippy/trivially_copy_pass_by_ref",
+      "key": "676b6433e3b3a03c631080f4f9ace167",
+      "file": "crates/tangle-core/src/baseline.rs",
+      "message": "this argument (8 byte) is passed by reference, but would be more efficient if passed by value (limit: 8 byte)"
+    },
+    {
+      "rule": "clippy/unnecessary_wraps",
+      "key": "deb6c1a46af0c0f3875c7e768def902e",
+      "file": "crates/tangle-external/src/outside.rs",
+      "message": "this function's return value is unnecessarily wrapped by `Result`"
+    },
+    {
+      "rule": "clippy/unnecessary_wraps",
+      "key": "a180fef86e2781d262d93a3396e185df",
+      "file": "crates/tangle-external/src/tools.rs",
+      "message": "this function's return value is unnecessarily wrapped by `Result`"
+    },
+    {
+      "rule": "clippy/unused_self",
+      "key": "6cecfd785cabf3004cfd3e46bd62dcf3",
+      "count": 2,
+      "file": "crates/tangle-shape/src/cognitive/score.rs",
+      "message": "unused `self` argument"
+    },
+    {
       "rule": "cognitive-complexity",
       "key": "34da46cef5330dcd87cf7b7d13ec3116",
       "metric": 35.0,

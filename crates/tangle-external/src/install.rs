@@ -33,13 +33,21 @@ fn rel(path: &Path, root: &Path) -> String {
 /// A Node tool: `node_modules/.bin/<bin>` nearest `dir`, whose package `pkg` must be the
 /// version `package-lock.json` or `pnpm-lock.yaml` records.
 pub fn node(root: &Path, dir: &Path, bin: &str, pkg: &str) -> Result<Installed> {
+    // pnpm writes a package's `.bin` shims for tools it does not install there itself: the
+    // install is the node_modules that holds both the shim and the package.
     let modules = upward(dir, root)
         .map(|d| d.join("node_modules"))
-        .find(|m| m.join(".bin").join(bin).exists())
+        .find(|m| m.join(".bin").join(bin).exists() && m.join(pkg).join("package.json").is_file())
         .ok_or_else(|| {
+            let shim = upward(dir, root).any(|d| d.join("node_modules/.bin").join(bin).exists());
             anyhow!(
-                "{bin} is not installed for {} (no node_modules/.bin/{bin}): install the repository's dependencies (`npm ci` or `pnpm install --frozen-lockfile`)",
-                display_dir(dir, root)
+                "{bin} is not installed for {} ({}): install the repository's dependencies (`npm ci` or `pnpm install --frozen-lockfile`)",
+                display_dir(dir, root),
+                if shim {
+                    format!("node_modules/.bin/{bin} is there, but no node_modules beside it holds {pkg}")
+                } else {
+                    format!("no node_modules/.bin/{bin}")
+                }
             )
         })?;
     let manifest = modules.join(pkg).join("package.json");
@@ -259,6 +267,30 @@ mod tests {
             ],
         );
         assert_eq!(node(&root, &root, "eslint", "eslint").unwrap().version, "10.15.0");
+    }
+
+    #[test]
+    fn a_pnpm_shim_without_its_package_defers_to_the_install_above() {
+        let root = tree(
+            "pnpm-shim",
+            &[
+                // pnpm writes the shim in the package, but installs typescript only at the root.
+                ("apps/server/node_modules/.bin/tsc", ""),
+                ("node_modules/.bin/tsc", ""),
+                ("node_modules/typescript/package.json", r#"{"version": "6.0.3"}"#),
+                (
+                    "pnpm-lock.yaml",
+                    "lockfileVersion: '9.0'\nimporters:\n  .:\n    devDependencies:\n      typescript:\n        specifier: ~6.0.3\n        version: 6.0.3\n",
+                ),
+            ],
+        );
+        let found = node(&root, &root.join("apps/server"), "tsc", "typescript").unwrap();
+        assert_eq!(found.version, "6.0.3");
+        assert!(
+            found.program.starts_with(root.join("node_modules")),
+            "{}",
+            found.program.display()
+        );
     }
 
     #[test]

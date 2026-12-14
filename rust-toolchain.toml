@@ -1,0 +1,7 @@
+# tangle runs clippy's pedantic group on itself, and pedantic lints change between releases:
+# the pin keeps CI, releases and every checkout on one clippy, so a Rust upgrade is a change of
+# its own that re-baselines.
+[toolchain]
+channel = "1.100.1"
+profile = "minimal"
+components = ["clippy", "rustfmt"]

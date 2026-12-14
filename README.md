@@ -486,7 +486,10 @@ failing is a run error (exit 2), not a pass.
 
 One config for the language linters. Ruff, ty and Biome are **owned**: tangle runs them from
 its catalog, at pinned versions verified by checksum, under a config it writes from
-`tangle.toml`. ESLint, tsc, rustfmt and clippy run from the repository's own install.
+`tangle.toml`. tsc, rustfmt and clippy run from the repository's own install, because they must
+match the TypeScript and Rust the build uses, but tangle sets their strictness and writes
+rustfmt's and clippy's configs. ESLint is the one tool that brings its own config: its rules
+come from npm plugins, so tangle cannot own its rule set.
 
 ```toml
 [external.ruff]
@@ -504,8 +507,10 @@ skip = ["Text", "Paragraph"]
 roots = [".", { dir = "packages/frontend", paths = ["src"], warnings = true }]
 [external.tsc]
 projects = ["packages/api/tsconfig.json", "packages/api/tsconfig.test.json"]
-[external.rustfmt]
-[external.clippy]                 # --all-targets -D warnings
+[external.rustfmt.style]
+max_width = 120
+[external.clippy.rule-options]
+disallowed-methods = ["std::process::exit"]
 ```
 
 - **Every stable rule, at error.** Ruff selects `ALL` without preview; ty sets every rule to
@@ -530,16 +535,46 @@ projects = ["packages/api/tsconfig.json", "packages/api/tsconfig.test.json"]
   | Ruff | `line-length`, `indent-width`, `quote-style`, `indent-style`, `line-ending`, `skip-magic-trailing-comma`, `docstring-code-format` | `isort`: `known-first-party`, `known-third-party`, `known-local-folder`, `extra-standard-library`; `flake8-tidy-imports`: `banned-api`, `banned-module-level-imports`; `flake8-import-conventions`: `extend-aliases`, `banned-aliases`, `banned-from`; `flake8-bugbear`: `extend-immutable-calls`; `flake8-type-checking`: `runtime-evaluated-base-classes`, `runtime-evaluated-decorators`; `pep8-naming`: `classmethod-decorators`, `staticmethod-decorators`; `pydocstyle`: `property-decorators` |
   | Biome | `indent-style`, `indent-width`, `line-width`, `line-ending`, `bracket-spacing`, `quote-style`, `jsx-quote-style`, `quote-properties`, `trailing-commas`, `semicolons`, `arrow-parentheses`, `bracket-same-line` | `noReactNativeRawText`: `skip`; `noRestrictedImports`: `paths`, `patterns`; `noRestrictedGlobals`: `deniedGlobals`; `noRestrictedTypes`: `types`; `useExhaustiveDependencies`: `hooks` |
   | ty | — | — (`roots` names its projects) |
+  | rustfmt | `style`: rustfmt's stable options (`max_width`, `hard_tabs`, `tab_spaces`, `newline_style`, `use_small_heuristics`, `fn_params_layout`, `reorder_imports`, `reorder_modules`, `use_field_init_shorthand`, `use_try_shorthand`, `match_arm_leading_pipes`, `match_block_trailing_comma`, `merge_derives`, `remove_nested_parens`, `force_explicit_abi`, `style_edition` and the `*_width` heuristics) | — |
+  | clippy | — | `disallowed-macros`, `disallowed-methods`, `disallowed-names`, `disallowed-types`, `doc-valid-idents` |
 
   Ruff's `target-version` and first-party `src` come from the workspace's `pyproject.toml`
-  files, ty's `python-version` from each project's `requires-python`.
+  files, ty's `python-version` from each project's `requires-python`, rustfmt's edition from
+  `Cargo.toml`.
+- **tsc, clippy and rustfmt, strict by tangle.**
+  - tsc gets every member of the `--strict` family passed explicitly after `-p`, so a
+    tsconfig that turns one off is still overridden, plus `--noUncheckedIndexedAccess`,
+    `--exactOptionalPropertyTypes`, `--noImplicitOverride`, `--noImplicitReturns`,
+    `--noFallthroughCasesInSwitch`, `--noPropertyAccessFromIndexSignature`,
+    `--noUnusedLocals`, `--noUnusedParameters`, `--allowUnreachableCode false`,
+    `--allowUnusedLabels false` and `--forceConsistentCasingInFileNames`. Flags that change
+    emit or module semantics are left to the tsconfig. A TypeScript too old for one of them
+    (`--strictBuiltinIteratorReturn` needs 5.6) is a run error naming the version.
+  - clippy runs `-W clippy::all -W clippy::pedantic` after Cargo's own flags, so a `[lints]`
+    table cannot relax them (a `forbid` only makes them stricter). Every warning is a finding;
+    they are not denied, because a denied lint stops its crate's compilation and leaves the
+    crates that depend on it unchecked. Left off:
+    `restriction`, whose lints contradict each other by design; `cargo`, which presumes
+    publishing to crates.io; and `nursery`, which is unstable.
+  - clippy reads only the `clippy.toml` tangle writes (thresholds at clippy's defaults);
+    rustfmt only the `rustfmt.toml` tangle writes. `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`,
+    `CARGO_BUILD_RUSTFLAGS` and the `CLIPPY_*` variables do not reach a run. Rust flags in
+    `.cargo/config.toml` are build configuration and still apply (a `--cfg` a build needs, say);
+    tangle passes `-W warnings` last, so a `-D warnings` there cannot stop a crate. A build that
+    does not run (a failing build script or proc macro) is a run error.
+  - Neither clippy nor rustfmt has a stable per-path config, so their `[[exemptions]]` and
+    tangle's `exclude` apply in `tangle check` only, like inline `tangle: allow` comments: an
+    editor still shows those findings.
+    In an editor, pass clippy the same groups: rust-analyzer's `check.command = "clippy"` with
+    `check.extraArgs = ["--", "-W", "clippy::all", "-W", "clippy::pedantic"]`.
 - **No other config is read.** `ruff.toml`, `.ruff.toml`, `[tool.ruff]`, `ty.toml`,
-  `[tool.ty]`, `biome.json(c)` (nested ones included) and the `RUFF_*`, `TY_*` and `BIOME_*`
-  variables do not reach a run. A config file `tangle sync` did not write, or one that
+  `[tool.ty]`, `biome.json(c)` (nested ones included), `clippy.toml`, `.clippy.toml`,
+  `rustfmt.toml`, `.rustfmt.toml` and the `RUFF_*`, `TY_*` and `BIOME_*` variables do not reach
+  a run. A config file `tangle sync` did not write, or one that
   differs from what it writes, is an `external-config` finding; so is a repository dependency
   on `ruff`, `ty` or `@biomejs/biome` locked at another version than tangle's.
-- **Editors.** `tangle sync` writes `ruff.toml`, `ty.toml` (one per ty root) and
-  `biome.jsonc` at their roots, marked generated: the same rules, tangle's `exclude` as the
+- **Editors.** `tangle sync` writes `ruff.toml`, `ty.toml` (one per ty root),
+  `biome.jsonc`, `clippy.toml` and `rustfmt.toml` at their roots, marked generated: the same rules, tangle's `exclude` as the
   tools' excludes, and each cited exemption as the tool's own per-path suppression, so an
   editor shows what `tangle check` reports. An exemption whose glob the tool cannot express is
   left out and reported. Point the editor extension at the binary `tangle tools list` shows.
@@ -578,6 +613,23 @@ projects = ["packages/api/tsconfig.json", "packages/api/tsconfig.test.json"]
    `biome.json(c)`, drop `ruff`, `ty` and `@biomejs/biome` from the repository's
    dependencies, and run `tangle sync`.
 4. Run `tangle check`, fix what the stricter rules find, and `tangle baseline` the rest.
+
+### Upgrading to 2.0
+
+2.0 makes tsc, clippy and rustfmt strict by tangle and gives rustfmt and clippy the config
+tangle writes.
+
+1. Move rustfmt's style from `rustfmt.toml` into `[external.rustfmt.style]` (the edition comes
+   from `Cargo.toml`; unstable options have no place), and the `clippy.toml` keys the
+   allowlist takes into `[external.clippy.rule-options]`. A threshold has no place: fix its
+   findings, or accept them with `tangle baseline`.
+2. Delete `clippy.toml`, `.clippy.toml`, `rustfmt.toml` and `.rustfmt.toml`, and run
+   `tangle sync`.
+3. Upgrade a TypeScript older than 5.6.
+4. Run `tangle check`: tsc's strict flags and clippy's `pedantic` group report more. Fix what
+   they find, and `tangle baseline` the rest. Pedantic lints change between clippy releases,
+   so pin the toolchain in `rust-toolchain.toml`: a Rust upgrade is then a change of its own
+   that re-baselines.
 
 ### Outside linters
 

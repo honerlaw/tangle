@@ -100,33 +100,10 @@ pub const NATIVE: &[Tool] = &[
         scope: tsc_scope,
         directives: &crate::directives::TSC,
     },
-    Tool {
-        name: "rustfmt",
-        family: "rustfmt/",
-        summary: "Rust files rustfmt would change",
-        plan: rustfmt,
-        scope: roots_scope,
-        directives: &crate::directives::RUSTFMT,
-    },
-    Tool {
-        name: "clippy",
-        family: "clippy/",
-        summary: "Clippy and rustc warnings, all targets, warnings denied",
-        plan: clippy,
-        scope: roots_scope,
-        directives: &crate::directives::CLIPPY,
-    },
 ];
 
 pub(crate) fn options<T: DeserializeOwned>(tool: &str, table: &toml::Table) -> Result<T> {
     table.clone().try_into().map_err(|e| anyhow!("[external.{tool}]: {e}"))
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Roots {
-    #[serde(default = "here")]
-    roots: Vec<String>,
 }
 
 pub(crate) fn here() -> Vec<String> {
@@ -450,19 +427,63 @@ fn tsc(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
             let cwd = file.parent().expect("a file has a parent").to_path_buf();
             let found = install::node(root, &cwd, "tsc", "typescript")?;
             let name = file.file_name().expect("a file name").to_string_lossy().to_string();
-            let mut j = job(
-                "tsc",
-                root,
-                cwd,
-                found,
-                &["--noEmit", "--pretty", "false", "-p", &name],
-                60,
-                parse_tsc,
-            );
+            let mut args = vec!["--noEmit", "--pretty", "false", "-p", &name];
+            // After `-p`, so each overrides the same key in the tsconfig.
+            for (flag, value, _) in TSC_STRICT {
+                args.push(flag);
+                args.extend(value);
+            }
+            let mut j = job("tsc", root, cwd, found, &args, 60, parse_tsc);
             j.label = format!("tsc -p {p}");
             Ok(j)
         })
         .collect()
+}
+
+/// The flags tangle passes tsc, with a value where the flag is not simply turned on, and the
+/// TypeScript version that introduced it. Every member of the `--strict` family is passed
+/// explicitly, so a tsconfig that sets one false is still overridden. Flags that change emit or
+/// module semantics are not forced.
+pub const TSC_STRICT: &[(&str, Option<&str>, &str)] = &[
+    ("--strict", None, "2.3"),
+    ("--noImplicitAny", None, "1.0"),
+    ("--strictNullChecks", None, "2.0"),
+    ("--strictFunctionTypes", None, "2.6"),
+    ("--strictBindCallApply", None, "3.2"),
+    ("--strictPropertyInitialization", None, "2.7"),
+    ("--strictBuiltinIteratorReturn", None, "5.6"),
+    ("--noImplicitThis", None, "2.0"),
+    ("--useUnknownInCatchVariables", None, "4.4"),
+    ("--alwaysStrict", None, "2.1"),
+    ("--noUncheckedIndexedAccess", None, "4.1"),
+    ("--exactOptionalPropertyTypes", None, "4.4"),
+    ("--noImplicitOverride", None, "4.3"),
+    ("--noImplicitReturns", None, "1.8"),
+    ("--noFallthroughCasesInSwitch", None, "1.8"),
+    ("--noPropertyAccessFromIndexSignature", None, "4.2"),
+    ("--noUnusedLocals", None, "2.0"),
+    ("--noUnusedParameters", None, "2.0"),
+    ("--allowUnreachableCode", Some("false"), "1.8"),
+    ("--allowUnusedLabels", Some("false"), "1.8"),
+    ("--forceConsistentCasingInFileNames", None, "1.8"),
+];
+
+/// tsc's error for a flag it does not know, as a run error naming the version tangle needs.
+fn unknown_flag(code: &str, message: &str) -> Option<String> {
+    if !matches!(code, "TS5023" | "TS5025") {
+        return None;
+    }
+    // The first quoted token is the unknown option (a did-you-mean suggestion follows it). Only the
+    // `--` form is tangle's: a bare name is a tsconfig key the repository set itself.
+    let option = message.split('\'').nth(1)?;
+    TSC_STRICT
+        .iter()
+        .find(|(flag, _, _)| *flag == option)
+        .map(|(flag, _, since)| {
+            format!(
+                "this project's TypeScript does not know `{flag}`, which tangle passes to hold the strict profile: it needs TypeScript {since} or later (README, \"Upgrading to 2.0\")"
+            )
+        })
 }
 
 fn tsc_scope(table: &toml::Table) -> Result<Vec<String>> {
@@ -498,6 +519,9 @@ fn parse_tsc(out: &Output<'_>) -> Result<Vec<Raw>> {
             });
         } else if let Some(c) = TSC_GLOBAL.captures(line) {
             // A configuration error: tsc checked nothing.
+            if let Some(why) = unknown_flag(&c[1], &c[2]) {
+                bail!("{why}");
+            }
             bail!("tsc could not check the project: {} {}", &c[1], &c[2]);
         }
     }
@@ -605,33 +629,12 @@ pub(crate) fn parse_ty(out: &Output<'_>) -> Result<Vec<Raw>> {
         .collect())
 }
 
-// ---- rustfmt and clippy ----
-
-fn rustfmt(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
-    let root = ctx.root;
-    let o: Roots = options("rustfmt", table)?;
-    o.roots
-        .iter()
-        .map(|r| {
-            let cwd = dir(root, "rustfmt", r)?;
-            let found = install::cargo(root, &cwd, "fmt")?;
-            Ok(job(
-                "rustfmt",
-                root,
-                cwd,
-                found,
-                &["--all", "--check"],
-                5,
-                parse_rustfmt,
-            ))
-        })
-        .collect()
-}
+// ---- rustfmt and clippy (planned in rust.rs) ----
 
 static RUSTFMT_DIFF: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^Diff in (.+?)(?::(\d+):| at line (\d+):)\s*$").expect("regex"));
 
-fn parse_rustfmt(out: &Output<'_>) -> Result<Vec<Raw>> {
+pub(crate) fn parse_rustfmt(out: &Output<'_>) -> Result<Vec<Raw>> {
     accept(out, &[0, 1], "cargo fmt --check")?;
     let raws: Vec<Raw> = out
         .stdout
@@ -655,37 +658,10 @@ fn parse_rustfmt(out: &Output<'_>) -> Result<Vec<Raw>> {
     Ok(raws)
 }
 
-fn clippy(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
-    let root = ctx.root;
-    let o: Roots = options("clippy", table)?;
-    o.roots
-        .iter()
-        .map(|r| {
-            let cwd = dir(root, "clippy", r)?;
-            let found = install::cargo(root, &cwd, "clippy")?;
-            Ok(job(
-                "clippy",
-                root,
-                cwd,
-                found,
-                &[
-                    "--all-targets",
-                    "--message-format=json",
-                    "--quiet",
-                    "--",
-                    "-D",
-                    "warnings",
-                ],
-                80,
-                parse_clippy,
-            ))
-        })
-        .collect()
-}
-
-fn parse_clippy(out: &Output<'_>) -> Result<Vec<Raw>> {
+pub(crate) fn parse_clippy(out: &Output<'_>) -> Result<Vec<Raw>> {
     accept(out, &[0, 101], "cargo clippy")?;
     let mut raws = Vec::new();
+    let mut errors = false;
     for line in out.stdout.lines() {
         let Ok(msg) = serde_json::from_str::<serde_json::Value>(line) else {
             continue;
@@ -694,8 +670,10 @@ fn parse_clippy(out: &Output<'_>) -> Result<Vec<Raw>> {
             continue;
         }
         let m = &msg["message"];
-        if !matches!(m["level"].as_str(), Some("error" | "warning")) {
-            continue;
+        match m["level"].as_str() {
+            Some("error") => errors = true,
+            Some("warning") => {}
+            _ => continue,
         }
         let Some(span) = m["spans"]
             .as_array()
@@ -713,9 +691,11 @@ fn parse_clippy(out: &Output<'_>) -> Result<Vec<Raw>> {
             warning: false,
         });
     }
-    if out.code == Some(101) && raws.is_empty() {
+    // Lints run as warnings, so a failure without a compile error is a build that did not run (a
+    // build script, a proc macro): the crates past it went unchecked.
+    if out.code == Some(101) && !errors {
         bail!(
-            "cargo clippy failed without a diagnostic: {}",
+            "cargo clippy failed without a compile error, so some crates went unchecked: {}",
             tail(out.stderr, out.stdout)
         );
     }
@@ -788,6 +768,30 @@ pub(crate) fn raw(code: impl Into<String>, message: impl Into<String>, file: Pat
 
 #[cfg(test)]
 mod tests {
+
+    #[test]
+    fn an_unknown_strict_flag_names_the_typescript_it_needs() {
+        let why = unknown_flag("TS5023", "Unknown compiler option '--strictBuiltinIteratorReturn'.").unwrap();
+        assert!(why.contains("TypeScript 5.6 or later"), "{why}");
+        assert!(unknown_flag("TS5023", "Unknown compiler option '--fooBar'.").is_none());
+        assert!(unknown_flag("TS2322", "Unknown compiler option '--strict'.").is_none());
+        // The suggestion is not the unknown option, and a tsconfig key is the repository's.
+        let why = unknown_flag(
+            "TS5025",
+            "Unknown compiler option '--strictBuiltinIteratorReturn'. Did you mean '--strictBindCallApply'?",
+        )
+        .unwrap();
+        assert!(
+            why.contains("`--strictBuiltinIteratorReturn`") && why.contains("5.6"),
+            "{why}"
+        );
+        assert!(unknown_flag("TS5023", "Unknown compiler option 'strictBuiltinIteratorReturn'.").is_none());
+        // Every strict-family member is passed, not only `--strict`.
+        let flags: Vec<&str> = TSC_STRICT.iter().map(|(f, _, _)| *f).collect();
+        for member in ["--strictNullChecks", "--noImplicitAny", "--useUnknownInCatchVariables"] {
+            assert!(flags.contains(&member), "{member}");
+        }
+    }
     use super::*;
 
     fn out<'a>(code: i32, stdout: &'a str, stderr: &'a str, root: &'a Path) -> Output<'a> {

@@ -62,6 +62,19 @@ pub const EXCLUDED: &[(&str, &str, &str)] = &[
     ),
 ];
 
+/// A rule tangle leaves off whenever tsc runs, with its kind: tangle forces tsc's
+/// `--noPropertyAccessFromIndexSignature` ([`crate::tools::TSC_STRICT`]), which rejects
+/// `env.KEY` on an index-signature type, and `useLiteralKeys` rejects `env["KEY"]`, so together
+/// they would reject every way of reading the property. Where tsc does not run there is no
+/// contradiction and the rule stays on. The switch is repository-wide: a file outside every tsc
+/// project loses the rule too, rather than tangle resolving each tsconfig's file set
+/// (`.minerva/knowledge/2026-12-14-decision-useliteralkeys-gives-way-to-tscs-index-signature-flag.md`).
+pub const CONTRADICTS_TSC: (&str, &str, &str) = (
+    "useLiteralKeys",
+    "contradiction",
+    "contradicts tsc's --noPropertyAccessFromIndexSignature, which tangle forces whenever tsc runs: together they reject both `env.KEY` and `env[\"KEY\"]` on an index signature",
+);
+
 /// `[external.biome.format]` keys and where Biome keeps each.
 const FORMAT: &[(&str, &str, &str)] = &[
     ("indent-style", "formatter", "indentStyle"),
@@ -244,8 +257,11 @@ fn toml_to_json(v: &toml::Value) -> Value {
 /// Each stable rule's setting, by group. Every rule that runs is listed at error, since a domain
 /// alone would run its rules at their default severity, some of which are not errors. Excluded
 /// rules are off; a rule whose domains are all off is left out, even with options.
-fn rule_settings(o: &Options, enabled: &BTreeSet<&str>) -> Map<String, Value> {
-    let excluded: BTreeSet<&str> = EXCLUDED.iter().map(|(r, _, _)| *r).collect();
+fn rule_settings(o: &Options, enabled: &BTreeSet<&str>, tsc: bool) -> Map<String, Value> {
+    let mut excluded: BTreeSet<&str> = EXCLUDED.iter().map(|(r, _, _)| *r).collect();
+    if tsc {
+        excluded.insert(CONTRADICTS_TSC.0);
+    }
     let mut groups: Map<String, Value> = Map::new();
     for r in &rules().rules {
         let runs = r.domains.is_empty() || r.domains.iter().any(|d| enabled.contains(d.as_str()));
@@ -293,10 +309,12 @@ fn synced_scope(cfg: &mut Value, exclude: &[String], exempted: &[Exempted]) {
     }
 }
 
-/// The Biome config: `form` decides scope, exemptions and the editor's VCS settings.
+/// The Biome config: `form` decides scope, exemptions and the editor's VCS settings; `tsc` says
+/// whether tsc runs (after detection), which turns [`CONTRADICTS_TSC`] off.
 pub fn config(
     table: &toml::Table,
     deps: &BTreeSet<String>,
+    tsc: bool,
     exclude: &[String],
     exempted: &[Exempted],
     form: Form,
@@ -305,7 +323,7 @@ pub fn config(
     let mut rules_v = Map::new();
     rules_v.insert("recommended".into(), json!(false));
     let enabled = enabled_domains(deps);
-    rules_v.extend(rule_settings(&o, &enabled));
+    rules_v.extend(rule_settings(&o, &enabled, tsc));
     let mut cfg = json!({
         "root": true,
         "linter": { "enabled": true, "rules": Value::Object(rules_v), "domains": Value::Object(domains(&enabled)) },
@@ -358,7 +376,7 @@ pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
         return Err(crate::tools::nothing_to_lint("biome", "JavaScript or TypeScript file"));
     }
     let deps = dependencies(ctx.root, ctx.files);
-    let text = config(table, &deps, ctx.exclude, &[], Form::Run)?;
+    let text = config(table, &deps, ctx.tsc, ctx.exclude, &[], Form::Run)?;
     let file = owned::run_config("biome.json", &text)?;
     let program = catalog::ready("biome")?.program;
     Ok(owned::chunks(&files, CHUNK)
@@ -401,7 +419,7 @@ mod tests {
     #[test]
     fn every_stable_rule_is_on_or_left_to_its_domain() {
         let deps: BTreeSet<String> = ["react".to_string()].into();
-        let text = config(&table(""), &deps, &[], &[], Form::Run).unwrap();
+        let text = config(&table(""), &deps, false, &[], &[], Form::Run).unwrap();
         let cfg: Value = serde_json::from_str(&text).unwrap();
         let excluded: BTreeSet<&str> = EXCLUDED.iter().map(|(r, _, _)| *r).collect();
         assert!(
@@ -452,11 +470,11 @@ mod tests {
             },
         ];
         let deps: BTreeSet<String> = ["react-native".to_string()].into();
-        let sync = config(&t, &deps, &["fixtures/**".into()], &ex, Form::Sync).unwrap();
+        let sync = config(&t, &deps, false, &["fixtures/**".into()], &ex, Form::Sync).unwrap();
         assert!(sync.starts_with(&format!("// {GENERATED}\n")));
         let cfg: Value = serde_json::from_str(sync.split_once('\n').unwrap().1).unwrap();
         // Without react-native, the rule stays off though it has options.
-        let without = config(&t, &BTreeSet::new(), &[], &[], Form::Run).unwrap();
+        let without = config(&t, &BTreeSet::new(), false, &[], &[], Form::Run).unwrap();
         let without: Value = serde_json::from_str(&without).unwrap();
         assert!(without["linter"]["rules"]["correctness"]["noReactNativeRawText"].is_null());
         assert_eq!(cfg["formatter"]["indentStyle"], "space");
@@ -477,6 +495,37 @@ mod tests {
             }])
             .len()
                 == 1
+        );
+    }
+
+    #[test]
+    fn use_literal_keys_gives_way_to_tsc_and_only_to_tsc() {
+        let rule = |tsc: bool, form: Form| -> Value {
+            let text = config(&table(""), &BTreeSet::new(), tsc, &[], &[], form).unwrap();
+            let json = text
+                .split_once('\n')
+                .filter(|_| form == Form::Sync)
+                .map_or(text.as_str(), |(_, j)| j);
+            let cfg: Value = serde_json::from_str(json).unwrap();
+            cfg["linter"]["rules"]["complexity"][CONTRADICTS_TSC.0].clone()
+        };
+        for form in [Form::Run, Form::Sync] {
+            assert_eq!(rule(true, form), "off");
+            assert_eq!(rule(false, form), "error");
+        }
+        assert!(
+            rules()
+                .rules
+                .iter()
+                .any(|r| r.name == CONTRADICTS_TSC.0 && r.group == "complexity")
+        );
+        assert!(owned::EXCLUSION_KINDS.contains(&CONTRADICTS_TSC.1));
+        // The exclusion exists because of the flag: dropping the flag must drop the exclusion.
+        assert!(
+            crate::tools::TSC_STRICT
+                .iter()
+                .any(|(flag, _, _)| *flag == "--noPropertyAccessFromIndexSignature"),
+            "tsc no longer gets --noPropertyAccessFromIndexSignature: remove CONTRADICTS_TSC"
         );
     }
 

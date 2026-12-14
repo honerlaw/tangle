@@ -260,6 +260,50 @@ fn inline_match(
     })
 }
 
+/// The files a valid exemption takes out of some rules wholesale, for a writer that must leave
+/// them alone (`tangle format`): a cited `[[exemptions]]` glob for the rule, or a cited inline
+/// `tangle: allow` / `allow-file` naming it anywhere in the file. A line-scoped directive takes
+/// the whole file, since a writer cannot change only the lines around it.
+#[derive(Debug, Default)]
+pub struct FileExemptions {
+    globs: Vec<(String, globset::GlobSet)>,
+    inline: BTreeSet<(PathBuf, String)>,
+}
+
+impl FileExemptions {
+    /// Whether a valid exemption of `rule` covers `file` (project-relative).
+    #[must_use]
+    pub fn covers(&self, rule: &str, file: &Path) -> bool {
+        self.globs.iter().any(|(r, g)| r == rule && g.is_match(file))
+            || self.inline.contains(&(file.to_path_buf(), rule.to_string()))
+    }
+}
+
+/// The valid exemptions of `rules`, as [`FileExemptions`].
+///
+/// # Errors
+///
+/// When an `[[exemptions]]` path is not a valid glob.
+pub fn file_exemptions(project: &Project, rules: &[&str]) -> Result<FileExemptions> {
+    let records = project.config.record_prefixes();
+    let mut out = FileExemptions::default();
+    for e in &project.config.exemptions {
+        if rules.contains(&e.rule.as_str()) && reason_problem(Some(&e.reason), project.root(), &records).is_none() {
+            out.globs
+                .push((e.rule.clone(), build_globset(std::slice::from_ref(&e.path))?));
+        }
+    }
+    for d in scan_inline(project) {
+        if reason_problem(d.directive.reason.as_deref(), project.root(), &records).is_some() {
+            continue;
+        }
+        for rule in d.directive.rules.iter().filter(|r| rules.contains(&r.as_str())) {
+            out.inline.insert((d.file.clone(), rule.clone()));
+        }
+    }
+    Ok(out)
+}
+
 /// Every inline directive in the project's files, in file then line order.
 fn scan_inline(project: &Project) -> Vec<Inline> {
     let finder = memchr::memmem::Finder::new(MARKER);

@@ -3,8 +3,8 @@
 //! clippy read only the config tangle writes, tsc gets every strict flag after `-p`, and a
 //! repository `clippy.toml` or `rustfmt.toml` is an `external-config` finding.
 //!
-//! The Rust runs need cargo with clippy and rustfmt; the tsc runs install TypeScript from npm,
-//! so they need `TANGLE_FETCH_TESTS=1`, as CI sets it.
+//! The Rust runs need cargo with clippy and rustfmt; the tsc runs install TypeScript from npm
+//! (and the index-signature run fetches Biome), so they need `TANGLE_FETCH_TESTS=1`, as CI sets it.
 #![cfg(unix)]
 
 use std::collections::BTreeSet;
@@ -292,6 +292,60 @@ fn a_typescript_too_old_for_a_strict_flag_is_a_run_error_naming_the_version() {
         stderr.contains("--strictBuiltinIteratorReturn") && stderr.contains("TypeScript 5.6 or later"),
         "{stderr}"
     );
+}
+
+/// An index-signature read, both ways tangle could reject it.
+const INDEXED: &str = "[external.tsc]\nprojects = [\"tsconfig.json\"]\n[external.biome]\n";
+
+#[test]
+fn tsc_and_biome_never_both_reject_an_index_signature_read() {
+    // tsc's forced --noPropertyAccessFromIndexSignature rejects `values.KEY`; Biome's
+    // useLiteralKeys rejects `values["KEY"]`. One spelling must always pass both.
+    let dir = project(
+        "native-index-signature",
+        &[
+            ("package.json", "{ \"name\": \"fixture\", \"private\": true }\n"),
+            ("tangle.toml", INDEXED),
+            (
+                "tsconfig.json",
+                "{ \"compilerOptions\": { \"noEmit\": true }, \"include\": [\"*.ts\"] }\n",
+            ),
+            (
+                "bracket.ts",
+                "export function databaseUrl(values: Readonly<Record<string, string | undefined>>): string | undefined {\n  return values[\"DATABASE_URL\"];\n}\n",
+            ),
+            (
+                "dot.ts",
+                "export function logLevel(values: Readonly<Record<string, string | undefined>>): string | undefined {\n  return values.LOG_LEVEL;\n}\n",
+            ),
+        ],
+    );
+    if !typescript(&dir, "5") {
+        return;
+    }
+    let (found, _, stderr) = check(&dir, "tsc,biome");
+    let literal_keys = "biome/lint/complexity/useLiteralKeys";
+    assert!(
+        !found
+            .iter()
+            .any(|(r, f, _)| f == "bracket.ts" && (r.starts_with("tsc/") || r == literal_keys)),
+        "the bracket read must pass both tools: {found:#?}\n{stderr}"
+    );
+    // The flag is still forced: the dotted read is tsc's TS4111.
+    assert!(has(&found, "tsc/TS4111", "dot.ts"), "{found:#?}\n{stderr}");
+    assert!(!found.iter().any(|(r, _, _)| r == literal_keys), "{found:#?}");
+
+    // Without tsc there is no contradiction, and Biome keeps the rule.
+    let js = project(
+        "native-index-signature-js",
+        &[
+            ("package.json", "{ \"name\": \"fixture\", \"private\": true }\n"),
+            ("tangle.toml", "[external.biome]\n"),
+            ("read.js", "export const read = (values) => values[\"key\"];\n"),
+        ],
+    );
+    let (found, _, stderr) = check(&js, "biome");
+    assert!(has(&found, literal_keys, "read.js"), "{found:#?}\n{stderr}");
 }
 
 const WORKSPACE: &str = "[workspace]\nmembers = [\"base\", \"app\"]\nresolver = \"3\"\n";

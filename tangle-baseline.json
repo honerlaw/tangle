@@ -1485,9 +1485,9 @@
     },
     {
       "rule": "clippy/too_many_lines",
-      "key": "5def030469e62f68a84315270b04333b",
+      "key": "26989eefc8ff6c8672720e076a86755f",
       "file": "crates/tangle-cli/src/main.rs",
-      "message": "this function has too many lines (160/100)"
+      "message": "this function has too many lines (159/100)"
     },
     {
       "rule": "clippy/too_many_lines",

@@ -32,6 +32,7 @@ pub mod biome;
 pub mod catalog;
 pub mod detect;
 pub mod directives;
+pub mod format;
 pub mod install;
 pub mod kustomize;
 pub mod outside;
@@ -213,6 +214,7 @@ impl Rule for External {
             scratch: &scratch.0,
             k8s: k8s.as_ref(),
             exclude: &self.config.exclude,
+            tsc: self.config.external.contains_key("tsc"),
         };
         let mut jobs: Vec<Job> = Vec::new();
         for (tool, table) in tools {
@@ -592,6 +594,18 @@ const SCRUBBED_PREFIXES: [&str; 16] = [
     "ZIZMOR_",
 ];
 
+/// Remove every variable an outside tool reads as configuration from `cmd`'s environment.
+pub(crate) fn scrub(cmd: &mut Command) {
+    for (key, _) in std::env::vars_os() {
+        if key
+            .to_str()
+            .is_some_and(|k| SCRUBBED_PREFIXES.iter().any(|p| k.starts_with(p)))
+        {
+            cmd.env_remove(key);
+        }
+    }
+}
+
 /// A per-run directory for generated configs and rendered manifests, removed on drop.
 pub struct Scratch(pub PathBuf);
 
@@ -618,14 +632,7 @@ fn run_one(job: &Job, root: &Path) -> Result<Reported> {
     let mut cmd = Command::new(&job.program);
     cmd.args(&job.args).current_dir(&job.cwd).stdin(Stdio::null());
     if job.hermetic {
-        for (key, _) in std::env::vars_os() {
-            if key
-                .to_str()
-                .is_some_and(|k| SCRUBBED_PREFIXES.iter().any(|p| k.starts_with(p)))
-            {
-                cmd.env_remove(key);
-            }
-        }
+        scrub(&mut cmd);
     }
     cmd.envs(job.env.iter().map(|(k, v)| (k, v)));
     let out = cmd

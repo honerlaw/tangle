@@ -1485,15 +1485,15 @@
     },
     {
       "rule": "clippy/too_many_lines",
-      "key": "5def030469e62f68a84315270b04333b",
+      "key": "26989eefc8ff6c8672720e076a86755f",
       "file": "crates/tangle-cli/src/main.rs",
-      "message": "this function has too many lines (160/100)"
+      "message": "this function has too many lines (159/100)"
     },
     {
       "rule": "clippy/too_many_lines",
-      "key": "0cc7237f59de7b6ad46b729a68c808d9",
+      "key": "267519a59675d6b2dad8eea9a5ff3f99",
       "file": "crates/tangle-core/src/exempt.rs",
-      "message": "this function has too many lines (128/100)"
+      "message": "this function has too many lines (116/100)"
     },
     {
       "rule": "clippy/too_many_lines",
@@ -1593,9 +1593,9 @@
     {
       "rule": "cognitive-complexity",
       "key": "d880c26923284040b57a4de68cf53b36",
-      "metric": 22.0,
+      "metric": 18.0,
       "file": "crates/tangle-core/src/exempt.rs",
-      "message": "`apply` has cognitive complexity 22 (max 15): split it or flatten its branches"
+      "message": "`apply` has cognitive complexity 18 (max 15): split it or flatten its branches"
     },
     {
       "rule": "cognitive-complexity",

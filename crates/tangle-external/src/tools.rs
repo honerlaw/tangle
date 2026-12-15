@@ -68,6 +68,9 @@ pub struct Ctx<'a> {
     pub k8s: Option<&'a crate::kustomize::Rendered>,
     /// tangle's `exclude` globs, which the tools tangle owns carry into their configs.
     pub exclude: &'a [String],
+    /// Whether tsc runs (configured or detected, and not switched off), whatever `--only`
+    /// selects: Biome's config depends on it.
+    pub tsc: bool,
 }
 
 /// A tool tangle can run.

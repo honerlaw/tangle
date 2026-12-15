@@ -151,22 +151,10 @@ pub fn apply(
             span: line_span(d.line),
         };
         let fp = format!("inline:{}:{}", d.file.display(), d.directive.rules.join(","));
-        let unknown: Vec<&str> = d
-            .directive
-            .rules
-            .iter()
-            .map(String::as_str)
-            .filter(|r| !known(r))
-            .collect();
-        let problem = if d.directive.rules.is_empty() {
-            Some("names no rule: write `tangle: allow <rule> permanent: <reason> (<record>)`".to_string())
-        } else if !unknown.is_empty() {
-            Some(format!("names unknown rule `{}`", unknown.join("`, `")))
-        } else {
-            reason_problem(d.directive.reason.as_deref(), project.root(), &records)
-        };
+        let problem = inline_problem(&d.directive, known, project.root(), &records);
+        let unknown = d.directive.rules.iter().any(|r| !known(r));
         // Judged when one of its rules ran, or when it names no known rule at all.
-        let judged = d.directive.rules.is_empty() || !unknown.is_empty() || d.directive.rules.iter().any(|r| ran(r));
+        let judged = d.directive.rules.is_empty() || unknown || d.directive.rules.iter().any(|r| ran(r));
         if let Some(why) = problem.as_ref().filter(|_| judged) {
             out.problems.push(problem_finding(
                 &UNCITED,
@@ -258,6 +246,67 @@ fn inline_match(
             && (d.directive.whole_file || d.line == line || d.line + 1 == line)
             && d.directive.rules.contains(&f.rule_id)
     })
+}
+
+/// Why an inline directive exempts nothing: it names no rule, an unknown rule, or no cited reason.
+fn inline_problem(d: &Directive, known: &dyn Fn(&str) -> bool, root: &Path, records: &[String]) -> Option<String> {
+    let unknown: Vec<&str> = d.rules.iter().map(String::as_str).filter(|r| !known(r)).collect();
+    if d.rules.is_empty() {
+        Some("names no rule: write `tangle: allow <rule> permanent: <reason> (<record>)`".to_string())
+    } else if !unknown.is_empty() {
+        Some(format!("names unknown rule `{}`", unknown.join("`, `")))
+    } else {
+        reason_problem(d.reason.as_deref(), root, records)
+    }
+}
+
+/// The files a valid exemption takes out of some rules wholesale, for a writer that must leave
+/// them alone (`tangle format`): a cited `[[exemptions]]` glob for the rule, or a cited inline
+/// `tangle: allow` / `allow-file` naming it anywhere in the file. A line-scoped directive takes
+/// the whole file, since a writer cannot change only the lines around it.
+#[derive(Debug, Default)]
+pub struct FileExemptions {
+    globs: Vec<(String, globset::GlobSet)>,
+    inline: BTreeSet<(PathBuf, String)>,
+}
+
+impl FileExemptions {
+    /// Whether a valid exemption of `rule` covers `file` (project-relative).
+    #[must_use]
+    pub fn covers(&self, rule: &str, file: &Path) -> bool {
+        self.globs.iter().any(|(r, g)| r == rule && g.is_match(file))
+            || self.inline.contains(&(file.to_path_buf(), rule.to_string()))
+    }
+}
+
+/// The valid exemptions of `rules`, as [`FileExemptions`], judged as [`apply`] judges them:
+/// `known` says whether a rule id exists.
+///
+/// # Errors
+///
+/// When an `[[exemptions]]` entry names an unknown rule (as `tangle check` errors), or its path is
+/// not a valid glob.
+pub fn file_exemptions(project: &Project, rules: &[&str], known: &dyn Fn(&str) -> bool) -> Result<FileExemptions> {
+    let records = project.config.record_prefixes();
+    let mut out = FileExemptions::default();
+    for e in &project.config.exemptions {
+        if !known(&e.rule) {
+            anyhow::bail!("[[exemptions]] names unknown rule `{}` (path {:?})", e.rule, e.path);
+        }
+        if rules.contains(&e.rule.as_str()) && reason_problem(Some(&e.reason), project.root(), &records).is_none() {
+            out.globs
+                .push((e.rule.clone(), build_globset(std::slice::from_ref(&e.path))?));
+        }
+    }
+    for d in scan_inline(project) {
+        if inline_problem(&d.directive, known, project.root(), &records).is_some() {
+            continue;
+        }
+        for rule in d.directive.rules.iter().filter(|r| rules.contains(&r.as_str())) {
+            out.inline.insert((d.file.clone(), rule.clone()));
+        }
+    }
+    Ok(out)
 }
 
 /// Every inline directive in the project's files, in file then line order.

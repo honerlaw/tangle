@@ -91,6 +91,8 @@ tangle tools list            # outside tools: pinned version and cache state
 tangle tools fetch           # fetch the tools tangle.toml enables (--all for every one)
 tangle tools verify          # hash every cached tool against the catalog; exit 1 on a mismatch
 tangle sync                  # write Ruff's, ty's and Biome's configs for editors (--check: exit 1 on drift)
+tangle format                # write what Biome, ruff format and rustfmt would change
+tangle format src/app.ts lib/   # only these files, and the files under lib/
 ```
 
 Exit codes: `0` no error-level findings, `1` error-level findings, `2` tool error.
@@ -551,7 +553,12 @@ disallowed-methods = ["std::process::exit"]
   fights the formatter (`COM812`, `ISC001`), a rule that bans a whole environment (Biome
   `noNodejsModules`, `useImportExtensions`), or a duplicate of a tangle rule (Biome
   `noExcessiveCognitiveComplexity`, `noImportCycles`, `noUndeclaredDependencies`,
-  `noUnresolvedImports`).
+  `noUnresolvedImports`). tangle never forces two rules that together reject every way of
+  writing the same code: whenever tsc runs, Biome's `useLiteralKeys` is off, because tsc's
+  forced `--noPropertyAccessFromIndexSignature` rejects `env.KEY` on an index-signature type
+  and `useLiteralKeys` rejects `env["KEY"]`. Read such a property as `env["KEY"]`. Where tsc
+  does not run, the rule stays on; where it runs, the rule is off in every file, including
+  files outside every tsc project.
 - **The repository owns facts, not policy.** `format` takes formatter style, in the tool's own
   spelling (`semicolons = "asNeeded"` for Biome), and
   `rule-options` takes only options that name the repository's own entities or can only add
@@ -627,6 +634,35 @@ disallowed-methods = ["std::process::exit"]
   `node_modules/.cache/tangle/` and skips what git ignores. tsc reads built workspace
   dependencies, so build them first, as a `typecheck` script does.
 
+### Formatting
+
+`tangle format` writes what `tangle check` reports as formatting findings (`biome/format`,
+`ruff/format`, `rustfmt/format`): it runs Biome, `ruff format` and rustfmt under the configs
+`tangle check` runs, so `[external.<tool>.format]` / `[external.rustfmt.style]` decide the
+style.
+
+- **Which files.** Exactly the ones `tangle check` judges for formatting: the workspace's
+  JavaScript and TypeScript files for Biome and Python files for Ruff, when the tool is
+  enabled (detected or configured), and the Rust files `cargo fmt --all --check` reports under
+  each rustfmt root. The workspace is `tangle check`'s: the files git tracks or would add, less
+  a tracked file deleted from the working tree and tangle's `exclude`. Markdown, JSON, YAML and
+  everything else no tool formats in `tangle check` is left alone, and so is a file a cited
+  exemption of `<tool>/format` covers: an `[[exemptions]]` glob, or an inline
+  `tangle: allow` / `allow-file` naming it anywhere in the file.
+- **Paths.** `tangle format a.ts lib/` formats only those files and the files under `lib/`,
+  relative to the current directory; `--path` names the project root (default `.`). A named
+  file no tool formats is left alone with a note; a path that does not exist is an error.
+- **Fetching.** Only a tool with a file to format is fetched: formatting Python files never
+  fetches Biome. rustfmt runs from the repository's toolchain, as in `tangle check`.
+- **Rust.** Each file goes through rustfmt on its own, with the edition `cargo metadata` gives
+  its target, so naming `src/main.rs` never formats the modules it declares.
+- **Not written.** Lint fixes, Biome's import sorting (`assist/source/organizeImports`) and
+  Ruff's `I001` are not formatting: `tangle check` can still report them afterwards.
+- **Baselines.** Baselined formatting findings are formatted too; run `tangle baseline --lower`
+  afterwards to drop their entries.
+- **Output.** One `formatted <file>` line per file whose bytes changed and a total. Exit `0`,
+  or `2` when a tool fails (a file it cannot parse) or cannot run, after the other tools ran.
+
 ### Upgrading to 1.0
 
 1.0 moves Ruff, ty and Biome from the repository's install to tangle's catalog and config.
@@ -681,6 +717,19 @@ language's linters.
 6. Under Qlty the plugin runs `tangle check --only graph,unused,shape,declarative`: Qlty runs
    the language linters through its own plugins, so tangle runs only its own rules there, even
    in a repository with `[external]` sections.
+
+### Upgrading to 3.1
+
+3.1 adds `tangle format` and turns Biome's `useLiteralKeys` off wherever tsc runs. Where tsc
+runs:
+
+1. A baseline holding `biome/lint/complexity/useLiteralKeys` entries reports them as stale: run
+   `tangle baseline --lower` once.
+2. An `[[exemptions]]` entry or inline `tangle: allow` for that rule now exempts nothing and is a
+   `suppression-unused` finding: remove it.
+
+Code that destructured an object to get past both rules
+(`const { DATABASE_URL: url } = process.env`) can read `env["KEY"]` again.
 
 ### Outside linters
 

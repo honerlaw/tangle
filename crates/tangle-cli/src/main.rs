@@ -7,7 +7,11 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use tangle_core::baseline::{self, Baseline, Comparison};
 use tangle_core::config::Ratchet;
+mod format;
+mod plugins;
 mod tools;
+
+use plugins::{FAMILIES, META_RULES, languages, rules};
 
 use tangle_core::{
     Finding, Language, Project, Rule, RuleInfo, Severity, Workspace, analyze, covered, exempt, output, run_rules,
@@ -104,6 +108,29 @@ enum Command {
         #[arg(long)]
         check: bool,
     },
+    /// Write the formatting `tangle check` judges: run Biome, `ruff format` and rustfmt, under
+    /// the configs tangle writes, over the files whose formatting check reports.
+    ///
+    /// Only formatting is written: lint fixes, Biome's import sorting and Ruff's `I001` are not,
+    /// so `tangle check` can still report those afterwards. Files no tool formats (Markdown, JSON,
+    /// a git-ignored or `exclude`d file, a tracked file deleted from the working tree, one a cited
+    /// `<tool>/format` exemption covers) are left alone, and only a tool with a file to format is
+    /// fetched.
+    #[command(
+        after_help = "Unlike `tangle check [PATH]`, whose argument is the project root, the arguments here are \
+files and directories to format; the root is `--path`.\n\nExamples:\n  tangle format                  # every file check judges\n  tangle format src/app.ts lib/  # only these files, and the files under lib/"
+    )]
+    Format {
+        /// Files and directories to format, relative to the current directory (default: every
+        /// file `tangle check` judges for formatting).
+        paths: Vec<PathBuf>,
+        /// Project root.
+        #[arg(long, default_value = ".")]
+        path: PathBuf,
+        /// Config file (defaults to `<path>/tangle.toml` when present).
+        #[arg(long)]
+        config: Option<PathBuf>,
+    },
     /// The outside tools tangle fetches: list, fetch or verify them against its catalog.
     Tools {
         #[command(subcommand)]
@@ -117,59 +144,6 @@ enum Format {
     Sarif,
     Json,
 }
-
-fn languages() -> Vec<Box<dyn Language>> {
-    vec![
-        Box::new(tangle_lang_rust::RustLanguage),
-        Box::new(tangle_lang_typescript::TypeScriptLanguage),
-        Box::new(tangle_lang_python::PythonLanguage),
-    ]
-}
-
-/// The `--only` families, besides rule ids.
-const FAMILIES: [&str; 5] = ["graph", "unused", "shape", "declarative", "external"];
-
-/// Every rule plugin with the family `--only` selects it by. Declarative checks and the
-/// external tools come from the project's config and files, so they exist only when one is given.
-fn rules(
-    strict: bool,
-    project: Option<&Project>,
-    jobs: usize,
-    only: &[String],
-) -> Result<Vec<(&'static str, Box<dyn Rule>)>> {
-    let mut rules: Vec<(&'static str, Box<dyn Rule>)> = tangle_rules::default_rules()
-        .into_iter()
-        .map(|r| ("graph", r))
-        .collect();
-    if strict {
-        rules.push(("graph", Box::new(tangle_rules::UnresolvedImports)));
-    }
-    rules.push(("unused", Box::new(tangle_rules::Unused)));
-    rules.extend(tangle_shape::default_rules().into_iter().map(|r| ("shape", r)));
-    if let Some(project) = project {
-        let config = &project.config;
-        let mut builtin: Vec<&str> = rules.iter().flat_map(|(_, r)| r.rules()).map(|i| i.id).collect();
-        builtin.extend(META_RULES.iter().map(|i| i.id));
-        if !strict {
-            builtin.push(tangle_rules::unresolved::UNRESOLVED.id);
-        }
-        rules.push(("declarative", Box::new(tangle_declare::from_config(config, &builtin)?)));
-        rules.push((
-            "external",
-            Box::new(tangle_external::from_config(
-                config,
-                project.root(),
-                project.files(),
-                jobs,
-                only,
-            )?),
-        ));
-    }
-    Ok(rules)
-}
-
-/// Rule ids that are not plugins: exemption and baseline findings.
-const META_RULES: [RuleInfo; 3] = [exempt::UNCITED, exempt::UNUSED, baseline::RULE];
 
 fn main() -> ExitCode {
     match run(Cli::parse()) {
@@ -325,19 +299,18 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Tools { action } => tools::run(action),
+        Command::Format { paths, path, config } => format::run(&paths, &path, config.as_deref()),
         Command::Sync { path, config, check } => sync(&path, config.as_deref(), check, &lang_refs),
         Command::Rules => {
             let plugins = rules(true, None, 1, &[])?;
             let infos = plugins.iter().flat_map(|(_, r)| r.rules()).chain(META_RULES);
-            {
-                for info in infos {
-                    println!(
-                        "{:<20} {:<8} {}",
-                        info.id,
-                        format!("{:?}", info.default_severity).to_lowercase(),
-                        info.summary
-                    );
-                }
+            for info in infos {
+                println!(
+                    "{:<20} {:<8} {}",
+                    info.id,
+                    format!("{:?}", info.default_severity).to_lowercase(),
+                    info.summary
+                );
             }
             Ok(ExitCode::SUCCESS)
         }

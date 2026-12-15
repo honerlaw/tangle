@@ -1,7 +1,7 @@
 # Proposal: format-and-index-access
 
 **Date**: 2026-12-14
-**Status**: Draft
+**Status**: Shipped (2026-12-14) — as tangle 3.1.0
 
 ## Goal
 
@@ -43,15 +43,15 @@ tangle format [PATHS]... [--path <root>] [--config <file>]
   - Biome: workspace files (`Project::files()`: git `ls-files --cached --others --exclude-standard`, tracked-but-deleted files dropped, tangle `exclude` applied) with Biome's 8 extensions (`js jsx mjs cjs ts tsx mts cts`). So Markdown, JSON, CSS and everything else is never passed.
   - Ruff: workspace `.py` / `.pyi` files.
   - rustfmt: the files `cargo fmt --all --check -- --config-path <run config>` reports per rustfmt root (exactly the check job), kept only when they are workspace files.
-  - Minus every file a valid (cited) exemption of `<tool>/format` covers: a `[[exemptions]]` glob, or a valid inline `tangle: allow` / `allow-file` directive naming it in that file (the whole file is skipped — conservative). A new `tangle_core::exempt` function answers this from the same parsing and citation check `exempt::apply` uses.
+  - Minus every file a valid (cited) exemption of `<tool>/format` covers: a `[[exemptions]]` glob, or a valid inline `tangle: allow` / `allow-file` directive naming it in that file (the whole file is skipped — conservative). `tangle_core::exempt::file_exemptions` answers this with the same validity `exempt::apply` uses (a shared `inline_problem`: no rule, an unknown rule, or no cited reason invalidates a directive; an `[[exemptions]]` entry naming an unknown rule is the same error check raises). The CLI builds check's rule set once, in `crates/tangle-cli/src/plugins.rs` (moved out of `main.rs`, which also breaks a `tangle ↔ tangle::format` cycle), both to validate the config and to know which rule ids exist.
 - **PATHS:** each resolved against the current directory to a root-relative path. A file selects itself; a directory selects the workspace files under it; the candidates above are intersected with the selection. A named file that no tool would format is left untouched with one stderr note ("not formatted: `tangle check` does not judge its formatting"). A path that does not exist is an error (exit 2).
 - **Fetch only what is needed:** `catalog::ready(tool)` is called only for a tool with at least one file to format, so a Python-only run never fetches Biome. rustfmt runs from the repository's toolchain, as in check (verified the same way via `install::cargo`).
 - **Runs:**
   - Biome: `biome format --write --config-path=<run config> --no-errors-on-unmatched -- <files>` in 500-file chunks (E2BIG; same run config `check` uses).
   - Ruff: `ruff format --config <run config> -- <files>` in 2000-file chunks.
-  - rustfmt: per file, the file's text on stdin to `rustfmt --edition <E> --config-path <run config> --emit stdout`, written back when it differs — so a named `main.rs` never pulls in its `mod` children. The edition is cargo's, never re-derived from TOML: `cargo metadata --no-deps --format-version 1` per rustfmt root (cargo resolves `edition.workspace = true`, virtual workspaces and per-package editions), and a file takes the edition of the target whose `src_path` directory is its deepest ancestor (so `examples/`, `tests/`, `benches/` and custom `[[bin]] path` targets keep a target-level `edition`), falling back to the package whose manifest directory is its deepest ancestor. `cargo metadata` failing (an unparseable manifest) is a tool error: exit 2, as check's run error. A file under no package is not a rustfmt candidate (cargo fmt never reported it). An integration test pins that stdin `--emit stdout` output is the bare file (no header).
+  - rustfmt: per file, the file's text on stdin to `rustfmt --edition <E> --config-path <run config> --emit stdout`, written back when it differs — so a named `main.rs` never pulls in its `mod` children. The edition is cargo's, never re-derived from TOML: `cargo metadata --no-deps --format-version 1` per rustfmt root (cargo resolves `edition.workspace = true`, virtual workspaces and per-package editions), and a file takes the deepest package holding it, then that package's deepest target source directory (so `examples/`, `tests/` and custom `[[bin]] path` targets keep a target-level `edition`, and a root package's `build.rs` never lends its edition to a member's files), else the package's own. A `.rs` file under no Cargo package is left alone with a note. A file under no package is not a rustfmt candidate (cargo fmt never reported it). An integration test pins that stdin `--emit stdout` output is the bare file (no header).
   - The same environment scrub as check's hermetic jobs (`BIOME_*`, `RUFF_*`, `RUSTFLAGS`, …).
-- **Output / exit:** one `formatted <path>` line per file whose bytes changed, then `tangle: formatted N files (biome a, ruff b, rustfmt c)`; exit 0. A tool that fails (a syntax error it cannot format, a crash) has its output's tail reported and the run exits 2 after the other tools ran.
+- **Output / exit:** one `formatted <path>` line per file whose bytes changed, then `tangle: formatted N files (biome a, ruff b, rustfmt c)`; exit 0. Config errors are raised before anything is written. Everything else that goes wrong with a tool is a failure of the run, never its end: a fetch error, a missing cargo, a failing `cargo metadata`, a tool exiting non-zero, and `error` lines on `cargo fmt --check`'s stderr (a parse error beside another file's diff still exits 1 with a diff). The other tools run, every changed file is reported, and the exit code is 2.
 - **Docs:** clap help for the subcommand and every argument; README Usage block line, plus a "Formatting" subsection under Native linters stating the file set, exemptions, paths, fetch behaviour and what it does not do.
 
 ### Release
@@ -80,4 +80,9 @@ Changing tryanllm. Follow-up unit there (named in the final report, not started)
 
 ## Open Questions
 
-None blocking.
+None.
+
+## Follow-up (not started)
+
+A tryanllm unit: raise tangle to 3.1.0, replace `scripts/format.sh` with `tangle format`, and
+simplify `packages/config/src/load-env.ts` back to `env["KEY"]` reads.

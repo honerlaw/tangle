@@ -18,7 +18,6 @@ use crate::owned::{self, Form};
 use crate::tools::{Output, project_path};
 use crate::{biome, catalog, detect, install, ruff, rust};
 use anyhow::{Context, Result, anyhow, bail};
-use std::collections::BTreeMap;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -78,37 +77,59 @@ fn selected(selection: Option<&[PathBuf]>, rel: &Path) -> bool {
 ///
 /// # Errors
 ///
-/// When a tool's section is malformed, a tool cannot be fetched or located, or a config cannot
-/// be written. A tool that runs and fails is an [`Outcome::failures`] entry instead.
+/// When a tool's section is malformed, before anything is written. A tool that cannot be fetched
+/// or located, or that runs and fails, is an [`Outcome::failures`] entry instead, and the other
+/// tools still run.
 pub fn run(req: &Request<'_>) -> Result<Outcome> {
     let config = detect::resolve(req.config, req.root, req.files)?.config;
+    let tables = |tool: &str| config.external.get(tool);
+    // Every section is read before any file is written.
+    let biome_table = tables("biome").map(|t| biome::scope(t).map(|_| t)).transpose()?;
+    let ruff_table = tables("ruff").map(|t| ruff::scope(t).map(|_| t)).transpose()?;
+    let rustfmt = tables("rustfmt")
+        .map(|t| rust::rustfmt_scope(t).map(|scope| (t, scope)))
+        .transpose()?;
     let mut out = Outcome::default();
-    if let Some(table) = config.external.get("biome") {
-        biome::scope(table)?;
+    if let Some(table) = biome_table {
         let files = pick(req, "biome/format", is_biome);
         if !files.is_empty() {
-            format_biome(req, &config, table, &files, &mut out)?;
+            let r = format_biome(req, &config, table, &files, &mut out);
+            record(&mut out, "biome", r);
         }
     }
-    if let Some(table) = config.external.get("ruff") {
-        ruff::scope(table)?;
+    if let Some(table) = ruff_table {
         let files = pick(req, "ruff/format", is_python);
         if !files.is_empty() {
-            format_ruff(req, &config, table, &files, &mut out)?;
+            let r = format_ruff(req, &config, table, &files, &mut out);
+            record(&mut out, "ruff", r);
         }
     }
-    if let Some(table) = config.external.get("rustfmt") {
-        let scope = rust::rustfmt_scope(table)?;
-        // Nothing selected for rustfmt: cargo need not run.
-        if !pick(req, "rustfmt/format", is_rust).is_empty() {
-            let file = owned::run_config("rustfmt.toml", &rust::rustfmt_config(table, Form::Run)?)?;
-            for r in &scope {
-                rustfmt_root(req, r, &file, &mut out)?;
+    // The packages each rustfmt root holds, once read: a named file under none is left alone.
+    let mut packages: Option<Vec<PathBuf>> = None;
+    if let Some((table, scope)) = rustfmt
+        && !pick(req, "rustfmt/format", is_rust).is_empty()
+    {
+        match rust::rustfmt_config(table, Form::Run).and_then(|t| owned::run_config("rustfmt.toml", &t)) {
+            Ok(file) => {
+                for r in &scope {
+                    let result = rustfmt_root(req, r, &file, &mut out).map(|held| {
+                        packages.get_or_insert_with(Vec::new).extend(held);
+                    });
+                    record(&mut out, "rustfmt", result);
+                }
             }
+            Err(e) => record(&mut out, "rustfmt", Err(e)),
         }
     }
-    out.left_alone = named_but_left_alone(req, &config);
+    out.left_alone = named_but_left_alone(req, &config, packages.as_deref());
     Ok(out)
+}
+
+/// A tool's error, as a failure of the run rather than its end.
+fn record(out: &mut Outcome, tool: &str, result: Result<()>) {
+    if let Err(e) = result {
+        out.failures.push(format!("{tool}: {e:#}"));
+    }
 }
 
 /// The workspace files of one kind a run selects, less those a cited exemption of `rule` covers.
@@ -162,18 +183,19 @@ fn format_ruff(
     batch(req.root, "ruff", &program, &head, files, 2000, out)
 }
 
-/// Each named file `tangle format` leaves alone, with why.
-fn named_but_left_alone(req: &Request<'_>, config: &Config) -> Vec<(PathBuf, String)> {
+/// Each named file `tangle format` leaves alone, with why. `packages` holds the Cargo package
+/// directories under the rustfmt roots, when they were read.
+fn named_but_left_alone(req: &Request<'_>, config: &Config, packages: Option<&[PathBuf]>) -> Vec<(PathBuf, String)> {
     req.selection
         .unwrap_or_default()
         .iter()
         .filter(|p| req.root.join(p).is_file())
-        .filter_map(|p| left_alone(req, config, p).map(|why| (p.clone(), why)))
+        .filter_map(|p| left_alone(req, config, packages, p).map(|why| (p.clone(), why)))
         .collect()
 }
 
 /// Why a named file is not one `tangle format` formats, or `None` when it is.
-fn left_alone(req: &Request<'_>, config: &Config, rel: &Path) -> Option<String> {
+fn left_alone(req: &Request<'_>, config: &Config, packages: Option<&[PathBuf]>, rel: &Path) -> Option<String> {
     let tool = if is_biome(rel) {
         "biome"
     } else if is_python(rel) {
@@ -190,9 +212,11 @@ fn left_alone(req: &Request<'_>, config: &Config, rel: &Path) -> Option<String> 
         return Some(format!("{tool} is not enabled"));
     }
     let rule = format!("{tool}/format");
-    req.exemptions
-        .covers(&rule, rel)
-        .then(|| format!("a cited exemption of `{rule}` covers it"))
+    if req.exemptions.covers(&rule, rel) {
+        return Some(format!("a cited exemption of `{rule}` covers it"));
+    }
+    (tool == "rustfmt" && packages.is_some_and(|held| !held.iter().any(|d| rel.starts_with(d))))
+        .then(|| "no Cargo package under a rustfmt root holds it, so `cargo fmt` never reaches it".into())
 }
 
 /// Run `program head… -- chunk` over `files` in chunks, recording which files changed.
@@ -234,7 +258,8 @@ fn batch(
 }
 
 /// One rustfmt root: the files `cargo fmt --check` reports, each formatted through stdin.
-fn rustfmt_root(req: &Request<'_>, rel_root: &str, config_file: &Path, out: &mut Outcome) -> Result<()> {
+/// Returns the package directories the root holds.
+fn rustfmt_root(req: &Request<'_>, rel_root: &str, config_file: &Path, out: &mut Outcome) -> Result<Vec<PathBuf>> {
     let cwd = crate::tools::dir(req.root, "rustfmt", rel_root)?;
     let found = install::cargo(req.root, &cwd, "fmt")?;
     let config_path = config_file.to_string_lossy().into_owned();
@@ -256,6 +281,15 @@ fn rustfmt_root(req: &Request<'_>, rel_root: &str, config_file: &Path, out: &mut
         cwd: &cwd,
         root: req.root,
     })?;
+    // A file rustfmt cannot parse prints an error and no diff; with another file's diff beside
+    // it, the exit code alone does not show it.
+    if stderr.lines().any(|l| l.starts_with("error")) {
+        out.failures.push(format!(
+            "rustfmt: cargo fmt --check in {rel_root}: {}",
+            crate::tools::tail(&stderr, "")
+        ));
+    }
+    let editions = Editions::read(&cwd, req.root)?;
     let mut files: Vec<PathBuf> = raws
         .into_iter()
         .map(|r| r.file)
@@ -267,19 +301,19 @@ fn rustfmt_root(req: &Request<'_>, rel_root: &str, config_file: &Path, out: &mut
         .collect();
     files.sort();
     files.dedup();
-    if files.is_empty() {
-        return Ok(());
-    }
-    let editions = Editions::read(&cwd, req.root)?;
     for f in files {
-        let edition = editions.of(&f);
+        let Some(edition) = editions.of(&f) else {
+            out.failures
+                .push(format!("rustfmt {}: no Cargo package holds it", f.display()));
+            continue;
+        };
         match rustfmt_file(&req.root.join(&f), &cwd, edition, &config_path) {
             Ok(true) => out.formatted.push(("rustfmt", f)),
             Ok(false) => {}
             Err(e) => out.failures.push(format!("rustfmt {}: {e:#}", f.display())),
         }
     }
-    Ok(())
+    Ok(editions.packages.into_iter().map(|p| p.dir).collect())
 }
 
 /// Format one file through stdin; whether it changed.
@@ -317,11 +351,17 @@ fn rustfmt_file(path: &Path, cwd: &Path, edition: &str, config_path: &str) -> Re
     Ok(true)
 }
 
-/// Each target's and package's edition, as cargo resolves it (`edition.workspace = true`,
-/// virtual workspaces, a target's own `edition`), keyed by project-relative directory.
+/// One Cargo package: its directory and edition, and each target's source directory and edition,
+/// as cargo resolves them (`edition.workspace = true`, virtual workspaces, a target's own
+/// `edition`). Directories are project-relative.
+struct Package {
+    dir: PathBuf,
+    edition: String,
+    targets: Vec<(PathBuf, String)>,
+}
+
 struct Editions {
-    targets: BTreeMap<PathBuf, String>,
-    packages: BTreeMap<PathBuf, String>,
+    packages: Vec<Package>,
 }
 
 impl Editions {
@@ -340,36 +380,51 @@ impl Editions {
             );
         }
         let meta: serde_json::Value = serde_json::from_slice(&run.stdout).context("cargo metadata printed no JSON")?;
+        Ok(Self::from_metadata(&meta, cwd, root))
+    }
+
+    fn from_metadata(meta: &serde_json::Value, cwd: &Path, root: &Path) -> Self {
         let dir_of = |file: &str| -> PathBuf {
             project_path(file, cwd, root)
                 .parent()
                 .map(Path::to_path_buf)
                 .unwrap_or_default()
         };
-        let mut targets = BTreeMap::new();
-        let mut packages = BTreeMap::new();
-        for p in meta["packages"].as_array().into_iter().flatten() {
-            if let (Some(m), Some(e)) = (p["manifest_path"].as_str(), p["edition"].as_str()) {
-                packages.insert(dir_of(m), e.to_string());
-            }
-            for t in p["targets"].as_array().into_iter().flatten() {
-                if let (Some(s), Some(e)) = (t["src_path"].as_str(), t["edition"].as_str()) {
-                    targets.entry(dir_of(s)).or_insert_with(|| e.to_string());
-                }
-            }
-        }
-        Ok(Self { targets, packages })
+        let packages = meta["packages"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|p| {
+                Some(Package {
+                    dir: dir_of(p["manifest_path"].as_str()?),
+                    edition: p["edition"].as_str()?.to_string(),
+                    targets: p["targets"]
+                        .as_array()
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|t| Some((dir_of(t["src_path"].as_str()?), t["edition"].as_str()?.to_string())))
+                        .collect(),
+                })
+            })
+            .collect();
+        Self { packages }
     }
 
-    /// The edition of the target whose source directory is `rel`'s deepest ancestor, else the
-    /// package's, else Cargo's default.
-    fn of(&self, rel: &Path) -> &str {
-        fn deepest<'m>(map: &'m BTreeMap<PathBuf, String>, rel: &Path) -> Option<&'m String> {
-            rel.ancestors().skip(1).find_map(|a| map.get(a))
-        }
-        deepest(&self.targets, rel)
-            .or_else(|| deepest(&self.packages, rel))
-            .map_or("2015", String::as_str)
+    /// The edition cargo gives `rel`: of the package whose directory is its deepest ancestor, the
+    /// target whose source directory is the deepest ancestor, else the package's own. `None` when
+    /// no package holds it.
+    fn of(&self, rel: &Path) -> Option<&str> {
+        let package = self
+            .packages
+            .iter()
+            .filter(|p| rel.starts_with(&p.dir))
+            .max_by_key(|p| p.dir.components().count())?;
+        let target = package
+            .targets
+            .iter()
+            .filter(|(d, _)| rel.starts_with(d) && d.starts_with(&package.dir))
+            .max_by_key(|(d, _)| d.components().count());
+        Some(target.map_or(package.edition.as_str(), |(_, e)| e.as_str()))
     }
 }
 
@@ -389,18 +444,22 @@ mod tests {
     }
 
     #[test]
-    fn a_file_takes_its_targets_edition_before_its_packages() {
-        let e = Editions {
-            targets: [
-                (PathBuf::from("app/src"), "2024".to_string()),
-                (PathBuf::from("app/examples"), "2021".to_string()),
-            ]
-            .into(),
-            packages: [(PathBuf::from("app"), "2024".to_string())].into(),
-        };
-        assert_eq!(e.of(Path::new("app/src/deep/mod.rs")), "2024");
-        assert_eq!(e.of(Path::new("app/examples/demo.rs")), "2021");
-        assert_eq!(e.of(Path::new("app/build.rs")), "2024");
-        assert_eq!(e.of(Path::new("loose.rs")), "2015");
+    fn a_file_takes_its_own_packages_target_edition() {
+        let root = Path::new("/r");
+        let meta = serde_json::json!({ "packages": [
+            { "manifest_path": "/r/Cargo.toml", "edition": "2021",
+              "targets": [{ "src_path": "/r/build.rs", "edition": "2021" }, { "src_path": "/r/src/main.rs", "edition": "2021" }] },
+            { "manifest_path": "/r/crates/foo/Cargo.toml", "edition": "2024",
+              "targets": [{ "src_path": "/r/crates/foo/src/lib.rs", "edition": "2024" },
+                          { "src_path": "/r/crates/foo/examples/demo.rs", "edition": "2018" }] },
+        ]});
+        let e = Editions::from_metadata(&meta, root, root);
+        assert_eq!(e.of(Path::new("src/deep/mod.rs")), Some("2021"));
+        // A shallower target of another package (the root's build.rs) does not win.
+        assert_eq!(e.of(Path::new("crates/foo/gen/out.rs")), Some("2024"));
+        assert_eq!(e.of(Path::new("crates/foo/src/a/b.rs")), Some("2024"));
+        assert_eq!(e.of(Path::new("crates/foo/examples/demo.rs")), Some("2018"));
+        let loose = Editions::from_metadata(&serde_json::json!({ "packages": [] }), root, root);
+        assert_eq!(loose.of(Path::new("scripts/gen.rs")), None);
     }
 }

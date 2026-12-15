@@ -720,10 +720,16 @@ language's linters.
 
 ### Upgrading to 3.1
 
-3.1 adds `tangle format` and turns Biome's `useLiteralKeys` off wherever tsc runs. A
-repository whose baseline holds `biome/lint/complexity/useLiteralKeys` entries sees them
-reported as stale: run `tangle baseline --lower` once. Code that destructured an object to
-get past both rules (`const { DATABASE_URL: url } = process.env`) can read `env["KEY"]` again.
+3.1 adds `tangle format` and turns Biome's `useLiteralKeys` off wherever tsc runs. Where tsc
+runs:
+
+1. A baseline holding `biome/lint/complexity/useLiteralKeys` entries reports them as stale: run
+   `tangle baseline --lower` once.
+2. An `[[exemptions]]` entry or inline `tangle: allow` for that rule now exempts nothing and is a
+   `suppression-unused` finding: remove it.
+
+Code that destructured an object to get past both rules
+(`const { DATABASE_URL: url } = process.env`) can read `env["KEY"]` again.
 
 ### Outside linters
 

@@ -334,6 +334,14 @@ fn tsc_and_biome_never_both_reject_an_index_signature_read() {
     // The flag is still forced: the dotted read is tsc's TS4111.
     assert!(has(&found, "tsc/TS4111", "dot.ts"), "{found:#?}\n{stderr}");
     assert!(!found.iter().any(|(r, _, _)| r == literal_keys), "{found:#?}");
+    // Whatever `--only` selects: Biome alone still runs the config that knows tsc runs.
+    let (found, _, stderr) = check(&dir, "biome");
+    assert!(!found.iter().any(|(r, _, _)| r == literal_keys), "{found:#?}\n{stderr}");
+    // And editors get the same: the synced biome.jsonc has the rule off.
+    let out = tangle(&dir, &["sync"]);
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let synced = std::fs::read_to_string(dir.join("biome.jsonc")).unwrap();
+    assert!(synced.contains("\"useLiteralKeys\": \"off\""), "{synced}");
 
     // Without tsc there is no contradiction, and Biome keeps the rule.
     let js = project(

@@ -100,6 +100,11 @@ const UGLY_PY: &str = "x = {'a':1}\n";
 const README: &str = "#   Title\n\n*   item\n";
 const JSON: &str = "{\"a\":1,   \"b\":[1,2]}\n";
 const INLINE: &str = "// tangle: allow-file biome/format permanent: generated code keeps its generator's layout (.minerva/knowledge/k.md)\nexport const c = {d:1};\n";
+/// A line-scoped directive: the whole file is left alone, since a writer cannot change only the
+/// lines around it.
+const LINE: &str = "// tangle: allow biome/format permanent: generated code keeps its generator's layout (.minerva/knowledge/k.md)\nexport const e = {f:1};\n";
+/// A directive naming an unknown rule exempts nothing in `tangle check`, so nothing here either.
+const BOGUS: &str = "// tangle: allow-file biome/format, no-such-rule permanent: generated code keeps its layout (.minerva/knowledge/k.md)\nexport const g = {h:1};\n";
 
 /// A git repository with unformatted TypeScript and Python, files check never formats, two
 /// exempted files and a tracked file deleted from the working tree.
@@ -118,6 +123,8 @@ fn web_project(name: &str) -> PathBuf {
             ("data.json", JSON),
             ("gen/skip.ts", UGLY_TS),
             ("inline.ts", INLINE),
+            ("line.ts", LINE),
+            ("bogus.ts", BOGUS),
             ("deleted.ts", UGLY_TS),
         ],
     );
@@ -150,11 +157,13 @@ fn format_writes_what_check_judges_and_nothing_else() {
     assert_eq!(read(&dir, "data.json"), JSON);
     assert_eq!(read(&dir, "gen/skip.ts"), UGLY_TS);
     assert_eq!(read(&dir, "inline.ts"), INLINE);
+    assert_eq!(read(&dir, "line.ts"), LINE);
+    assert_ne!(read(&dir, "bogus.ts"), BOGUS);
     // The tracked file deleted from the working tree is neither an error nor recreated.
     assert!(!dir.join("deleted.ts").exists());
     assert_eq!(format_findings(&dir, "biome,ruff"), Vec::<(String, String)>::new());
     assert!(
-        stdout.contains("tangle: formatted 4 files (biome 3, ruff 1)"),
+        stdout.contains("tangle: formatted 5 files (biome 4, ruff 1)"),
         "{stdout}"
     );
 }
@@ -188,6 +197,34 @@ fn named_paths_format_only_themselves() {
 
     let out = tangle(&dir, &["format", "missing.ts"], &[]);
     assert_eq!(out.status.code(), Some(2));
+    let out = tangle(&dir, &["format", ".."], &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("is outside the project root"), "{stderr}");
+}
+
+#[test]
+fn a_file_a_tool_cannot_parse_fails_the_run_after_the_rest_is_formatted() {
+    if !fetch_tests() {
+        return;
+    }
+    let dir = fresh(
+        "format-broken",
+        &[
+            ("tangle.toml", "[external.ruff]\n"),
+            ("good.py", UGLY_PY),
+            ("broken.py", "def f(:\n"),
+        ],
+    );
+    let out = tangle(&dir, &["format"], &[]);
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert_eq!(out.status.code(), Some(2), "{stdout}\n{stderr}");
+    assert!(stdout.contains("formatted good.py"), "{stdout}");
+    assert!(stderr.contains("tangle: error: ruff format exited"), "{stderr}");
+    assert_eq!(read(&dir, "broken.py"), "def f(:\n");
 }
 
 #[test]
@@ -286,4 +323,45 @@ fn rustfmt_formats_with_cargos_edition_and_only_the_named_file() {
     assert_eq!(read(&dir, "notes.md"), README);
     // What format wrote is what check accepts: cargo's edition, tangle's config.
     assert_eq!(format_findings(&dir, "rustfmt"), Vec::<(String, String)>::new());
+    // A Rust file under no Cargo package is one `cargo fmt` never reaches.
+    write(&dir, &[("scripts/gen.rs", CHILD)]);
+    write(&dir, &[("app/src/main.rs", MAIN)]);
+    let out = tangle(&dir, &["format", "scripts/gen.rs", "app/src/main.rs"], &[]);
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(0), "{stderr}");
+    assert!(
+        stderr.contains("left scripts/gen.rs alone: no Cargo package"),
+        "{stderr}"
+    );
+    assert_eq!(read(&dir, "scripts/gen.rs"), CHILD);
+}
+
+#[test]
+fn a_rust_file_rustfmt_cannot_parse_fails_the_run() {
+    if !cargo_fmt() {
+        return;
+    }
+    let package = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n");
+    let (a, b) = (package("a"), package("b"));
+    let dir = fresh(
+        "format-rust-broken",
+        &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"a\", \"b\"]\nresolver = \"2\"\n",
+            ),
+            ("a/Cargo.toml", &a),
+            ("a/src/lib.rs", "pub fn f( {\n"),
+            ("b/Cargo.toml", &b),
+            ("b/src/lib.rs", CHILD),
+        ],
+    );
+    let out = tangle(&dir, &["format"], &[]);
+    let (stdout, stderr) = (
+        String::from_utf8_lossy(&out.stdout),
+        String::from_utf8_lossy(&out.stderr),
+    );
+    assert_eq!(out.status.code(), Some(2), "{stdout}\n{stderr}");
+    assert!(stdout.contains("formatted b/src/lib.rs"), "{stdout}");
+    assert!(stderr.contains("tangle: error: rustfmt"), "{stderr}");
 }

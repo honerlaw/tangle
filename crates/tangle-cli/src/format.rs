@@ -3,7 +3,7 @@
 use anyhow::{Context, Result, anyhow};
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use tangle_core::Project;
+use tangle_core::{Project, RuleInfo, covered};
 use tangle_external::format::{FORMATTERS, Outcome, Request};
 
 /// `tangle format`: write what Biome, `ruff format` and rustfmt would change, over the files
@@ -11,11 +11,16 @@ use tangle_external::format::{FORMATTERS, Outcome, Request};
 pub fn run(paths: &[PathBuf], path: &Path, config: Option<&Path>) -> Result<ExitCode> {
     let project = Project::open(path, config)?;
     let root = project.root();
-    // Validates each `[external.<tool>]` table, as `tangle check` would.
-    tangle_external::from_config(&project.config, root, project.files(), 1, &[])?;
+    // Every rule `tangle check` would run: building them validates the config as check does, and
+    // an exemption counts only when its rules exist, as in check.
+    let every: Vec<RuleInfo> = crate::plugins::rules(true, Some(&project), 1, &[])?
+        .iter()
+        .flat_map(|(_, r)| r.rules())
+        .chain(crate::plugins::META_RULES)
+        .collect();
     let selection = selection(paths, root)?;
     let rules: Vec<&str> = FORMATTERS.iter().map(|(_, r)| *r).collect();
-    let exemptions = tangle_core::exempt::file_exemptions(&project, &rules)?;
+    let exemptions = tangle_core::exempt::file_exemptions(&project, &rules, &|id| covered(&every, id))?;
     let outcome = tangle_external::format::run(&Request {
         root,
         config: &project.config,
@@ -63,7 +68,8 @@ fn report(outcome: &Outcome) -> ExitCode {
     } else {
         format!(" ({})", counts.join(", "))
     };
-    println!("tangle: formatted {} files{by}", outcome.formatted.len());
+    let n = outcome.formatted.len();
+    println!("tangle: formatted {n} {}{by}", if n == 1 { "file" } else { "files" });
     for f in &outcome.failures {
         eprintln!("tangle: error: {f}");
     }

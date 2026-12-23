@@ -160,6 +160,7 @@ Every commit subject on the branch is `docs:`, `ci:` or `chore:` with no `BREAKI
 10. **README.** Its diff is one added link to the site; `python3 scripts/set-version.py 99.0.0-rc.1` still succeeds on the result.
 11. **No release.** Every commit subject on the branch starts with `docs:`, `ci:` or `chore:`, and no commit message has a `BREAKING CHANGE:` footer. (The pull request title is covered by "Release effect": it cannot be checked before the pull request exists.)
 12. **Configuration and the other pages are not stubs.** The Configuration page names every top-level key and table that `Config` in `crates/tangle-core/src/config.rs` deserializes. Every page holds each item its row in the Pages table names.
+13. **The docs-sync skill** (added at the user's request, 2026-12-23). `.claude/skills/docs-sync/SKILL.md` exists with `name` and `description` frontmatter, says to run after any code change, and every repository path it names exists. `CLAUDE.md` tells an agent to run it after any code change and before committing.
 
 ## Open Questions
 

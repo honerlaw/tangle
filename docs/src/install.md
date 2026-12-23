@@ -5,7 +5,7 @@ Every release is hosted on the repository's
 registry, no account, no token. Pin tangle by version and checksum through a lockfile the
 repository already trusts.
 
-The snippets below write `<version>` where a release number goes (`3.1.0`, say). The
+The snippets below write `<version>` where a release number goes. The
 [latest release](https://github.com/honerlaw/tangle/releases/latest) names the current one, and
 the README's [Install section](https://github.com/honerlaw/tangle#install) always carries the
 same snippets with the latest version filled in.

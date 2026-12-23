@@ -192,13 +192,15 @@ read.
 
 - a config file `tangle sync` did not write, or one that differs from what it writes;
 - a repository dependency on `ruff`, `ty` or `@biomejs/biome` locked at another version than
-  tangle's.
+  tangle's;
+- an `exclude` glob or an exemption that a tool's synced config cannot express, so an editor
+  still lints or shows what it covers.
 
 ### `external-coverage`
 
 Once any tool is enabled, detected or configured, `external-coverage` reports a source file no
-enabled tool covers: a `.rs` file outside every Cargo workspace root, or a `.ts` file outside
-every tsc project when Biome is switched off.
+enabled tool covers: a `.rs` file outside every Cargo workspace root, for example. A tool
+switched off with a cited reason still counts as covering its files.
 
 Terraform files, Dockerfiles, workflows and shell scripts are judged only when `tangle.toml`
 has an `[external]` section. See [Outside linters](outside.md#external-coverage).

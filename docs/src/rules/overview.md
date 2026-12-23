@@ -17,7 +17,7 @@ finding is `<tool>/<check>`, such as `eslint/no-console` or `ruff/F401`.
 | `layers` | graph | error, once layers are declared | An import from a lower layer into a higher one |
 | `banned-edges` | graph | error, once bans are declared | An import, or a chain of imports, matching a declared ban |
 | `independence` | graph | error, once groups are declared | A chain of imports between two members of an independence group |
-| `unresolved-import` | graph | error, under `--strict` only | An import tangle could not resolve |
+| `unresolved-import` | graph | error, under `--strict` or when `--only` names it | An import tangle could not resolve |
 | `one-export` | shape | off until configured | A file exporting more functions than `max` |
 | `file-length` | shape | off until configured | A file longer than the limit its glob sets |
 | `copied-code` | shape | off until configured | Copied tokens between two files, or inside one |
@@ -32,7 +32,8 @@ finding is `<tool>/<check>`, such as `eslint/no-console` or `ruff/F401`.
 | `suppression-unused` | meta | error | An exemption that exempts no finding |
 | `baseline` | meta | error | A baseline entry above what is measured, or a ceiling that differs from its entries' total |
 
-`tangle rules` prints the built-in rules with their default severities.
+`tangle rules` prints these with their default severities, except `external-config` and
+`external-coverage`, which exist only once a project's linters are assembled.
 
 Where each is explained:
 
@@ -88,11 +89,16 @@ A linter's findings take exemptions and baseline entries like any other finding.
 
 ## Severity
 
-Any built-in rule's severity can be changed, or the rule turned off:
+A rule of the graph, unused or shape family takes a `[rules.<id>]` section, where its
+severity can be changed or the rule turned off:
 
 ```toml
 [rules.cycle-type-only]
 severity = "warning"   # error | warning | note | off
 ```
+
+The other rules take no `[rules.<id>]` section: a section for `baseline`, `suppression-uncited`,
+`suppression-unused`, `external-config` or `external-coverage` is an unknown-rule error. A
+declarative check sets `severity` in its own `[[checks]]` entry.
 
 Only error-level findings make `tangle check` exit `1`.

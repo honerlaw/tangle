@@ -29,7 +29,8 @@ message = "a log call never passes host, which the log pipeline reserves"
 forbid = { files = "src/**/*.py", pattern = "$R.$M($$$ARGS)", where = { R = '(?i)log', M = '^(info|warning|error)$', ARGS = '(?:^|,\s*)host\s*=' } }
 ```
 
-Every check takes `id`, `kind` and `message`, and optionally `severity`.
+Every check takes `id`, `kind` and `message`, and optionally `severity`. The `message` says
+what the check holds, in at least three words.
 
 ## Kinds
 
@@ -102,16 +103,19 @@ concatenated.
 Floors keep a drifted selector from passing quietly.
 
 - Every `files` entry must match a file.
-- Every selector must find at least `min` items (default 1).
+- A selector must find at least `min` items (default 1). The exception is a `pattern` check's
+  `forbid`, and its `require` without `matches`: finding nothing is what those two test, so
+  they hold only the `files` floor. A `min` on such a `require` is a config error.
 
-Either one failing is a run error (exit `2`), not a pass. A check whose files were renamed
+A floor that fails is a run error (exit `2`), not a pass. A check whose files were renamed
 therefore stops the run instead of checking nothing.
 
 ## An example from tangle's own repository
 
 tangle uses three `coverage` checks to keep this site complete: every rule id, every tool name
 and every check kind in its source must be mentioned in these pages. Adding a rule without
-documenting it fails `tangle check`.
+documenting it fails `tangle check`. A fourth check, of kind `parity`, holds the site's table
+of contents to the pages on disk.
 
 ```toml
 [[checks]]

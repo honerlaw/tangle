@@ -20,8 +20,16 @@ Everything after this step works on that one file list.
 
 - The built-in rule plugins are created: the import-graph rules, unused code and file shape.
 - The declarative checks are built from the `[[checks]]` entries, and the linters from the
-  `[external.<tool>]` sections. Their config is validated here, so a malformed check or tool
-  section stops the run before any rule runs.
+  `[external.<tool>]` sections.
+- Config is read while the rules are assembled, so some mistakes stop the run here, before any
+  rule runs:
+  - an unknown tool name;
+  - a malformed `enabled` or `reason`;
+  - a malformed `[[checks]]` entry (its id, kind, message or the shape of its selectors);
+  - whatever a tool's own section reader rejects at this point (Ruff's and Biome's `format`
+    and `rule-options` keys, for example).
+
+  This step is not a full validation of the config. Step 5 finds the rest.
 - [Language detection](linters/native.md#detection) is applied here: the native linters for the
   languages the file list holds are added, whether or not a section names them.
 
@@ -41,7 +49,8 @@ key is an error, even for a rule turned `off`.
 
 The plugins run one after another, in this order:
 
-1. the import-graph rules (and `unresolved-import` under `--strict`);
+1. the import-graph rules (and `unresolved-import` under `--strict`, or when `--only` names
+   it);
 2. unused code;
 3. file shape;
 4. the declarative checks;
@@ -64,6 +73,12 @@ Two things happen on demand inside this step:
   planned, a catalog tool that is not yet in tangle's cache is fetched and verified against the
   catalog before it runs. See [Outside linters](linters/outside.md).
 
+- **Some config mistakes are found only now**, when the check or tool that reads the value
+  runs: a `files` check's globs, every floor, rustfmt's style keys and clippy's rule-option
+  keys, squawk's `paths`, tsc's `projects`, kustomize's render settings. Such a mistake is
+  reported after the earlier plugins ran. It is not reported at all in a run that never reads
+  the value: `tangle check --only graph`, for example, runs no check and plans no tool.
+
 Findings of rules `--only` left out are dropped, and the rest are sorted by file, position and
 rule id.
 
@@ -83,7 +98,9 @@ See [Exemptions](exemptions.md).
 - Only the entries of rules that ran are held.
 - Findings the baseline accepts are removed. What is left is **new** or **worsened**.
 - Under the exact ratchet, an entry above what is measured is **stale** and becomes a
-  `baseline` finding. So does a `[baseline.ceiling]` that differs from its entries' total.
+  `baseline` finding.
+- Under either ratchet, a `[baseline.ceiling]` that differs from its entries' total is a
+  `baseline` finding.
 
 See [Baselines](baselines.md).
 
@@ -175,5 +192,5 @@ script), may use the network in ways tangle does not control.
 - `tangle baseline` runs steps 1 to 6 and writes the findings to the baseline file instead of
   reporting them.
 - `tangle metrics` and `tangle graph` run step 1 and build the import graph, then print it.
-- `tangle sync` runs step 1, validates the `[external.<tool>]` sections and writes config files.
+- `tangle sync` runs step 1, assembles the linters as step 2 does and writes config files.
 - `tangle format` is described on the [Formatting](linters/formatting.md) page.

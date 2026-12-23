@@ -40,7 +40,9 @@ it; `tests = []` counts every importer toward fan-in. The same list tells the
 
 ## `[rules.<id>]`
 
-Every built-in rule takes `severity`:
+Every rule of the graph, unused and shape families takes a section, and every such section
+takes `severity`. The meta rules and the `external-*` rules take no section: naming one is an
+unknown-rule error.
 
 ```toml
 [rules.cycle-type-only]

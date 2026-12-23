@@ -107,9 +107,9 @@ Both are configured in `tangle.toml` and described on the [Import bans](import-b
 
 ## Unresolved imports
 
-`unresolved-import` reports an import tangle could not resolve to a module. It runs only
-under `tangle check --strict` (or `tangle baseline --strict`). Without `--strict`, an
-unresolved import adds no edge and is not a finding.
+`unresolved-import` reports an import tangle could not resolve to a module. It runs under
+`tangle check --strict` (or `tangle baseline --strict`), and when `--only` names it. Otherwise
+an unresolved import adds no edge and is not a finding.
 
 ## Globs
 

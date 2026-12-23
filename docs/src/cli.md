@@ -16,7 +16,7 @@ tangle rules                 # list rules
 tangle tools list            # outside tools: pinned version and cache state
 tangle tools fetch           # fetch the tools tangle.toml enables (--all for every one)
 tangle tools verify          # hash every cached tool against the catalog; exit 1 on a mismatch
-tangle sync                  # write Ruff's, ty's and Biome's configs for editors (--check: exit 1 on drift)
+tangle sync                  # write the owned tools' configs for editors (--check: exit 1 on drift)
 tangle format                # write what Biome, ruff format and rustfmt would change
 tangle format src/app.ts lib/   # only these files, and the files under lib/
 ```
@@ -100,8 +100,9 @@ kind. Takes `--config`.
 
 ## `tangle rules`
 
-List the built-in rules: id, default severity and a one-line summary. Declarative checks and
-linter findings are not listed, because they come from a project's config and files.
+List the built-in rules: id, default severity and a one-line summary. Declarative checks,
+linter findings and the two rules about linters (`external-config`, `external-coverage`) are
+not listed, because they come from a project's config and files.
 
 ## `tangle tools`
 

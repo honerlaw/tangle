@@ -30,8 +30,9 @@ Commit the synced files.
 
 ## Pointing the editor at the same binary
 
-Point the editor extension at the binary `tangle tools list` shows, so the editor runs the
-version tangle pins.
+Point the editor extension at the copy of the tool in tangle's cache, so the editor runs the
+version tangle pins. `tangle tools list` prints the cache directory and each tool's pinned
+version.
 
 ## Rust
 

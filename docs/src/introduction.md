@@ -20,9 +20,9 @@ Every finding ends in one of three places:
 | File shape | Too many exports in a file, files that are too long, copied code, functions whose cognitive complexity is too high | [File shape](rules/file-shape.md) |
 | Unused code | Unused files, unused exports, unused npm dependencies, undeclared npm dependencies | [Unused code](rules/unused-code.md) |
 | Declarative checks | Conventions you state in `tangle.toml`: values that must agree across files, code patterns, coverage lists, required and forbidden files | [Declarative checks](rules/declarative-checks.md) |
-| Native linters | What Ruff, ty, Biome, ESLint, tsc, rustfmt and clippy report, with every stable rule on | [Native linters](linters/native.md), [Formatting](linters/formatting.md) |
+| Native linters | What Ruff, ty, Biome, ESLint, tsc, rustfmt and clippy report, with every stable rule on; tool configs that drifted; source files no tool covers | [Native linters](linters/native.md), [Formatting](linters/formatting.md) |
 | Outside linters | Problems in workflows, shell scripts, Dockerfiles, Terraform, Kubernetes manifests, Postgres migrations, dependencies and secrets | [Outside linters](linters/outside.md) |
-| Meta | Exemptions that cite nothing or exempt nothing, baseline entries above what is measured, tool configs that drifted, files no tool covers | [Rules overview](rules/overview.md) |
+| Meta | Exemptions that cite nothing or exempt nothing, baseline entries above what is measured | [Rules overview](rules/overview.md) |
 
 The [rules overview](rules/overview.md) lists every rule id with its default.
 

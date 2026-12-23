@@ -34,6 +34,15 @@ max_width = 120
 
 [external.trufflehog]
 
+# release.yml puts LICENSE in each tarball only when the checked-out tag has one (older tags
+# do not), so a renamed or deleted LICENSE would ship tarballs without it and fail nothing
+# there. It is held here instead.
+[[checks]]
+id = "license-is-at-the-root"
+kind = "files"
+message = "LICENSE sits at the repository root: release.yml and scripts/package.py ship it in every package"
+require = ["LICENSE"]
+
 [[exemptions]]
 rule = "trufflehog/SentryToken"
 path = "crates/tangle-external/catalog/checkov-*.txt"

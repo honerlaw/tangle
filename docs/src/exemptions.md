@@ -50,12 +50,12 @@ A native linter's own suppressions are held to the same rule when tangle runs th
 | Tool | Directives |
 |---|---|
 | ESLint | `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line` |
-| Biome | `biome-ignore`, `biome-ignore-all`, `biome-ignore-start` |
+| Biome | `biome-ignore`, `biome-ignore-all`, `biome-ignore-start`, `biome-ignore-end` |
 | tsc | `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck` |
 | Ruff | `# noqa`, `# ruff: noqa`, `# flake8: noqa` |
 | ty | `# type: ignore`, `# ty: ignore` |
 | clippy | `#[allow(…)]`, `#[expect(…)]`, and their `#![…]` forms |
-| rustfmt | `#[rustfmt::skip]` |
+| rustfmt | `#[rustfmt::skip]`, `#![rustfmt::skip]` |
 
 The rest of the line says `permanent:` and cites a record, or the directive is a
 `suppression-uncited` finding:

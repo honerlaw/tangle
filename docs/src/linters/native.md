@@ -33,7 +33,8 @@ No section is needed to turn these on: tangle runs each language's linters on wh
 | `.py` / `.pyi` files | Ruff over every Python file; ty once per `pyproject.toml` project, or at the root when there is none |
 | `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` files | Biome over every such file; tsc once per `tsconfig.json` under a `package.json` that declares `typescript`. A solution-style one (`"files": []`, no `include`) gives way to the projects its `references` name (Vite's `tsconfig.app.json` and `tsconfig.node.json`) |
 
-ESLint is not detected: it runs when an `[external.eslint]` section names its roots.
+ESLint is not detected: it runs when an `[external.eslint]` section exists. Its `roots` default
+to the project root.
 
 A section supplies facts, and `roots` (`projects` for tsc) replaces what detection chose. A
 section without `roots` for a language the repository does not have runs nothing.

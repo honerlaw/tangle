@@ -118,7 +118,8 @@ Its options are facts about the repository, never strictness:
 A run stops when:
 
 - a tool is configured with nothing to lint;
-- a checkov run left a workflow, Dockerfile or rendered root without a single check result.
+- a checkov run left a workflow, Dockerfile or rendered root without a single check result,
+  unless `may-evaluate-nothing` names that framework.
 
 A linter that silently linted nothing would look the same as a clean result, so tangle treats
 it as a failure.

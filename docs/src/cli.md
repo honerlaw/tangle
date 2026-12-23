@@ -71,7 +71,7 @@ stale.
 | `shape` | `one-export`, `file-length`, `copied-code`, `cognitive-complexity` |
 | `declarative` | Every `[[checks]]` entry |
 | `external` | Every native and outside linter |
-| a rule id | That rule, such as `banned-edges`, or a check's `id` |
+| a rule id | That rule, such as `banned-edges`, or a check's `id`. `external-config` and `external-coverage` are valid only when the project runs a linter |
 | a tool name | That linter's findings, such as `eslint` for `eslint/…`. Only a linter this project runs (detected or configured) is a valid name |
 
 ## `tangle baseline [PATH]`

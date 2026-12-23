@@ -72,8 +72,10 @@ items = { files = "crates/tangle-declare/src/lib.rs", regex = '(?m)^\s+"([a-z]+)
 in = { files = "docs/src/rules/declarative-checks.md", regex = '`([a-z][a-z0-9-]*)`' }
 
 # mdBook publishes only the pages SUMMARY.md lists, and says nothing about a file it does not.
-# A link counts only at the start of its line, so an entry commented out does not; write links
-# plainly (`[Title](dir/page.md)`), without `./`, angle brackets or a title.
+# A link counts only at the start of its line, so an entry commented out on its own line
+# (`<!-- - [Title](page.md) -->`) does not. An entry on a line of its own inside a multi-line
+# comment still counts: delete an entry rather than commenting it out. Write links plainly
+# (`[Title](dir/page.md)`), without `./`, angle brackets or a title.
 [[checks]]
 id = "docs-pages-are-all-listed"
 kind = "parity"

@@ -1083,8 +1083,8 @@ outside linters, the tool catalog, kustomize rendering), `tangle-cli`.
 
 tangle's own source code is released under the [MIT License](LICENSE): anyone, individual or
 company, may use, copy, modify and redistribute it, including commercially, provided the
-copyright and permission notice stay with it. Every release package published after v3.1.0
-carries that text: beside the binary in `tangle-<target>.tar.gz`, at the root of each npm
+copyright and permission notice stay with it. The packages of every release newer than v3.1.0
+carry that text: beside the binary in `tangle-<target>.tar.gz`, at the root of each npm
 package, and in each wheel's `.dist-info`.
 
 The prebuilt binaries also contain third-party code (Rust crates, the Rust standard library

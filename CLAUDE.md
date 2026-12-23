@@ -14,3 +14,6 @@ This project uses [minerva](https://github.com/honerlaw/agent-marketplace/tree/m
 
 Active work units live at `.minerva/work/<date-slug>/`. Load the installed `minerva:using-minerva` skill for the full methodology using your host's skill loader. In Claude Code use `/minerva:using-minerva`; in Codex select `$minerva:using-minerva`. Follow the loaded plugin's runtime contract for tools and installed paths.
 
+## Documentation site
+
+After any code change, and before committing it or reporting it done, run the `docs-sync` skill (`.claude/skills/docs-sync/SKILL.md`). It keeps `docs/src` (published at https://honerlaw.github.io/tangle/) and `README.md` in step with the code. This applies to every change to code or config, refactors and bug fixes included; the skill ends quickly when nothing a user can observe changed.

@@ -60,7 +60,7 @@ A public documentation site for tangle on GitHub Pages (https://honerlaw.github.
 Written from `check()` and `run()` in `crates/tangle-cli/src/main.rs`, `rules()` in `crates/tangle-cli/src/plugins.rs` and the crates they call. It gives the steps in the order the code takes them:
 
 1. **Open the project**: load `tangle.toml`, list the files git shows (or walk the tree outside git), drop `exclude`.
-2. **Assemble the rules**: the built-in plugins, then the declarative checks and the external tools from the config, with language detection applied here. Some config mistakes stop the run here (an unknown tool name, a malformed `enabled` or `reason`, a malformed `[[checks]]` entry, whatever a tool's own section reader rejects at this point); this step is not a full validation, and step 5 finds the rest when the check or tool that reads a value runs (see `replan.md`, 2026-12-23).
+2. **Assemble the rules**: the built-in plugins, then the declarative checks and the external tools from the config, with language detection applied here. Some config mistakes stop the run here (an unknown tool name, a malformed `enabled` or `reason`, a malformed `[[checks]]` entry, whatever a tool's own section reader rejects at this point); this step is not a full validation: other mistakes are reported by the step that reads the value, steps 4, 5 and 6 (see `replan.md`, 2026-12-23, both entries).
 3. **Apply `--only`**: unknown names are an error; the meta rules always stay selected.
 4. **Validate `[rules.<id>]`** sections against the keys each rule takes.
 5. **Run the rule plugins one after another**: graph rules, unused code, file shape, declarative checks, then the external tools, whose jobs run in one pool `--jobs` wide.

@@ -49,7 +49,8 @@ Imports are resolved with [`oxc_resolver`](https://github.com/oxc-project/oxc-re
 - index files and extension aliases (`./a.js` resolves to `a.ts`; a JavaScript file wins over
   a sibling `.d.ts`).
 
-The graph does not depend on install or build state:
+The graph does not depend on whether the repository has been built, and depends on what is
+installed in one known case, an inherited tsconfig:
 
 - Workspace packages (pnpm, yarn, npm) resolve even without `node_modules` installed.
 - Imports of a package's build output map back to the source file, through the tsconfig's
@@ -58,6 +59,8 @@ The graph does not depend on install or build state:
 - A tsconfig that cannot be loaded (typically an `extends` of a package that is not installed
   yet, such as `expo/tsconfig.base` before `npm install`) does not break resolution. tangle
   applies that tsconfig's own `paths` and `baseUrl` and resolves everything else without it.
+  `paths` the missing base declares are lost, so an import through one is unresolved until the
+  package is installed.
 - When two `package.json` files share a name, the first in path order wins.
 
 Edge kinds:

@@ -12,7 +12,7 @@ code takes the steps, and then says what a run reads, executes and contacts.
 - The files are listed. In a git work tree these are the files git shows: tracked files, plus
   untracked files that are not ignored. A tracked file deleted from the working tree is left
   out. Outside git, or when git ignores the project root itself, tangle walks the tree and
-  skips what a `.gitignore` excludes.
+  skips what a `.gitignore` or `.ignore` excludes.
 - Files matching `exclude` are dropped, and the list is sorted.
 
 A finding a linter reports about a file is kept only when that file is on the list. The
@@ -89,10 +89,9 @@ Three things to know about this step:
   value runs: an option value of the wrong type in a `[rules.<id>]` section, a `files` check's
   globs, the floors of a check that is not turned off, rustfmt's style keys and clippy's
   rule-option keys, a squawk `paths` glob that is invalid or matches no file, a tsc project
-  that is not a file, a `kubectl` version kustomize cannot use. Such a
-  mistake is reported after the earlier plugins ran. It is not reported at all in a run that
-  never reads the value: `tangle check --only graph`, for example, runs no check and plans no
-  tool.
+  that is not a file, a `kubectl` version kustomize cannot use. Such a mistake is reported
+  after the earlier plugins ran. It is not reported at all in a run that never reads the value:
+  `tangle check --only graph`, for example, runs no check and plans no tool.
 
 Findings of rules `--only` left out are dropped, and the rest are sorted by file, position and
 rule id.
@@ -175,6 +174,10 @@ variables do **not** reach a run:
   `.rustfmt.toml`;
 - `RUFF_*`, `TY_*`, `BIOME_*`, `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_BUILD_RUSTFLAGS`
   and the `CLIPPY_*` variables.
+
+There is one known exception: `.cargo/config.toml` can force a variable on cargo's children
+(`[env]` with `force = true`). A `CLIPPY_CONF_DIR` forced there makes clippy read the
+`clippy.toml` it points at.
 
 Other configuration is still read:
 

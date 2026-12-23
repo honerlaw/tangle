@@ -161,7 +161,8 @@ A Rust upgrade is then a change of its own that re-baselines.
 
 ### What reaches a clippy or rustfmt run
 
-- clippy reads only the `clippy.toml` tangle writes, with thresholds at clippy's defaults.
+- clippy reads the `clippy.toml` tangle writes, with thresholds at clippy's defaults, unless
+  `.cargo/config.toml` forces another `CLIPPY_CONF_DIR` in `[env]` (`force = true`).
   rustfmt reads only the `rustfmt.toml` tangle writes.
 - `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_BUILD_RUSTFLAGS` and the `CLIPPY_*` variables
   do not reach a run.
@@ -236,6 +237,6 @@ held to tangle's citation rule. See [Exemptions](../exemptions.md#native-directi
 Every job runs in one pool, `--jobs` wide, largest first.
 
 - Ruff and Biome get the workspace's files in chunks, each chunk single-threaded.
-- ty runs as one job on its own threads.
+- ty runs as one job per root, each on its own threads.
 - ESLint runs with its content-keyed cache in `node_modules/.cache/tangle/` and skips what
   git ignores.

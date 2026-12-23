@@ -30,20 +30,26 @@ Start from this map, then search, because one fact often appears on several page
 
 | Code | Pages under `docs/src` |
 |---|---|
-| `crates/tangle-cli/src/` | `cli.md`, `how-a-run-executes.md`; `format.rs`: `linters/formatting.md` |
-| `crates/tangle-rules/src/` | `rules/import-graph.md`, `rules/import-bans.md`, `rules/unused-code.md` |
+| `crates/tangle-cli/src/`, `crates/tangle-core/src/output.rs` | `cli.md`, `how-a-run-executes.md` |
+| `format.rs` in `crates/tangle-cli/src/` and `crates/tangle-external/src/` | `linters/formatting.md` |
+| `crates/tangle-rules/src/`, `crates/tangle-core/src/npm.rs` | `rules/import-graph.md`, `rules/import-bans.md`, `rules/unused-code.md` |
+| `crates/tangle-core/src/complexity.rs` | `rules/import-graph.md` (hotspots) |
 | `crates/tangle-shape/src/` | `rules/file-shape.md` |
 | `crates/tangle-declare/src/`, `crates/tangle-select/src/` | `rules/declarative-checks.md` |
-| `crates/tangle-external/src/`: `detect.rs`, `ruff.rs`, `ty.rs`, `biome.rs`, `rust.rs`, `tools.rs` | `linters/native.md` |
+| `crates/tangle-external/src/`: `detect.rs`, `ruff.rs`, `ty.rs`, `biome.rs`, `rust.rs`, `tools.rs`, `install.rs`, `owned.rs`; `catalog/` | `linters/native.md` |
+| `crates/tangle-external/src/lib.rs` | `linters/native.md`, `linters/outside.md`, `how-a-run-executes.md` |
 | `crates/tangle-external/src/`: `outside.rs`, `kustomize.rs`, `squawk.rs`, `catalog.rs`; `catalog/` | `linters/outside.md` |
-| `crates/tangle-external/src/sync.rs` | `editors.md` |
+| `crates/tangle-external/src/sync.rs`, `owned.rs` | `editors.md` |
 | `crates/tangle-external/src/directives.rs`, `crates/tangle-core/src/exempt.rs` | `exemptions.md` |
 | `crates/tangle-core/src/baseline.rs` | `baselines.md` |
 | `crates/tangle-core/src/config.rs` | `configuration.md` |
 | `crates/tangle-core/src/project.rs`, `analyze.rs` | `how-a-run-executes.md` |
 | `crates/tangle-lang-*/src/` | `languages.md` |
 | `qlty/` | `qlty.md` |
-| `packaging/`, release assets | `install.md` |
+| `packaging/`, `scripts/package.py`, `scripts/release-assets.sh` | `install.md` |
+
+A file missing from this map still counts: find its pages by searching.
+
 
 ```sh
 grep -rn '<flag, key, rule id or old default>' docs/src README.md
@@ -79,8 +85,8 @@ cargo run --quiet --locked --bin tangle -- check . --only declarative
 mdbook build docs
 ```
 
-- The first fails when a rule id, tool name or check kind is mentioned nowhere in `docs/src`, or
-  when `SUMMARY.md` and the pages differ. It proves a name is mentioned, not that the text about
+- The first fails when a rule id or tool name is mentioned nowhere in `docs/src`, when a check
+  kind is missing from `rules/declarative-checks.md`, or when `SUMMARY.md` and the pages differ. It proves a name is mentioned, not that the text about
   it is right: step 3 is what does that.
 - Use the mdBook version `.github/workflows/docs.yml` pins. If `mdbook` is not installed, say the
   build was not run locally; the pull request builds it.

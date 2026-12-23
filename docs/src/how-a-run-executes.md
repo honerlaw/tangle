@@ -29,14 +29,18 @@ Everything after this step works on that one file list.
   - whatever a tool's own section reader rejects at this point (Ruff's and Biome's `format`
     and `rule-options` keys, for example).
 
-  This step is not a full validation of the config. Step 5 finds the rest.
-- [Language detection](linters/native.md#detection) is applied here: the native linters for the
-  languages the file list holds are added, whether or not a section names them.
+  This step is not a full validation of the config. Other mistakes are reported by the step
+  that reads the value: steps 4, 5 and 6 below.
+- [Language detection](linters/native.md#detection) is applied here: a native linter that
+  detection finds something to lint for is added even when no section names it, unless its
+  section switches it off with `enabled = false` and a cited reason. ESLint is never detected:
+  it is added only when `[external.eslint]` exists.
 
 ### 3. Apply `--only`
 
-- Each `--only` name must be a family, a rule id or a tool name. An unknown name is an error
-  that lists the valid ones.
+- Each `--only` name must be a family, or the id of a rule, a declarative check or a linter
+  assembled in step 2 (`eslint` stands for the `eslint/…` findings). Any other name is an error
+  that lists the valid ones, so a linter this project does not run is not a valid name.
 - The meta rules (`suppression-uncited`, `suppression-unused`, `baseline`) always stay
   selected. They judge only the rules that ran.
 
@@ -44,6 +48,10 @@ Everything after this step works on that one file list.
 
 Every `[rules.<id>]` section is checked against the keys its rule takes. An unknown rule id or
 key is an error, even for a rule turned `off`.
+
+An option value of the wrong type is reported in step 5, when a rule that reads it runs.
+`severity` is the exception: step 1 reads it, so a value other than `error`, `warning`, `note`
+or `off` is an error there.
 
 ### 5. Run the rule plugins
 
@@ -56,7 +64,7 @@ The plugins run one after another, in this order:
 4. the declarative checks;
 5. the linters, native and outside.
 
-Two things happen on demand inside this step:
+Three things to know about this step:
 
 - **The import graph is built by the first rule that asks for it**, and not at all when no
   selected rule needs it (`--only declarative`, for example). Building it means:
@@ -72,12 +80,13 @@ Two things happen on demand inside this step:
 - **The linters' jobs run in one pool**, `--jobs` wide, largest first. While the jobs are
   planned, a catalog tool that is not yet in tangle's cache is fetched and verified against the
   catalog before it runs. See [Outside linters](linters/outside.md).
-
-- **Some config mistakes are found only now**, when the check or tool that reads the value
-  runs: a `files` check's globs, every floor, rustfmt's style keys and clippy's rule-option
-  keys, squawk's `paths`, tsc's `projects`, kustomize's render settings. Such a mistake is
-  reported after the earlier plugins ran. It is not reported at all in a run that never reads
-  the value: `tangle check --only graph`, for example, runs no check and plans no tool.
+- **Some config mistakes are found only now**, when the rule, check or tool that reads the
+  value runs: an option value of the wrong type in a `[rules.<id>]` section, a `files` check's
+  globs, the floors of a check that is not turned off, rustfmt's style keys and clippy's
+  rule-option keys, squawk's `paths`, tsc's `projects`, kustomize's render settings. Such a
+  mistake is reported after the earlier plugins ran. It is not reported at all in a run that
+  never reads the value: `tangle check --only graph`, for example, runs no check and plans no
+  tool.
 
 Findings of rules `--only` left out are dropped, and the rest are sorted by file, position and
 rule id.
@@ -88,6 +97,8 @@ rule id.
   entries. A finding with a valid exemption is removed and counted.
 - An exemption that falls short of the citation rule becomes a `suppression-uncited` finding
   and exempts nothing. One that exempts nothing becomes a `suppression-unused` finding.
+- An `[[exemptions]]` entry that names an unknown rule, or whose `path` is not a valid glob, is
+  an error here, whatever `--only` selects.
 
 See [Exemptions](exemptions.md).
 
@@ -159,9 +170,16 @@ Other configuration is still read:
 - ty's virtual environment: `VIRTUAL_ENV`, else the nearest `.venv`;
 - `Cargo.toml`, for rustfmt's edition.
 
-The outside linters run under configs tangle writes into a per-run scratch directory, with
-their own environment variables cleared. See [Native linters](linters/native.md) and
-[Outside linters](linters/outside.md).
+tangle passes each outside linter its settings in one of three ways:
+
+- actionlint, hadolint, tflint, checkov, kube-linter, osv-scanner and squawk get a config
+  tangle writes into a per-run scratch directory;
+- zizmor and shellcheck run with their config file turned off;
+- kubeconform and trufflehog are driven by flags alone.
+
+The configuration variables tangle knows these tools read (`SHELLCHECK_*`, `HADOLINT_*`,
+`CKV_*`, `TFLINT_*`, `SQUAWK_*`, `ACTIONLINT_*`, `ZIZMOR_*` and a few more) are cleared. See
+[Native linters](linters/native.md) and [Outside linters](linters/outside.md).
 
 ### Network
 
@@ -190,7 +208,10 @@ script), may use the network in ways tangle does not control.
 ## The other commands
 
 - `tangle baseline` runs steps 1 to 6 and writes the findings to the baseline file instead of
-  reporting them.
-- `tangle metrics` and `tangle graph` run step 1 and build the import graph, then print it.
+  reporting them. With `--lower` it compares them with the existing baseline, lowers or drops
+  entries and lowers the matching `[baseline.ceiling]` values, and exits `1` while new or
+  worsened findings remain.
+- `tangle metrics` and `tangle graph` run step 1 and build the import graph, then print its
+  metrics or the graph itself.
 - `tangle sync` runs step 1, assembles the linters as step 2 does and writes config files.
 - `tangle format` is described on the [Formatting](linters/formatting.md) page.

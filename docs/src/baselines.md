@@ -12,7 +12,9 @@ first, and without letting anything new in.
 One entry per finding identity (`rule`, `key`) with a `count`.
 
 - The count is how many findings share the key, or for `copied-code` the copied tokens.
-- Coupling, cycle, hotspot and cognitive-complexity entries also keep their metric.
+- An entry of a rule that measures something also keeps that metric: `coupling`,
+  `barrel-fan-out`, `hotspots`, the cycle rules, `cognitive-complexity`, `one-export`,
+  `independence` and indirect `banned-edges` chains.
 - Keys do not use line numbers, so a baseline survives moved lines.
 - An entry may carry a hand-written `"reason"`, kept through `--lower` and through
   `tangle baseline` rewrites.

@@ -12,13 +12,18 @@ tangle sync --check    # write nothing; exit 1 when one is missing or differs
 ## What it writes
 
 `ruff.toml`, `ty.toml` (one per ty root), `biome.jsonc`, `clippy.toml` and `rustfmt.toml`, at
-their roots, each marked generated. Each holds:
+their roots, each marked generated.
+
+`ruff.toml`, `ty.toml` and `biome.jsonc` each hold:
 
 - the same rules `tangle check` runs;
 - tangle's `exclude`, as the tool's excludes;
 - each cited exemption, as the tool's own per-path suppression.
 
 An exemption whose glob the tool cannot express is left out and reported.
+
+`clippy.toml` and `rustfmt.toml` hold only the options from `[external.clippy.rule-options]`
+and `[external.rustfmt.style]`. See [Rust](#rust) below for what that leaves out.
 
 Commit the synced files.
 

@@ -107,7 +107,8 @@ Floors keep a drifted selector from passing quietly.
   `forbid`, and its `require` without `matches`: finding nothing is what those two test, so
   they hold only the `files` floor. A `min` on such a `require` is a config error.
 
-A floor that fails is a run error (exit `2`), not a pass. A check whose files were renamed
+A floor that fails is a run error (exit `2`), not a pass. A check with `severity = "off"` does
+not run, so its floors are not judged. A check whose files were renamed
 therefore stops the run instead of checking nothing.
 
 ## An example from tangle's own repository

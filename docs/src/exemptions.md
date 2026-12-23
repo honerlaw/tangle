@@ -47,13 +47,15 @@ Both always run, whatever `--only` selects, and judge only the rules that ran.
 
 A native linter's own suppressions are held to the same rule when tangle runs that tool:
 
-- `eslint-disable`
-- `biome-ignore`
-- `@ts-expect-error`
-- `noqa`
-- `type: ignore`
-- `#[allow]`
-- `#[rustfmt::skip]`
+| Tool | Directives |
+|---|---|
+| ESLint | `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line` |
+| Biome | `biome-ignore`, `biome-ignore-all`, `biome-ignore-start` |
+| tsc | `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck` |
+| Ruff | `# noqa`, `# ruff: noqa`, `# flake8: noqa` |
+| ty | `# type: ignore`, `# ty: ignore` |
+| clippy | `#[allow(…)]`, `#[expect(…)]`, and their `#![…]` forms |
+| rustfmt | `#[rustfmt::skip]` |
 
 The rest of the line says `permanent:` and cites a record, or the directive is a
 `suppression-uncited` finding:

@@ -80,9 +80,11 @@ Every check runs at its lowest severity:
 | `tflint` | Failing at notice |
 | `squawk` | Every rule, the 26 opt-in ones included |
 
-tangle writes each tool's config into a per-run scratch directory and clears `SHELLCHECK_*`,
-`CKV_*`, `TFLINT_*` and the like from the environment. Neither a repository's config files nor
-a developer's dotfiles change what counts.
+tangle passes each tool its settings itself: most get a config tangle writes into a per-run
+scratch directory, `zizmor` and `shellcheck` run with their config file turned off, and
+`kubeconform` and `trufflehog` are driven by flags alone. `SHELLCHECK_*`, `CKV_*`, `TFLINT_*`
+and the like are cleared from the environment. The aim is that neither a repository's config
+files nor a developer's dotfiles change what counts.
 
 Turning a check off is an [`[[exemptions]]`](../exemptions.md) entry with a cited reason. A
 tool's inline directive (`# shellcheck disable=`, `# hadolint ignore=`, `checkov:skip=` and
@@ -116,8 +118,7 @@ Its options are facts about the repository, never strictness:
 A run stops when:
 
 - a tool is configured with nothing to lint;
-- a checkov run left a workflow, Dockerfile or rendered root without a single check result;
-- a tool printed no report.
+- a checkov run left a workflow, Dockerfile or rendered root without a single check result.
 
 A linter that silently linted nothing would look the same as a clean result, so tangle treats
 it as a failure.

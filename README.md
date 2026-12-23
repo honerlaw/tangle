@@ -66,8 +66,8 @@ Prebuilt platforms: Linux x86_64 and arm64 (static), macOS x86_64 and arm64. Eac
 binaries are also on its [GitHub release](https://github.com/honerlaw/tangle/releases) as
 `tangle-<target>.tar.gz` (what the [Qlty plugin](#qlty-plugin) downloads) with a `SHA256SUMS`.
 Releases up to v3.1.1 were hosted only there, with their npm packages and wheels as assets; those
-assets stay, so a lockfile that pins their URLs keeps installing. Releases are cut
-automatically from `main` (see [Releases](#releases)).
+assets stay, so a lockfile that pins their URLs keeps installing; to upgrade, replace the URL with the
+package name. Releases are cut automatically from `main` (see [Releases](#releases)).
 
 ## Usage
 

@@ -1,47 +1,37 @@
 # Install
 
-Every release is hosted on the repository's
-[GitHub releases](https://github.com/honerlaw/tangle/releases), nowhere else: no npm or PyPI
-registry, no account, no token. Pin tangle by version and checksum through a lockfile the
-repository already trusts.
-
-The snippets below write `<version>` where a release number goes. The
-[latest release](https://github.com/honerlaw/tangle/releases/latest) names the current one, and
-the README's [Install section](https://github.com/honerlaw/tangle#install) always carries the
-same snippets with the latest version filled in.
+tangle is published to npm and PyPI. Add it to a repository as a dev dependency, so the lockfile
+pins its version and checksum and CI runs the same one.
 
 ## npm and pnpm
 
-`package-lock.json` records the URL and its sha512:
-
 ```sh
-npm install --save-dev https://github.com/honerlaw/tangle/releases/download/v<version>/onerlaw-tangle-<version>.tgz
+npm install --save-dev @onerlaw/tangle      # or: pnpm add --save-dev @onerlaw/tangle
+npx tangle check
 ```
 
 The package's optional dependencies name one platform package per OS and CPU
-(`@onerlaw/tangle-<os>-<cpu>`) by its release URL, so npm installs only the matching binary
-and no install script runs. Without a lockfile, the first install downloads all four platform
-packages to read their manifests; `npm ci` from a lockfile installs only the matching one.
+(`@onerlaw/tangle-<os>-<cpu>`), so npm installs only the matching binary and no install script
+runs. Installing with `--omit=optional` leaves the binary out, and `tangle` then says so.
 
-## Python (uv)
+## Python
 
-Add the wheels to `pyproject.toml`. `uv.lock` records each one's sha256, and uv installs the
-one matching the machine:
-
-```toml
-[dependency-groups]
-dev = [
-  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v<version>/onerlaw_tangle-<version>-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
-  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v<version>/onerlaw_tangle-<version>-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl ; sys_platform == 'linux' and platform_machine == 'aarch64'",
-  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v<version>/onerlaw_tangle-<version>-py3-none-macosx_10_12_x86_64.whl ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
-  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v<version>/onerlaw_tangle-<version>-py3-none-macosx_11_0_arm64.whl ; sys_platform == 'darwin' and platform_machine == 'arm64'",
-]
+```sh
+uv add --dev onerlaw-tangle
+uv run tangle check
 ```
 
-pip 25.1 and later installs the group with `pip install --group dev`, but without a lockfile:
-add `#sha256=<hash>` (from the release's `SHA256SUMS`) to each URL to pin it.
+With pip: `pip install onerlaw-tangle`. Each wheel holds the binary for one platform.
 
 A TypeScript-only repository never needs Python, and a Python repository never needs Node.
+
+## Any other repository
+
+`uvx` runs tangle without adding a manifest. Name a version to pin it:
+
+```sh
+uvx --from onerlaw-tangle==<version> tangle check
+```
 
 ## Rust
 
@@ -49,17 +39,22 @@ A TypeScript-only repository never needs Python, and a Python repository never n
 cargo install --git https://github.com/honerlaw/tangle --tag v<version> tangle-cli
 ```
 
-## What a release carries
+`<version>` is a release number; the
+[latest release](https://github.com/honerlaw/tangle/releases/latest) names the current one.
 
-- `tangle-<target>.tar.gz` per platform, which the [Qlty plugin](qlty.md) downloads;
-- the npm root package and one npm package per platform;
-- one Python wheel per platform;
-- `SHA256SUMS` over all of them.
+## Prebuilt binaries
 
-Prebuilt platforms: Linux x86_64 and arm64 (static), macOS x86_64 and arm64. npm, pnpm and uv
-are the tested consumers.
+Prebuilt platforms: Linux x86_64 and arm64 (static), macOS x86_64 and arm64. Each release's
+binaries are also on its [GitHub release](https://github.com/honerlaw/tangle/releases) as
+`tangle-<target>.tar.gz`, which the [Qlty plugin](qlty.md) downloads, with a `SHA256SUMS` over
+them.
 
-Dependabot does not bump URL dependencies: upgrading means changing the version in the URLs.
+## Installs by release URL
+
+Releases up to v3.1.1 were hosted only on GitHub, with their npm packages and wheels as release
+assets. Those assets stay, so a lockfile that pins their URLs keeps installing. Later releases
+carry no such assets: to upgrade, replace the URL in `package.json` or `pyproject.toml` with the
+package name, as above. Dependabot and Renovate can then propose new versions.
 [Upgrading](upgrading.md) lists what each major and minor release asks of a repository.
 
 ## What tangle needs at run time

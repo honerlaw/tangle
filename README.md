@@ -1060,8 +1060,8 @@ already exists, so a new platform's package needs a first publish by hand.
 
 **Constraints.** The release job pushes its bump commit with `GITHUB_TOKEN`, so `main` stays
 unprotected, or a ruleset gives GitHub Actions a bypass. npm provenance and PyPI attestations
-name the commit the run started from: the merge, one commit before the version bump the packages
-are built from.
+name the commit the run started from, not the tag the packages are built from: the merge one
+commit before the version bump or, for a tag dispatch, `main` at that time.
 
 ## Development
 

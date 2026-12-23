@@ -48,7 +48,7 @@ jobs:
         run: cargo test --workspace --locked
       - name: tangle checks itself
         run: cargo run --quiet --locked --bin tangle -- check .
-      # The npm package and wheel release.yml publishes install by release URL and run.
+      # The packages release.yml publishes go to a stand-in registry, install by name and run.
       - name: Packaging smoke
         run: scripts/package-smoke.sh target/debug/tangle x86_64-unknown-linux-musl
       # release.yml's tooling installs from its lockfile under the release job's own Node, so a

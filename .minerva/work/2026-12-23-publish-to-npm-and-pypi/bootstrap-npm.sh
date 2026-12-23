@@ -6,8 +6,8 @@
 #   bootstrap-npm.sh            # build and verify everything, publish nothing
 #   bootstrap-npm.sh --publish  # publish and register (permanent)
 #
-# Safe to re-run: published packages and registered publishers are skipped. Merge within 2 days
-# of registering: an unused trusted publisher expires.
+# Safe to re-run: published packages are skipped, and a package that already has a publisher is
+# reported and left alone. Merge within 2 days of registering: an unused publisher expires.
 set -euo pipefail
 
 mode=${1:-}
@@ -27,7 +27,7 @@ tag=$(gh release view --repo "${repo}" --json tagName --jq .tagName)
 version=${tag#v}
 packages=$(gh release view "${tag}" --repo "${repo}" --json assets --jq '[.assets[].name | select(startswith("onerlaw-tangle-"))] | length')
 if (( packages == 0 )); then
-  echo "${tag} carries no npm packages: it was already published from CI" >&2
+  echo "${tag} carries no npm packages: it was cut after registry publishing. See README \"Recovery\"" >&2
   exit 1
 fi
 
@@ -52,13 +52,22 @@ echo "== publishing ${version} as ${user}"
 "${root}/scripts/publish-npm.sh" "${version}" "${work}"
 
 echo "== trusted publishers"
-for name in tangle-linux-x64 tangle-linux-arm64 tangle-darwin-x64 tangle-darwin-arm64 tangle; do
-  if [[ $(npm trust list "@onerlaw/${name}") == *release.yml* ]]; then
-    echo "@onerlaw/${name} already has one"
-  else
-    npm trust github "@onerlaw/${name}" --repo "${repo}" --file release.yml --env release --allow-publish --yes
-    sleep 2 # npm's documented pace for several packages
-  fi
-  npm trust list "@onerlaw/${name}"
+names=(tangle-linux-x64 tangle-linux-arm64 tangle-darwin-x64 tangle-darwin-arm64 tangle)
+failed=()
+for name in "${names[@]}"; do
+  # npm refuses a second publisher for a package, so a re-run fails here for those already done.
+  npm trust github "@onerlaw/${name}" --repo "${repo}" --file release.yml --env release --allow-publish --yes || failed+=("${name}")
+  sleep 2 # npm's documented pace for several packages
 done
+echo "== registered now"
+for name in "${names[@]}"; do
+  echo "@onerlaw/${name}:"
+  npm trust list "@onerlaw/${name}" || true
+done
+if (( ${#failed[@]} > 0 )); then
+  echo "not registered by this run: ${failed[*]}" >&2
+  echo "Fine for each one the list above ties to release.yml and that is under 2 days old. Otherwise" >&2
+  echo "remove any expired one (npm trust revoke @onerlaw/<name> --id=<id>) and run this again." >&2
+  exit 1
+fi
 echo "== done. Merge the pull request within 2 days, or these trusted publishers expire."

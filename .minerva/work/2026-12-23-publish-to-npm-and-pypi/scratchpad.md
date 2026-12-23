@@ -13,3 +13,11 @@
 - `release-assets.sh` checked against a stand-in `gh`: first run 5 uploads, re-run with rebuilt tarballs 0 uploads and unchanged SHA256SUMS.
 - docs-site (`docs/src/install.md`) still says "no npm or PyPI": check at ship time which unit merges first.
 - Rollout still to do after review: `release` environment (main only), bootstrap `--publish`, PyPI pending publisher, merge within 2 days.
+
+## Review triage 2026-12-23
+- [FIXED] #1 med  bootstrap-npm.sh:60 — a failed `npm trust list` read as "no publisher"; now registers all, reports failures, lists the result
+- [FIXED] #2 low  scripts/publish-npm.sh:35 — `sort -V` puts x-rc.1 above x; a pre-release `latest` is always replaced
+- [FIXED] #3 low  scripts/package-smoke.sh — CI now covers `latest`, `previous`, a failing registry and a relative directory
+- [FIXED] #4 low  .github/workflows/ci.yml:51 — stale comment
+- [FIXED] #5 low  bootstrap-npm.sh:29 — misleading "already published from CI"
+- [FIXED] #6 low  README.md Constraints — provenance commit on a tag dispatch

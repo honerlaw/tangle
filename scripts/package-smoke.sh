@@ -22,7 +22,7 @@ want=$("${binary}" --version)
 
 # The parts of an npm registry and a Python simple index that publishing and installing use.
 # Like npm's, it refuses to replace a version. While <dir>/lagging exists it lists no package,
-# as a registry that has not caught up with a publish does.
+# as a registry that has not caught up with a publish does; while <dir>/down exists it fails.
 cat >"${work}/server.py" <<'EOF_SERVER'
 import base64, http.server, json, os, sys, urllib.parse
 
@@ -43,6 +43,9 @@ class Registry(http.server.BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def do_GET(self):
+        if os.path.exists(os.path.join(state, "down")):
+            self.send(500, {"error": "down"})
+            return
         path = urllib.parse.unquote(self.path.split("?")[0]).strip("/")
         if path == "simple/onerlaw-tangle":
             links = "".join(f'<a href="/wheels/{w}">{w}</a>' for w in os.listdir(wheels))
@@ -112,6 +115,34 @@ touch "${work}/state/lagging"
 rm "${work}/state/lagging"
 count=$(wc -l <"${work}/state/published")
 (( count == 5 )) || fail "want 5 npm packages published once each, got ${count}"
+
+# Dist-tags: a stable version becomes `latest`, and an older one published later does not. These
+# packages are never installed, so a stub stands in for the binary.
+echo stub >"${work}/stub"
+for v in 1.10.0 1.9.0; do
+  mkdir -p "${work}/tags/${v}"
+  for t in x86_64-unknown-linux-musl aarch64-unknown-linux-musl x86_64-apple-darwin aarch64-apple-darwin; do
+    python3 "${repo}/scripts/package.py" npm-platform "${work}/stub" "${t}" "${v}" "${work}/tags/${v}" >/dev/null
+  done
+  python3 "${repo}/scripts/package.py" npm-root "${v}" "${work}/tags/${v}" >/dev/null
+  (cd "${work}/tags/${v}" && npm pack --silent ./tangle-* ./tangle >/dev/null)
+  # A relative directory, as release.yml passes.
+  (cd "${work}/tags" && "${repo}/scripts/publish-npm.sh" "v${v}" "${v}") >"${work}/tags.log" 2>&1 || { cat "${work}/tags.log" >&2; fail "publishing ${v} failed"; }
+done
+for name in tangle tangle-linux-x64; do
+  tags=$(npm view "@onerlaw/${name}" dist-tags --json | python3 -c 'import json, sys; print(json.dumps(json.load(sys.stdin), sort_keys=True))')
+  [[ ${tags} == "{\"latest\": \"1.10.0\", \"next\": \"${version}\", \"previous\": \"1.9.0\"}" ]] || fail "${name}: wrong dist-tags ${tags}"
+done
+
+# A registry that fails is not one that lacks the packages: nothing may be published.
+before=$(wc -l <"${work}/state/published")
+touch "${work}/state/down"
+if NPM_CONFIG_FETCH_RETRIES=0 "${repo}/scripts/publish-npm.sh" 1.10.0 "${work}/tags/1.10.0" >"${work}/down.log" 2>&1; then
+  fail "publishing to a failing registry succeeded"
+fi
+rm "${work}/state/down"
+after=$(wc -l <"${work}/state/published")
+(( before == after )) || fail "a failing registry was published to"
 
 cd "${work}/npm-project"
 echo '{"name": "smoke", "private": true}' >package.json

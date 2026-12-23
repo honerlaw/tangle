@@ -11,6 +11,7 @@ set -euo pipefail
 version=${1:?usage: publish-npm.sh <version> <dir>}
 version=${version#v}
 dir=${2:?usage: publish-npm.sh <version> <dir>}
+dir=$(cd "${dir}" && pwd) # npm reads a relative a/b.tgz as a GitHub repository
 scope=@onerlaw
 platforms=(linux-x64 linux-arm64 darwin-x64 darwin-arm64)
 errors=$(mktemp)
@@ -29,10 +30,12 @@ view() {
 }
 
 # The dist-tag for this version of a package whose `latest` is $1: `next` for a pre-release,
-# `previous` for a version older than `latest` (a tag finished late), otherwise `latest`.
+# `previous` for a version older than a stable `latest` (a tag finished late), otherwise
+# `latest`.
 dist_tag() {
   local current=$1 newest
   if [[ ${version} == *-* ]]; then echo next; return; fi
+  if [[ ${current} == *-* ]]; then echo latest; return; fi
   newest=$(printf '%s\n%s\n' "${current}" "${version}" | sort -V | tail -n 1)
   if [[ ${newest} == "${version}" ]]; then echo latest; else echo previous; fi
 }

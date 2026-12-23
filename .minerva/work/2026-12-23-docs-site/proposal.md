@@ -1,7 +1,7 @@
 # Proposal: docs-site
 
 **Date**: 2026-12-23
-**Status**: Draft
+**Status**: Shipped (2026-12-23)
 
 ## Goal
 
@@ -105,7 +105,7 @@ It then says what a run touches. Each statement is scoped to the part of a run i
 
 ### Drift guard
 
-Three `[[checks]]` entries of kind `coverage` in `tangle.toml`, run by the existing CI gate (`tangle check .`):
+Four `[[checks]]` entries in `tangle.toml`, run by the existing CI gate (`tangle check .`). One, `docs-pages-are-all-listed` (kind `parity`), holds `SUMMARY.md` to the pages on disk. The other three are of kind `coverage`:
 
 - **rule ids**: every `id` of a `RuleInfo` const under `crates/` (23 today) is mentioned in backticks in `docs/src/**/*.md`;
 - **tools**: every tool `name: "…"` in the `Tool` tables `OUTSIDE` (`crates/tangle-external/src/outside.rs`), `OWNED_TOOLS` (`sync.rs`) and `NATIVE` (`tools.rs`), 18 today, plus every tool key of `crates/tangle-external/catalog/catalog.toml` (which adds `kustomize`), is mentioned in backticks in `docs/src/**/*.md`;
@@ -132,6 +132,10 @@ The guard proves that every rule id, tool and check kind is mentioned on the sit
 ### Pages setting (outside the diff)
 
 GitHub Pages is not enabled today. Before merge, its source is set to GitHub Actions (`gh api -X POST repos/honerlaw/tangle/pages -f build_type=workflow`); nothing is published until the workflow runs on `main`. If that call is refused, the final report names the one setting (Settings → Pages → Source: GitHub Actions) and the deploy is re-run with `workflow_dispatch`.
+
+### Keeping the site in step with the code
+
+At the user's request, `.claude/skills/docs-sync/SKILL.md` maps source files to pages and has each edited sentence checked against the code, and `CLAUDE.md` says to run it after any code change. This is an instruction to the model; the drift guard is what CI enforces.
 
 ### Release effect
 

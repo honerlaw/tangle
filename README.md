@@ -20,6 +20,8 @@ only shrink.
 
 Languages: Rust, TypeScript/JavaScript and Python, in one graph per run.
 
+Documentation: <https://honerlaw.github.io/tangle/> covers everything tangle looks for and how a run executes.
+
 Design record: `.minerva/work/2026-11-29-tangle-analyzer/proposal.md`.
 
 ## Install

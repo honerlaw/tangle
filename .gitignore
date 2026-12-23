@@ -1,3 +1,4 @@
 target/
 .minerva/worktrees/
 node_modules/
+/docs/book/

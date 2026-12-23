@@ -1,7 +1,7 @@
 # Proposal: mit-license
 
 **Date**: 2026-12-23
-**Status**: Draft
+**Status**: Shipped (2026-12-23)
 
 ## Goal
 
@@ -32,7 +32,7 @@ The branch is cut from a freshly fetched `origin/main` (3.1.0).
 
 1. **`LICENSE`** at the repo root: the canonical MIT text verbatim, opening `MIT License`, then `Copyright (c) 2026 Derek Honerlaw`. The manifests' `MIT` declarations are unchanged.
 2. **`README.md`**: a new final `## License` section saying that
-   - tangle's own source code is released under the MIT License, linking `LICENSE`, and every release package published after v3.1.0 carries that text;
+   - tangle's own source code is released under the MIT License, linking `LICENSE`, and the packages of every release newer than v3.1.0 carry that text (by version, not by date: a later dispatch of an older tag publishes that tag's packages as they were);
    - the prebuilt binaries also contain third-party code (Rust crates, the Rust standard library and, on Linux, musl libc), each under its own license;
    - the linters tangle fetches or runs are separate programs under their own licenses.
 3. **`scripts/package.py`**:
@@ -42,7 +42,8 @@ The branch is cut from a freshly fetched `origin/main` (3.1.0).
    - `tangle-baseline.json` holds this file's Ruff findings at exact counts (`PTH118`, `PTH123`, `D103`, `ANN001`, `ANN201`, `E501`). The new code adds no finding: it uses `pathlib`, annotates and documents any new function, and keeps lines within Ruff's limit. The baseline is not raised.
 4. **`.github/workflows/release.yml`, "Package" step**: the step tests for a root `LICENSE` in the checked-out tag. If present, it is copied beside the built binary and the archive holds `tangle` and `LICENSE` at its root. If absent, the archive holds only `tangle`, as today. The test matters because a `workflow_dispatch` with a `tag` runs this workflow file against an older tag's tree, which has no `LICENSE` (and whose own `package.py` copies none), and that dispatch is the documented way to finish a failed release.
 5. **`scripts/package-smoke.sh`** (CI runs it on every pull request): assert that the installed `@onerlaw/tangle` package, the installed platform package and the installed wheel's `.dist-info` each hold a `LICENSE` byte-identical to the root one.
-6. **Release**: the implementing commit's subject and the pull request title both use `fix:`, so whichever GitHub's squash default lands on `main`, semantic-release cuts a patch release whose assets carry the license. Published assets are never replaced, so earlier releases keep their packages as they are.
+6. **`tangle.toml`**: a `files` check, `license-is-at-the-root`, requires `LICENSE` at the repository root. Added in review: the Package step skips a missing `LICENSE` so that older tags still build, which means a renamed or deleted file would ship tarballs without it and fail nothing in `release.yml`. The check fails `tangle check .` on the pull request instead.
+7. **Release**: the implementing commit's subject and the pull request title both use `fix:`, so whichever GitHub's squash default lands on `main`, semantic-release cuts a patch release whose assets carry the license. Published assets are never replaced, so earlier releases keep their packages as they are.
 
 Not in this unit:
 - A third-party notices file for the code statically linked into the prebuilt binaries. Those licenses ask for their notices to accompany binary copies, and no release asset carries them: a present gap, not an enhancement. Closing it needs a generator, a CI freshness check and a packaging change of its own.
@@ -62,5 +63,5 @@ Not in this unit:
 
 ## Open Questions
 
-- Third-party notices (see "Not in this unit") are reported to the user as suggested follow-up work.
-- GitHub's license detection (`licenseInfo` = MIT) and the license's presence in the first release's assets can only be observed after merge, so they are checked then, not by a success criterion.
+- Third-party notices (see "Not in this unit") are reported to the user as suggested follow-up work, and recorded as a standing fact in `.minerva/knowledge/2026-12-23-reference-prebuilt-binaries-carry-no-third-party-license-notices.md`.
+- GitHub's license detection (`licenseInfo` = MIT) and the license's presence in the first release's assets can only be observed after merge, so they are checked then, not by a success criterion. The same goes for Qlty extracting a tarball that holds a second file beside the binary (`strip_components = 0`; no failure is expected).

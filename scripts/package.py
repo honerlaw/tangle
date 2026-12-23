@@ -13,6 +13,9 @@ so npm installs only the matching one (as Biome ships, minus the registry). Pyth
 `onerlaw-tangle` wheel per platform with the binary as its script (as Ruff ships). npm and uv
 lockfiles record each URL with its hash, so a repository pins tangle by version and checksum
 through a package manager it already trusts. Standard library only.
+
+Every package carries the repository's LICENSE: beside `package.json` in an npm
+package, and in the `.dist-info` directory of a wheel.
 """
 
 import base64
@@ -24,6 +27,7 @@ import shutil
 import stat
 import sys
 import zipfile
+from pathlib import Path
 
 SCOPE = "@onerlaw"
 NAME = "tangle"
@@ -78,13 +82,23 @@ def write_json(path, data):
         f.write("\n")
 
 
+def license_text() -> bytes:
+    """Return the repository's LICENSE, which every package carries."""
+    path = Path(__file__).resolve().parent.parent / "LICENSE"
+    if not path.is_file():
+        sys.exit(f"package.py: {path} is missing: every package carries it")
+    return path.read_bytes()
+
+
 def npm_platform(binary, rust_target, version, out):
+    license_bytes = license_text()
     os_name, cpu, _ = target(rust_target)
     pkg = os.path.join(out, f"{NAME}-{os_name}-{cpu}")
     os.makedirs(os.path.join(pkg, "bin"), exist_ok=True)
     dest = os.path.join(pkg, "bin", NAME)
     shutil.copyfile(binary, dest)
     os.chmod(dest, 0o755)
+    Path(pkg, "LICENSE").write_bytes(license_bytes)
     write_json(os.path.join(pkg, "package.json"), {
         "name": f"{SCOPE}/{NAME}-{os_name}-{cpu}",
         "version": semver(version),
@@ -105,10 +119,12 @@ def npm_tarball(os_name, cpu, version):
 
 
 def npm_root(version, out, base_url):
+    license_bytes = license_text()
     here = os.path.dirname(os.path.abspath(__file__))
     template = os.path.join(here, "..", "packaging", "npm", NAME)
     pkg = os.path.join(out, NAME)
     shutil.copytree(template, pkg, dirs_exist_ok=True)
+    Path(pkg, "LICENSE").write_bytes(license_bytes)
     v = semver(version)
     meta_path = os.path.join(pkg, "package.json")
     with open(meta_path) as f:
@@ -129,6 +145,7 @@ def record_hash(data):
 
 
 def wheel(binary, rust_target, version, out):
+    license_bytes = license_text()
     _, _, plat = target(rust_target)
     v = pep440(version)
     dist = PYPI_NAME.replace("-", "_")
@@ -159,6 +176,8 @@ def wheel(binary, rust_target, version, out):
         (f"{dist}-{v}.data/scripts/{NAME}", exe, 0o755),
         (f"{dist}-{v}.dist-info/METADATA", metadata.encode(), 0o644),
         (f"{dist}-{v}.dist-info/WHEEL", wheel_meta.encode(), 0o644),
+        # No `License-File` header: core metadata defines it only from version 2.4.
+        (f"{dist}-{v}.dist-info/LICENSE", license_bytes, 0o644),
     ]
     record_name = f"{dist}-{v}.dist-info/RECORD"
     record = "".join(f"{p},{record_hash(d)},{len(d)}\n" for p, d, _ in files) + f"{record_name},,\n"

@@ -83,6 +83,10 @@ npx --no-install tangle check --only no-such-rule >/dev/null 2>&1
 code=$?
 set -e
 [[ "${code}" = 2 ]] || { echo "npm: exit code ${code} not passed through (want 2)" >&2; exit 1; }
+# The root package and this platform's package each carry the repository's LICENSE.
+for pkg in node_modules/@onerlaw/tangle node_modules/@onerlaw/tangle-*; do
+  cmp -s "${repo}/LICENSE" "${pkg}/LICENSE" || { echo "npm: ${pkg} does not carry LICENSE" >&2; exit 1; }
+done
 
 # Python: the wheel by its URL into a fresh environment.
 wheel=$(cd "${work}/assets" && ls ./*.whl)
@@ -90,9 +94,12 @@ uv venv --quiet "${work}/py-project"
 uv pip install --quiet --python "${work}/py-project/bin/python" "${base}/${wheel#./}"
 got=$("${work}/py-project/bin/tangle" --version)
 [[ "${got}" = "${want}" ]] || { echo "python: got '${got}', want '${want}'" >&2; exit 1; }
+# The wheel carries the repository's LICENSE in its .dist-info.
+installed=("${work}"/py-project/lib/python*/site-packages/onerlaw_tangle-*.dist-info/LICENSE)
+cmp -s "${repo}/LICENSE" "${installed[0]}" || { echo "python: the installed wheel does not carry LICENSE" >&2; exit 1; }
 
 # The content types release-assets.sh gives these files keep Qlty to the tarball.
 touch "${work}/assets/tangle-${target}.tar.gz"
 "${repo}/scripts/release-assets.sh" --check-types "${work}"/assets/* SHA256SUMS >/dev/null
 
-echo "package smoke: npm and uv installs by release URL both run ${want}"
+echo "package smoke: npm and uv installs by release URL both run ${want} and carry LICENSE"

@@ -1078,3 +1078,15 @@ see-through, exemptions, baselines, outputs), `tangle-lang-rust`, `tangle-lang-t
 `tangle-lang-python`, `tangle-rules` (graph and unused-code rules, coupling metrics), `tangle-shape`
 (file-shape rules), `tangle-declare` (declarative checks), `tangle-external` (native and
 outside linters, the tool catalog, kustomize rendering), `tangle-cli`.
+
+## License
+
+tangle's own source code is released under the [MIT License](LICENSE): anyone, individual or
+company, may use, copy, modify and redistribute it, including commercially, provided the
+copyright and permission notice stay with it. Every release package published after v3.1.0
+carries that text: beside the binary in `tangle-<target>.tar.gz`, at the root of each npm
+package, and in each wheel's `.dist-info`.
+
+The prebuilt binaries also contain third-party code (Rust crates, the Rust standard library
+and, on Linux, musl libc), each under its own license. The linters tangle fetches or runs are
+separate programs under their own licenses.

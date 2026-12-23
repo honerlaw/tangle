@@ -7,11 +7,14 @@ name: Release
 # commit and pushes both. The jobs below then build the tag and publish everything as assets
 # of its GitHub release, the only place tangle is hosted (no npm or PyPI registry):
 #
-# - `tangle-<target>.tar.gz` per platform (binary at the archive root), what Qlty downloads.
+# - `tangle-<target>.tar.gz` per platform (binary and LICENSE at the archive root), what Qlty
+#   downloads.
 # - npm: `onerlaw-tangle-<version>.tgz`, whose optional dependencies name one
 #   `onerlaw-tangle-<os>-<cpu>-<version>.tgz` per platform by its asset URL.
 # - Python: one `onerlaw_tangle` wheel per platform.
 # - `SHA256SUMS` over all of them.
+#
+# Every package carries the repository's LICENSE.
 #
 # scripts/release-assets.sh uploads them: platform packages before the npm root, never
 # replacing an asset that finished uploading (consumer lockfiles pin its hash), and with
@@ -147,7 +150,14 @@ jobs:
         run: |
           bin="target/${TARGET}/release/tangle"
           mkdir -p dist/github dist/npm dist/pypi
-          tar -C "target/${TARGET}/release" -czf "dist/github/tangle-${TARGET}.tar.gz" tangle
+          # The tarball carries the license beside the binary. A dispatch for a tag cut
+          # before LICENSE existed checks out a tree without one, and still builds.
+          members=(tangle)
+          if [[ -f LICENSE ]]; then
+            cp LICENSE "target/${TARGET}/release/LICENSE"
+            members+=(LICENSE)
+          fi
+          tar -C "target/${TARGET}/release" -czf "dist/github/tangle-${TARGET}.tar.gz" "${members[@]}"
           python3 scripts/package.py npm-platform "${bin}" "${TARGET}" "${RELEASE_TAG}" dist/npm
           python3 scripts/package.py wheel "${bin}" "${TARGET}" "${RELEASE_TAG}" dist/pypi
           (cd dist/npm && npm pack ./tangle-* && rm -rf ./tangle-*/)

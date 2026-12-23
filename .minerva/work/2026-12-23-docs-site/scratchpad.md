@@ -27,6 +27,7 @@
 - [reviewed — folded] new-plan acceptance (third replan: what a run touches): Skeptic verdict revise — C1 when `external-config`/`external-coverage` are valid `--only` names, C2 criterion 5 still demanded agreement with README text the binary contradicts, C3 a `clippy` alias replaces cargo clippy too, C4 "work on that one file list" against "reading is not limited to it". All four folded (tier: reviewer floor)
 - [rechecked — escalated] new-plan acceptance (third replan: what a run touches): fold-audit — C1–C4 addressed; F1 "tangle's own rules report on that one file list" is false for `suppression-*` and `external-config`, F2 stale proposal lines. Claim deleted and lines rewritten, then F1, F2 → Adjudicator
 - [adjudicated — proceed] new-plan acceptance (third replan: what a run touches): F1, F2 resolved
+- [reviewed — folded] completion verification (fourth pass): 12 of 13 criteria hold (10 left to CI); criterion 5 a narrow miss — a forced `CLIPPY_CONF_DIR` in cargo's `[env]` replaces tangle's clippy.toml. The Verifier's own wording applied; no approach or criterion changed, so no replan entry, and the edited sentences go to a narrow re-verification instead of a full fifth pass. The code review's five findings fixed, except that "always run" stays an instruction, not a hook
 
 ## Work notes
 

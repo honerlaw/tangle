@@ -1,0 +1,238 @@
+# Native linters
+
+One config for the language linters. tangle runs seven of them and reports what they find as
+ordinary findings.
+
+| Tool | Name | Lints | Runs from | Config |
+|---|---|---|---|---|
+| Ruff | `ruff` | Python, lint and format | tangle's catalog, pinned | tangle writes it |
+| ty | `ty` | Python types | tangle's catalog, pinned | tangle writes it |
+| Biome | `biome` | TypeScript and JavaScript, lint and format | tangle's catalog, pinned | tangle writes it |
+| ESLint | `eslint` | TypeScript and JavaScript | The repository's `node_modules` | The repository's own |
+| tsc | `tsc` | TypeScript types | The repository's `node_modules` | The repository's tsconfig, with strict flags forced |
+| rustfmt | `rustfmt` | Rust formatting | The repository's Rust toolchain | tangle writes it |
+| clippy | `clippy` | Rust | The repository's Rust toolchain | tangle writes it |
+
+- Ruff, ty and Biome are **owned**: tangle runs them from its catalog, at pinned versions
+  verified by checksum, under a config it writes from `tangle.toml`.
+- tsc, rustfmt and clippy run from the repository's own install, because they must match the
+  TypeScript and Rust the build uses. tangle sets their strictness and writes rustfmt's and
+  clippy's configs.
+- ESLint is the one tool that brings its own config: its rules come from npm plugins, so
+  tangle cannot own its rule set.
+
+The name in the table is what `--only` and `[external.<name>]` take.
+
+## Detection
+
+No section is needed to turn these on: tangle runs each language's linters on what it finds.
+
+| Found | Runs |
+|---|---|
+| `.rs` files and a `Cargo.toml` | clippy (`--workspace`) and rustfmt, once per Cargo workspace root: a `Cargo.toml` with `[workspace]`, a package outside every workspace, or one its workspace excludes. A package inside a workspace that neither lists nor excludes it (a test fixture) is skipped: cargo refuses to build it there |
+| `.py` / `.pyi` files | Ruff over every Python file; ty once per `pyproject.toml` project, or at the root when there is none |
+| `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` files | Biome over every such file; tsc once per `tsconfig.json` under a `package.json` that declares `typescript`. A solution-style one (`"files": []`, no `include`) gives way to the projects its `references` name (Vite's `tsconfig.app.json` and `tsconfig.node.json`) |
+
+ESLint is not detected: it runs when an `[external.eslint]` section names its roots.
+
+A section supplies facts, and `roots` (`projects` for tsc) replaces what detection chose. A
+section without `roots` for a language the repository does not have runs nothing.
+
+Which tsconfigs a repository typechecks is its own project shape: list `projects` when its
+typecheck runs another name (`tsconfig.test.json`) or skips a `tsconfig.json` detection would
+take (a root one that only serves an editor).
+
+### Switching a detected tool off
+
+A detected tool is switched off only with a reason that cites a record, as an exemption's
+does:
+
+```toml
+[external.tsc]
+enabled = false
+reason = "the frontend typechecks in its own build (.minerva/knowledge/2026-12-14-decision-frontend-typechecks-in-vite.md)"
+```
+
+A reason that cites no record is a `suppression-uncited` finding, and the tool still runs. A
+tool switched off with a cited reason counts as covering its files.
+
+## Sections
+
+```toml
+[external.ruff]
+format = { line-length = 100, quote-style = "single" }   # formatter style
+[external.ruff.rule-options.isort]
+known-first-party = ["pipeline"]
+[external.ty]
+roots = ["packages/pipeline"]     # its projects; default "."
+[external.biome]
+format = { indent-style = "space", line-width = 120 }
+[external.biome.rule-options.noReactNativeRawText]
+skip = ["Text", "Paragraph"]
+
+[external.eslint]
+roots = [".", { dir = "packages/frontend", paths = ["src"], warnings = true }]
+[external.tsc]
+projects = ["packages/api/tsconfig.json", "packages/api/tsconfig.test.json"]
+[external.rustfmt.style]
+max_width = 120
+[external.clippy.rule-options]
+disallowed-methods = ["std::process::exit"]
+```
+
+## Every stable rule, at error
+
+- **Ruff** selects `ALL` without preview.
+- **ty** sets every rule to error.
+- **Biome** turns on every stable rule, and a framework's rules (React, Next.js, Vue, test
+  runners: Biome's domains) when a `package.json` depends on that framework.
+
+Thresholds stay at each tool's defaults. The rules tangle leaves off are listed in the code,
+each with its kind:
+
+| Kind | Examples |
+|---|---|
+| Two rules that contradict each other | Ruff `D203` and `D213` |
+| A rule that fights the formatter | Ruff `COM812`, `ISC001` |
+| A rule that bans a whole environment | Biome `noNodejsModules`, `useImportExtensions` |
+| A duplicate of a tangle rule | Biome `noExcessiveCognitiveComplexity`, `noImportCycles`, `noUndeclaredDependencies`, `noUnresolvedImports` |
+
+tangle never forces two rules that together reject every way of writing the same code.
+Whenever tsc runs, Biome's `useLiteralKeys` is off, because tsc's forced
+`--noPropertyAccessFromIndexSignature` rejects `env.KEY` on an index-signature type and
+`useLiteralKeys` rejects `env["KEY"]`. Read such a property as `env["KEY"]`. Where tsc does not
+run, the rule stays on; where it runs, the rule is off in every file, including files outside
+every tsc project.
+
+## The repository owns facts, not policy
+
+- `format` takes formatter style, in the tool's own spelling (`semicolons = "asNeeded"` for
+  Biome).
+- `rule-options` takes only options that name the repository's own entities or can only add
+  findings: isort's first-party packages, banned APIs, Biome's `noReactNativeRawText` skip
+  list.
+- A threshold, an ignore list or a rule level is a config error. Live with a finding through a
+  cited [`[[exemptions]]`](../exemptions.md) entry or the [baseline](../baselines.md).
+
+The allowlists:
+
+| Tool | `format` | `rule-options` |
+|---|---|---|
+| Ruff | `line-length`, `indent-width`, `quote-style`, `indent-style`, `line-ending`, `skip-magic-trailing-comma`, `docstring-code-format` | `isort`: `known-first-party`, `known-third-party`, `known-local-folder`, `extra-standard-library`; `flake8-tidy-imports`: `banned-api`, `banned-module-level-imports`; `flake8-import-conventions`: `extend-aliases`, `banned-aliases`, `banned-from`; `flake8-bugbear`: `extend-immutable-calls`; `flake8-type-checking`: `runtime-evaluated-base-classes`, `runtime-evaluated-decorators`; `pep8-naming`: `classmethod-decorators`, `staticmethod-decorators`; `pydocstyle`: `property-decorators` |
+| Biome | `indent-style`, `indent-width`, `line-width`, `line-ending`, `bracket-spacing`, `quote-style`, `jsx-quote-style`, `quote-properties`, `trailing-commas`, `semicolons`, `arrow-parentheses`, `bracket-same-line` | `noReactNativeRawText`: `skip`; `noRestrictedImports`: `paths`, `patterns`; `noRestrictedGlobals`: `deniedGlobals`; `noRestrictedTypes`: `types`; `useExhaustiveDependencies`: `hooks` |
+| ty | none | none (`roots` names its projects) |
+| rustfmt | `style`: rustfmt's stable options (`max_width`, `hard_tabs`, `tab_spaces`, `newline_style`, `use_small_heuristics`, `fn_params_layout`, `reorder_imports`, `reorder_modules`, `use_field_init_shorthand`, `use_try_shorthand`, `match_arm_leading_pipes`, `match_block_trailing_comma`, `merge_derives`, `remove_nested_parens`, `force_explicit_abi`, `style_edition` and the `*_width` heuristics) | none |
+| clippy | none | `disallowed-macros`, `disallowed-methods`, `disallowed-names`, `disallowed-types`, `doc-valid-idents` |
+
+Some facts tangle reads for itself: Ruff's `target-version` and first-party `src` come from
+the workspace's `pyproject.toml` files, ty's `python-version` from each project's
+`requires-python`, and rustfmt's edition from `Cargo.toml`.
+
+## tsc, clippy and rustfmt, strict by tangle
+
+### tsc
+
+tsc gets every member of the `--strict` family passed explicitly after `-p`, so a tsconfig
+that turns one off is still overridden, plus:
+
+`--noUncheckedIndexedAccess`, `--exactOptionalPropertyTypes`, `--noImplicitOverride`,
+`--noImplicitReturns`, `--noFallthroughCasesInSwitch`, `--noPropertyAccessFromIndexSignature`,
+`--noUnusedLocals`, `--noUnusedParameters`, `--allowUnreachableCode false`,
+`--allowUnusedLabels false` and `--forceConsistentCasingInFileNames`.
+
+Flags that change emit or module semantics are left to the tsconfig. A TypeScript too old for
+one of them (`--strictBuiltinIteratorReturn` needs 5.6) is a run error naming the version.
+
+tsc reads built workspace dependencies, so build them first, as a `typecheck` script does.
+
+### clippy
+
+- clippy runs `-W clippy::all -W clippy::pedantic` after Cargo's own flags, so a `[lints]`
+  table cannot relax them (a `forbid` only makes them stricter).
+- Every warning is a finding. Warnings are not denied, because a denied lint stops its crate's
+  compilation and leaves the crates that depend on it unchecked.
+- Left off: `restriction`, whose lints contradict each other by design; `cargo`, which
+  presumes publishing to crates.io; and `nursery`, which is unstable.
+- A build that does not run (a failing build script or proc macro) is a run error.
+
+Pedantic lints change between clippy releases, so pin the toolchain in `rust-toolchain.toml`.
+A Rust upgrade is then a change of its own that re-baselines.
+
+### What reaches a clippy or rustfmt run
+
+- clippy reads only the `clippy.toml` tangle writes, with thresholds at clippy's defaults.
+  rustfmt reads only the `rustfmt.toml` tangle writes.
+- `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_BUILD_RUSTFLAGS` and the `CLIPPY_*` variables
+  do not reach a run.
+- Rust flags in `.cargo/config.toml` are build configuration and still apply (a `--cfg` a
+  build needs, say). tangle passes `-W warnings` last, so a `-D warnings` there cannot stop a
+  crate.
+
+Neither clippy nor rustfmt has a stable per-path config, so their `[[exemptions]]` and
+tangle's `exclude` apply in `tangle check` only, like inline `tangle: allow` comments: an
+editor still shows those findings. See [Editors](../editors.md).
+
+## No other config is read
+
+For the tools tangle writes a config for, these do not reach a run:
+
+- `ruff.toml`, `.ruff.toml`, `[tool.ruff]`;
+- `ty.toml`, `[tool.ty]`;
+- `biome.json` and `biome.jsonc`, nested ones included;
+- `clippy.toml`, `.clippy.toml`, `rustfmt.toml`, `.rustfmt.toml`;
+- the `RUFF_*`, `TY_*` and `BIOME_*` variables.
+
+ESLint's config and the tsconfigs are the repository's own and are read.
+[How a run executes](../how-a-run-executes.md#configuration) lists everything that is still
+read.
+
+### `external-config`
+
+`external-config` reports:
+
+- a config file `tangle sync` did not write, or one that differs from what it writes;
+- a repository dependency on `ruff`, `ty` or `@biomejs/biome` locked at another version than
+  tangle's.
+
+### `external-coverage`
+
+Once any tool is enabled, detected or configured, `external-coverage` reports a source file no
+enabled tool covers: a `.rs` file outside every Cargo workspace root, or a `.ts` file outside
+every tsc project when Biome is switched off.
+
+Terraform files, Dockerfiles, workflows and shell scripts are judged only when `tangle.toml`
+has an `[external]` section. See [Outside linters](outside.md#external-coverage).
+
+## Installs and environment
+
+- **ESLint and tsc** run from `node_modules/.bin`, checked against `package-lock.json` or
+  `pnpm-lock.yaml`.
+- **rustfmt and clippy** run cargo under the `rust-toolchain.toml` pin.
+- **ty** resolves imports from `VIRTUAL_ENV`, else the nearest `.venv` from the project up to
+  the root. A project that declares dependencies and has neither is a run error naming
+  `uv sync`.
+
+A missing install, or a version the lockfile does not record, is a run error that names the
+install command. So is a run that evaluated nothing, or one that exited outside the tool's
+documented codes.
+
+## Findings
+
+A finding's id is `<tool>/<check>`: `eslint/no-console`, `tsc/TS2322`, `ruff/F401`,
+`biome/lint/suspicious/noDoubleEquals`. It takes exemptions and baseline entries like any
+other.
+
+For ESLint, only errors are findings unless `warnings = true`, which mirrors
+`--max-warnings 0`.
+
+A linter's own suppression comments (`eslint-disable`, `noqa`, `#[allow]` and the rest) are
+held to tangle's citation rule. See [Exemptions](../exemptions.md#native-directives).
+
+## The pool
+
+Every job runs in one pool, `--jobs` wide, largest first.
+
+- Ruff and Biome get the workspace's files in chunks, each chunk single-threaded.
+- ty runs as one job on its own threads.
+- ESLint runs with its content-keyed cache in `node_modules/.cache/tangle/` and skips what
+  git ignores.

@@ -72,13 +72,14 @@ Written from `check()` and `run()` in `crates/tangle-cli/src/main.rs`, `rules()`
 
 It then says what a run touches. Each statement is scoped to the part of a run it is true for and written from the README section or source file named:
 
-- **Reading only.** tangle's own rules (graph, shape, unused, declarative) read files and run nothing from the repository, and the unused-code rules never read `node_modules` (README "Unused code" and "Declarative checks").
-- **Repository code that runs.** Three native linters run code the repository controls, and the page names them (README "Native linters"):
+- **Reading only.** tangle's own rules (graph, shape, unused, declarative) read files and run nothing from the repository. Import resolution can read a tsconfig base in an installed package, so the graph can differ before and after an install (README "Declarative checks"; `crates/tangle-lang-typescript/src/lib.rs`; see `replan.md`, third entry).
+- **Repository code that runs.** Some linters run code the repository controls. The page names those observed to, and says the list is not a guarantee about the other tools (README "Native linters"; `rust.rs`):
   - ESLint, which runs from `node_modules/.bin` and loads the repository's own config and npm plugins;
   - tsc, which runs from `node_modules/.bin`;
-  - clippy, which runs cargo, so build scripts and proc macros run, under the repository's `.cargo/config.toml`.
+  - clippy, which runs as `cargo clippy`, so build scripts and proc macros run, under the repository's `.cargo/config.toml`;
+  - rustfmt, which runs as `cargo fmt`.
 
-  The page does not say this of Ruff, ty, Biome or rustfmt.
+  A cargo `[alias]` named `clippy` or `fmt` replaces the tool with the repository's own command.
 - **Configuration, as the README states it** (README "Native linters"). The page makes no blanket claim that only tangle's config is read. It lists:
   - the lint config files and environment variables that do not reach a run: `ruff.toml`, `.ruff.toml`, `[tool.ruff]`, `ty.toml`, `[tool.ty]`, `biome.json(c)`, `clippy.toml`, `.clippy.toml`, `rustfmt.toml`, `.rustfmt.toml`; `RUFF_*`, `TY_*`, `BIOME_*`, `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_BUILD_RUSTFLAGS`, `CLIPPY_*`;
   - what is still read: ESLint's own config; each tsconfig; Rust flags and other build configuration in `.cargo/config.toml`; Cargo's `[lints]` table, which cannot relax the clippy groups tangle passes; `pyproject.toml` for Ruff's `target-version` and `src` and ty's `python-version`; ty's virtual environment; and `Cargo.toml` for rustfmt's edition.
@@ -147,12 +148,12 @@ Every commit subject on the branch is `docs:`, `ci:` or `chore:` with no `BREAKI
    - states that the import graph is built on demand and that a missing catalog tool is fetched during step 5;
    - carries the four scoped statements:
      - reading only;
-     - repository code that runs, naming ESLint, tsc and clippy and no other tool;
+     - repository code that runs, naming ESLint, tsc, clippy and rustfmt, saying that a cargo alias can replace the last two, and saying that the list is what was observed and not a guarantee about the other tools;
      - configuration, listing both what does not reach a run and what is still read, including `.cargo/config.toml` and Cargo's `[lints]`;
      - network, naming the first-use fetch, osv-scanner, kubeconform, cargo under clippy, kustomize and zizmor's `online` option, and saying that the list is not a sandbox guarantee;
    - has no sentence that says or implies that `tangle check` as a whole never runs repository code, never reads `node_modules`, reads only the configuration tangle writes, or never uses the network.
 
-   Each of the four statements agrees with the README section or source file this proposal names for it.
+   Each of the four statements agrees with the source and the binary. Where the README says otherwise, the source governs, and `replan.md` records the README sentence.
 6. **Command line.** Every subcommand and flag in `crates/tangle-cli/src/main.rs` and `tools.rs` appears on the Command line page, with exit codes 0, 1 and 2.
 7. **No version pins.** `grep -rnE 'download/v[0-9]|--tag v[0-9]|tag = "v[0-9]|^version = "[0-9]|onerlaw[-_]tangle-[0-9]' docs/src` finds nothing, and the release tooling is untouched: `scripts/set-version.py`, `.releaserc.json` and `release.yml` have no diff.
 8. **Workflow shape.** `docs.yml` has the triggers, jobs, permissions, pins, checksum step and concurrency described above; only the `deploy` job holds `pages: write` and `id-token: write`.

@@ -24,6 +24,9 @@
 - [rechecked — clean] new-plan acceptance (second replan: run page says less): fold-audit confirmed C1–C4 addressed against the code and the binary, no new concerns
 - [reviewed — folded] completion verification (third pass): Verifier reproduced criteria 1–4, 6–12 (re-ran cargo test: 273 passed); criterion 5 unmet — "the unused-code rules never read `node_modules`" is false through import resolution (a tsconfig base in an installed package), "three native linters run repository code" misses rustfmt (a `[alias] fmt` in `.cargo/config.toml` replaces `cargo fmt`), and "everything after step 1 works on that one file list" is false for the linters. Criterion 5 itself names "ESLint, tsc and clippy and no other tool", so it changes. Verdict revise → Phase 2.5 replan (tier: reviewer floor — Verifier)
 - [user-directed] scope addition: a skill that always runs after a code change and keeps the docs site in sync. Added to this unit as `.claude/skills/docs-sync/SKILL.md` plus a `CLAUDE.md` rule, and as criterion 13
+- [reviewed — folded] new-plan acceptance (third replan: what a run touches): Skeptic verdict revise — C1 when `external-config`/`external-coverage` are valid `--only` names, C2 criterion 5 still demanded agreement with README text the binary contradicts, C3 a `clippy` alias replaces cargo clippy too, C4 "work on that one file list" against "reading is not limited to it". All four folded (tier: reviewer floor)
+- [rechecked — escalated] new-plan acceptance (third replan: what a run touches): fold-audit — C1–C4 addressed; F1 "tangle's own rules report on that one file list" is false for `suppression-*` and `external-config`, F2 stale proposal lines. Claim deleted and lines rewritten, then F1, F2 → Adjudicator
+- [adjudicated — proceed] new-plan acceptance (third replan: what a run touches): F1, F2 resolved
 
 ## Work notes
 

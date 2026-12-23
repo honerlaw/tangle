@@ -2,8 +2,9 @@
 
 The `unused` rules replace knip's files, exports, dependencies and unlisted checks. They use
 only tangle's import graph, the `package.json` files, JSON configs in package directories and
-the committed lockfile. `node_modules` is never read, so the answer is the same installed or
-not.
+the committed lockfile. The rules themselves never read `node_modules`. Import resolution can:
+a tsconfig base that lives in an installed package is read when it is there, so the graph can
+differ before and after an install.
 
 Each rule stays off until its `[rules.<id>]` section exists.
 

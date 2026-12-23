@@ -11,10 +11,13 @@ code takes the steps, and then says what a run reads, executes and contacts.
   takes its default. An unknown top-level key is an error.
 - The files are listed. In a git work tree these are the files git shows: tracked files, plus
   untracked files that are not ignored. A tracked file deleted from the working tree is left
-  out. Outside git, tangle walks the tree and skips what a `.gitignore` excludes.
+  out. Outside git, or when git ignores the project root itself, tangle walks the tree and
+  skips what a `.gitignore` excludes.
 - Files matching `exclude` are dropped, and the list is sorted.
 
-Everything after this step works on that one file list.
+A finding a linter reports about a file is kept only when that file is on the list. The
+linters find files their own way (cargo and tsc follow their own module graphs), so a linter
+can still read a file that `exclude` drops.
 
 ### 2. Assemble the rules
 
@@ -29,8 +32,8 @@ Everything after this step works on that one file list.
   - whatever a tool's own section reader rejects at this point (Ruff's and Biome's `format`
     and `rule-options` keys, for example).
 
-  This step is not a full validation of the config. Other mistakes are reported by the step
-  that reads the value: steps 4, 5 and 6 below.
+  This step is not a full validation of the config. Other mistakes are reported by
+  whichever step reads the value.
 - [Language detection](linters/native.md#detection) is applied here: a native linter that
   detection finds something to lint for is added even when no section names it, unless its
   section switches it off with `enabled = false` and a cited reason. ESLint is never detected:
@@ -39,8 +42,10 @@ Everything after this step works on that one file list.
 ### 3. Apply `--only`
 
 - Each `--only` name must be a family, or the id of a rule, a declarative check or a linter
-  assembled in step 2 (`eslint` stands for the `eslint/…` findings). Any other name is an error
-  that lists the valid ones, so a linter this project does not run is not a valid name.
+  that exists in this run (`eslint` stands for the `eslint/…` findings). Any other name is an
+  error that lists the valid ones. A linter this project does not run is not a valid name.
+  `external-coverage` is one only when a linter or kustomize is assembled, and
+  `external-config` only when Ruff, ty, Biome, clippy or rustfmt is.
 - The meta rules (`suppression-uncited`, `suppression-unused`, `baseline`) always stay
   selected. They judge only the rules that ran.
 
@@ -83,7 +88,8 @@ Three things to know about this step:
 - **Some config mistakes are found only now**, when the rule, check or tool that reads the
   value runs: an option value of the wrong type in a `[rules.<id>]` section, a `files` check's
   globs, the floors of a check that is not turned off, rustfmt's style keys and clippy's
-  rule-option keys, squawk's `paths`, tsc's `projects`, kustomize's render settings. Such a
+  rule-option keys, a squawk `paths` glob that is invalid or matches no file, a tsc project
+  that is not a file, a `kubectl` version kustomize cannot use. Such a
   mistake is reported after the earlier plugins ran. It is not reported at all in a run that
   never reads the value: `tangle check --only graph`, for example, runs no check and plans no
   tool.
@@ -128,22 +134,33 @@ Each statement below is true for the part of a run it names, and not beyond it.
 
 ### Reading only
 
-tangle's own rules read files and run nothing from the repository:
+tangle's own rules execute nothing from the repository:
 
-- the import-graph rules, file shape and unused code parse source files and read manifests;
-- no declarative check runs code from the repository;
-- the unused-code rules never read `node_modules`, so their answer is the same installed or
-  not.
+- the import-graph rules, file shape and unused code parse source files and read manifests,
+  lockfiles and config files;
+- no declarative check runs code from the repository.
+
+Reading is not limited to the file list. Import resolution reads the tsconfig files a
+`tsconfig.json` extends, including a base that lives in an installed package. When that package
+is not installed, the `paths` it declares are missing, so the graph, and the rules built on it,
+can differ before and after an install. The unused-code rules themselves take dependencies and
+peers from `package.json` files and the committed lockfile, not from `node_modules`.
 
 ### Repository code that runs
 
-Three native linters run code the repository controls:
+Some linters run code the repository controls. This list is what has been observed, not a
+guarantee about the other tools:
 
 - **ESLint** runs from `node_modules/.bin` and loads the repository's own config and the npm
   plugins it names.
 - **tsc** runs from `node_modules/.bin`.
-- **clippy** runs cargo, so build scripts and proc macros run, under the repository's
-  `.cargo/config.toml`.
+- **clippy** runs as `cargo clippy`, so build scripts and proc macros run, under the
+  repository's `.cargo/config.toml`.
+- **rustfmt** runs as `cargo fmt`.
+
+Cargo reads the repository's `.cargo/config.toml` first, so an `[alias]` named `clippy` or `fmt`
+there takes the place of the tool: the repository's own command runs instead, and its findings
+are not the tool's.
 
 Run `tangle check` on a repository you would run `npm test` or `cargo build` on. To skip the
 linters, run `tangle check --only graph,unused,shape,declarative`.
@@ -189,13 +206,15 @@ guarantee.
 - **tangle fetches a catalog tool that is missing from its cache** on first use, during step 5:
   from the upstream release, a PyPI wheel or `go install`, or with `uv` for checkov. Each is
   verified against the catalog. `tangle tools fetch` does this ahead of time, so a later run
-  fetches nothing.
+  fetches nothing. A tool that `TANGLE_TOOL_<NAME>` points at is not fetched: tangle checks
+  only that it reports the pinned version.
 - **osv-scanner** queries the OSV service with the package names and versions in the
   repository's lockfiles.
 - **kubeconform** downloads Kubernetes schemas from its default schema location and caches
   them under tangle's cache.
 - **clippy** runs cargo without `--offline`, so cargo may download crates, and the build
   scripts and proc macros it runs may use the network.
+- **rustup** may download the toolchain `rust-toolchain.toml` pins when cargo runs.
 - **kustomize** fetches any remote base a kustomization names.
 - **zizmor** is offline unless `online = true`.
 - **checkov** runs with `--skip-download` and with external module downloads off.

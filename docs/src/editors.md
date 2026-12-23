@@ -1,0 +1,60 @@
+# Editors
+
+tangle writes the configs of the linters it owns, so an editor extension that reads a
+repository's `ruff.toml` or `biome.jsonc` would otherwise see nothing. `tangle sync` writes
+those files into the repository, so an editor shows what `tangle check` reports.
+
+```sh
+tangle sync            # write the synced configs
+tangle sync --check    # write nothing; exit 1 when one is missing or differs
+```
+
+## What it writes
+
+`ruff.toml`, `ty.toml` (one per ty root), `biome.jsonc`, `clippy.toml` and `rustfmt.toml`, at
+their roots, each marked generated.
+
+`ruff.toml`, `ty.toml` and `biome.jsonc` each hold:
+
+- the same rules `tangle check` runs;
+- tangle's `exclude`, as the tool's excludes;
+- each cited exemption, as the tool's own per-path suppression.
+
+An exemption whose glob the tool cannot express is left out and reported.
+
+`clippy.toml` and `rustfmt.toml` hold only the options from `[external.clippy.rule-options]`
+and `[external.rustfmt.style]`. See [Rust](#rust) below for what that leaves out.
+
+Commit the synced files.
+
+## Keeping them in step
+
+- `external-config` reports a synced file that has drifted, or a config file `tangle sync` did
+  not write.
+- `tangle sync --check` also catches one that is missing.
+
+## Pointing the editor at the same binary
+
+Point the editor extension at the copy of the tool in tangle's cache, so the editor runs the
+version tangle pins. `tangle tools list` prints the cache directory and each tool's pinned
+version.
+
+## Rust
+
+Neither clippy nor rustfmt has a stable per-path config. Their `[[exemptions]]` and tangle's
+`exclude` apply in `tangle check` only, like inline `tangle: allow` comments: an editor still
+shows those findings.
+
+Pass clippy the same groups in the editor. For rust-analyzer:
+
+```json
+{
+  "rust-analyzer.check.command": "clippy",
+  "rust-analyzer.check.extraArgs": ["--", "-W", "clippy::all", "-W", "clippy::pedantic"]
+}
+```
+
+## Formatting on save
+
+An editor that formats with the synced `biome.jsonc`, `ruff.toml` or `rustfmt.toml` writes the
+same style [`tangle format`](linters/formatting.md) writes.

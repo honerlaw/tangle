@@ -52,3 +52,45 @@ reason = "permanent: random sha256 hash lines match a detector pattern (.minerva
 rule = "unused-dependency"
 path = "tools/release/package.json"
 reason = "permanent: release.yml runs semantic-release from this package and the root .releaserc.json names its plugins, outside what the rule reads (.minerva/knowledge/2026-12-05-decision-releases-are-cut-by-semantic-release-on-merge-to-main.md)"
+
+# The documentation site (docs/, published to GitHub Pages) mentions everything tangle looks
+# for: a rule, tool or check kind added to the source fails here until a page names it. These
+# prove a name is mentioned, never that the prose about it is still right.
+[[checks]]
+id = "docs-mention-every-rule"
+kind = "coverage"
+message = "every rule id is mentioned in the documentation site"
+items = { files = "crates/**/*.rs", regex = 'RuleInfo = RuleInfo \{\s*id: "([^"]+)"' }
+in = { files = "docs/src/**/*.md", regex = '`([a-z][a-z0-9-]*)`' }
+
+[[checks]]
+id = "docs-mention-every-tool"
+kind = "coverage"
+message = "every tool tangle runs is mentioned in the documentation site"
+items = [
+  { files = ["crates/tangle-external/src/outside.rs", "crates/tangle-external/src/sync.rs", "crates/tangle-external/src/tools.rs"], regex = '(?m)^\s+name: "([a-z0-9-]+)",$' },
+  { files = "crates/tangle-external/catalog/catalog.toml", query = "$.tools~" },
+]
+in = { files = "docs/src/**/*.md", regex = '`([a-z][a-z0-9-]*)`' }
+
+[[checks]]
+id = "docs-mention-every-check-kind"
+kind = "coverage"
+message = "every declarative check kind is described on the declarative checks page"
+items = { files = "crates/tangle-declare/src/lib.rs", regex = '(?m)^\s+"([a-z]+)" => \{$' }
+in = { files = "docs/src/rules/declarative-checks.md", regex = '`([a-z][a-z0-9-]*)`' }
+
+# mdBook publishes only the pages SUMMARY.md lists, and says nothing about a file it does not.
+# A link counts only at the start of its line, so an entry commented out on its own line
+# (`<!-- - [Title](page.md) -->`) does not. An entry on a line of its own inside a multi-line
+# comment still counts: delete an entry rather than commenting it out. Write links plainly
+# (`[Title](dir/page.md)`), without `./`, angle brackets or a title.
+[[checks]]
+id = "docs-pages-are-all-listed"
+kind = "parity"
+message = "every page under docs/src is listed in SUMMARY.md, and every listed page exists"
+mode = "set-equal"
+sides = [
+  { files = "docs/src/**/*.md", exclude = ["docs/src/SUMMARY.md"], path = "path", relative-to = "docs/src" },
+  { files = "docs/src/SUMMARY.md", regex = '(?m)^\s*(?:[-*]\s+)?\[[^\]]*\]\(([^)]+\.md)\)' },
+]

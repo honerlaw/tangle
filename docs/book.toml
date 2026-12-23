@@ -1,0 +1,17 @@
+[book]
+title = "tangle"
+description = "One conventions engine across languages: what tangle looks for and how a run executes."
+language = "en"
+
+[build]
+build-dir = "book"
+# A SUMMARY.md entry that names a missing file fails the build instead of creating an empty page.
+create-missing = false
+
+[output.html]
+# The site is served under the repository's project path, so the 404 page needs it for its assets.
+site-url = "/tangle/"
+git-repository-url = "https://github.com/honerlaw/tangle"
+edit-url-template = "https://github.com/honerlaw/tangle/edit/main/docs/{path}"
+default-theme = "light"
+preferred-dark-theme = "navy"

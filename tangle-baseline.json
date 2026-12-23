@@ -1920,21 +1920,9 @@
     },
     {
       "rule": "ruff/ANN001",
-      "key": "39a4803ec956d22712a8b1da0b167eb4",
-      "file": "scripts/package.py",
-      "message": "Missing type annotation for function parameter `base_url`"
-    },
-    {
-      "rule": "ruff/ANN001",
       "key": "5246cb8990545c9d516bfc6bbf71f0d3",
       "file": "scripts/package.py",
       "message": "Missing type annotation for function parameter `t`"
-    },
-    {
-      "rule": "ruff/ANN001",
-      "key": "82974a34509eb507eb5de525aec11f93",
-      "file": "scripts/package.py",
-      "message": "Missing type annotation for function parameter `os_name`"
     },
     {
       "rule": "ruff/ANN001",
@@ -1951,12 +1939,6 @@
     },
     {
       "rule": "ruff/ANN001",
-      "key": "b9b88bafb61917392abab1035ee3c046",
-      "file": "scripts/package.py",
-      "message": "Missing type annotation for function parameter `cpu`"
-    },
-    {
-      "rule": "ruff/ANN001",
       "key": "c53b55d339b10e7d872eb06e7709ece1",
       "file": "scripts/package.py",
       "message": "Missing type annotation for function parameter `paths`"
@@ -1964,7 +1946,7 @@
     {
       "rule": "ruff/ANN001",
       "key": "fbb567a530f18bb7a4a89e7e3ea16ffe",
-      "count": 6,
+      "count": 5,
       "file": "scripts/package.py",
       "message": "Missing type annotation for function parameter `version`"
     },
@@ -2027,12 +2009,6 @@
       "key": "6f7792ccac949e2d24f15ebac4c84846",
       "file": "scripts/package.py",
       "message": "Missing return type annotation for public function `pep440`"
-    },
-    {
-      "rule": "ruff/ANN201",
-      "key": "703566149c34dc3d9bf25e273a29d1c5",
-      "file": "scripts/package.py",
-      "message": "Missing return type annotation for public function `npm_tarball`"
     },
     {
       "rule": "ruff/ANN201",
@@ -2185,12 +2161,6 @@
     },
     {
       "rule": "ruff/D401",
-      "key": "ec5b2d19221971c205b4c050f85b109b",
-      "file": "scripts/package.py",
-      "message": "First line of docstring should be in imperative mood: \"The file `npm pack` writes for a platform package, which is its release-asset name.\""
-    },
-    {
-      "rule": "ruff/D401",
       "key": "635c4fda7cc8da58300d66173c491610",
       "file": "scripts/pin-tools.py",
       "message": "First line of docstring should be in imperative mood: \"The member that is the tool's executable, and its bytes (`None` for a bare binary).\""
@@ -2261,7 +2231,6 @@
     {
       "rule": "ruff/E501",
       "key": "02ef65d28de43b62b135dfeb831d5ec1",
-      "count": 4,
       "file": "scripts/package.py",
       "message": "Line too long (93 > 88)"
     },
@@ -2291,12 +2260,6 @@
     },
     {
       "rule": "ruff/E501",
-      "key": "5b4f37cdd5413f21574406b6ff2e5ebe",
-      "file": "scripts/package.py",
-      "message": "Line too long (92 > 88)"
-    },
-    {
-      "rule": "ruff/E501",
       "key": "a41387803c941ceb1634b2ecb0669d7e",
       "file": "scripts/package.py",
       "message": "Line too long (96 > 88)"
@@ -2309,14 +2272,7 @@
     },
     {
       "rule": "ruff/E501",
-      "key": "e7430e30d69224e2a46fa4f0e7dce0a2",
-      "file": "scripts/package.py",
-      "message": "Line too long (91 > 88)"
-    },
-    {
-      "rule": "ruff/E501",
       "key": "f3ade9a3614180e454a068204971f981",
-      "count": 3,
       "file": "scripts/package.py",
       "message": "Line too long (89 > 88)"
     },
@@ -2556,21 +2512,9 @@
     },
     {
       "rule": "ruff/E501",
-      "key": "31f26e8a36dfaa051c6c3bb175781dd8",
-      "file": "scripts/set-version.py",
-      "message": "Line too long (125 > 88)"
-    },
-    {
-      "rule": "ruff/E501",
       "key": "588e8dd23e3897be87e890d9178de01a",
       "file": "scripts/set-version.py",
       "message": "Line too long (113 > 88)"
-    },
-    {
-      "rule": "ruff/E501",
-      "key": "5a8ba47de914ec0d086da1751856118c",
-      "file": "scripts/set-version.py",
-      "message": "Line too long (116 > 88)"
     },
     {
       "rule": "ruff/E501",
@@ -2598,12 +2542,6 @@
     },
     {
       "rule": "ruff/E501",
-      "key": "ded1793c7ccb4f3d36ccc3a094392e8d",
-      "file": "scripts/set-version.py",
-      "message": "Line too long (92 > 88)"
-    },
-    {
-      "rule": "ruff/E501",
       "key": "e3361d2c7350045e33eea9048a9dafc8",
       "file": "scripts/set-version.py",
       "message": "Line too long (115 > 88)"
@@ -2626,12 +2564,6 @@
       "key": "f6ac5fd6880de3292d553f5d4ceaee06",
       "file": "scripts/set-version.py",
       "message": "Line too long (95 > 88)"
-    },
-    {
-      "rule": "ruff/E501",
-      "key": "f9899db191739dd4956c12721a43720f",
-      "file": "scripts/set-version.py",
-      "message": "Line too long (97 > 88)"
     },
     {
       "rule": "ruff/EXE001",
@@ -2662,19 +2594,6 @@
       "rule": "ruff/PLR2004",
       "key": "040a010c81a2e0e0a74bdafe52a0001e",
       "file": "scripts/cognitive-parity/compare.py",
-      "message": "Magic value used in comparison, consider replacing `4` with a constant variable"
-    },
-    {
-      "rule": "ruff/PLR2004",
-      "key": "c7023cada3a1a75547756e29547db4f8",
-      "file": "scripts/package.py",
-      "message": "Magic value used in comparison, consider replacing `3` with a constant variable"
-    },
-    {
-      "rule": "ruff/PLR2004",
-      "key": "ce9308ad35cf9113b55828a305b8cb3e",
-      "count": 2,
-      "file": "scripts/package.py",
       "message": "Magic value used in comparison, consider replacing `4` with a constant variable"
     },
     {

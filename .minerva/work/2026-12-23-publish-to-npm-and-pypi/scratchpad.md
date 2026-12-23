@@ -6,3 +6,10 @@
 > `.minerva/knowledge/`, `proposal.md` gets updated to match reality, and
 > the raw scratchpad is archived.
 
+- 2026-12-23: all five npm names and `onerlaw-tangle` on PyPI answered 404 (free). `npm whoami` fails on this machine: the user must `npm login` before the bootstrap; whether that login owns `@onerlaw` is unverified until then.
+- npm publish logic lives in `scripts/publish-npm.sh`, shared by release.yml, the bootstrap and the smoke, so CI exercises the real publish path against a stand-in registry (incl. one that lags behind a publish: the "cannot publish over" 403 counts as already published).
+- Gotchas in that script: npm prompts for 2FA only when stdout is a TTY, so only stderr may be piped; `npm view` failures other than E404 must stop the run; macOS bash 3.2 cannot `wait` for a process substitution, so stderr goes through a real pipe.
+- `gh … | grep -q` under pipefail fails when grep closes the pipe early (hit in the bootstrap).
+- `release-assets.sh` checked against a stand-in `gh`: first run 5 uploads, re-run with rebuilt tarballs 0 uploads and unchanged SHA256SUMS.
+- docs-site (`docs/src/install.md`) still says "no npm or PyPI": check at ship time which unit merges first.
+- Rollout still to do after review: `release` environment (main only), bootstrap `--publish`, PyPI pending publisher, merge within 2 days.

@@ -109,7 +109,7 @@ Nothing reaches a registry before step 3.
 - In an empty project, `npm install --save-dev @onerlaw/tangle` installs exactly one `@onerlaw/tangle-<os>-<cpu>` package, the one matching the machine, and `npx tangle --version` prints the new version.
 - `uvx --from onerlaw-tangle tangle --version` prints the new version.
 - npm shows a provenance statement for the new version of `@onerlaw/tangle`, and PyPI lists the release as published by the trusted publisher.
-- The new GitHub release holds exactly five assets: four `tangle-<target>.tar.gz` and `SHA256SUMS`. `scripts/qlty-smoke.sh` passes against it.
+- The new GitHub release holds exactly five assets: four `tangle-<target>.tar.gz` and `SHA256SUMS`. `qlty check` with the published plugin at the new version downloads its binary and runs (`scripts/qlty-smoke.sh` tests only a local build).
 - Re-running every job of the release run publishes nothing twice and exits 0. A `tag` dispatch of the new tag does the same. A `tag` dispatch of `v3.1.1` is refused with the stated message.
 - The asset list and `SHA256SUMS` of the v3.1.1 GitHub release are unchanged from before the merge.
 - On the branch, `tangle check .` reports nothing, and `scripts/package-smoke.sh` and the version bump round trip pass in CI.

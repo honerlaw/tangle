@@ -59,8 +59,9 @@ installed in one known case, an inherited tsconfig:
 - A tsconfig that cannot be loaded (typically an `extends` of a package that is not installed
   yet, such as `expo/tsconfig.base` before `npm install`) does not break resolution. tangle
   applies that tsconfig's own `paths` and `baseUrl` and resolves everything else without it.
-  `paths` the missing base declares are lost, so an import through one is unresolved until the
-  package is installed.
+  `paths` the missing base declares are lost: until the package is installed, an import through
+  one is recorded as an external package, not an edge, and `unresolved-import` does not report
+  it.
 - When two `package.json` files share a name, the first in path order wins.
 
 Edge kinds:

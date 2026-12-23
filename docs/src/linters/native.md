@@ -181,7 +181,8 @@ For the tools tangle writes a config for, these do not reach a run:
 - `ruff.toml`, `.ruff.toml`, `[tool.ruff]`;
 - `ty.toml`, `[tool.ty]`;
 - `biome.json` and `biome.jsonc`, nested ones included;
-- `clippy.toml`, `.clippy.toml`, `rustfmt.toml`, `.rustfmt.toml`;
+- `clippy.toml`, `.clippy.toml` (unless `.cargo/config.toml` forces `CLIPPY_CONF_DIR`, as
+  above), `rustfmt.toml`, `.rustfmt.toml`;
 - the `RUFF_*`, `TY_*` and `BIOME_*` variables.
 
 ESLint's config and the tsconfigs are the repository's own and are read.

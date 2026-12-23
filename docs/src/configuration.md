@@ -27,7 +27,7 @@ for a rule turned `off`) and an invalid glob are all errors.
 exclude = ["crates/*/tests/fixtures/**"]   # globs relative to the root
 ```
 
-Files matching `exclude` are dropped from the file list every rule works on. In a git work
+Files matching `exclude` are dropped from tangle's file list. In a git work
 tree that list starts from the files git shows (tracked, plus untracked files that are not
 ignored); elsewhere tangle walks the tree and skips what a `.gitignore` or `.ignore`
 excludes.

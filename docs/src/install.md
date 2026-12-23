@@ -72,3 +72,11 @@ tangle itself is one binary. A run also needs the tools it is asked to run:
 - **ESLint and tsc** run from the repository's `node_modules`; **rustfmt and clippy** run from
   the repository's Rust toolchain. See [Native linters](linters/native.md).
 - **checkov** is installed with `uv`, so it needs `uv` on `PATH`.
+
+## License
+
+tangle's own source code is released under the
+[MIT License](https://github.com/honerlaw/tangle/blob/main/LICENSE). The prebuilt binaries also
+contain third-party code under its own licenses, and the linters tangle fetches or runs are
+separate programs under theirs. The README's
+[License section](https://github.com/honerlaw/tangle#license) says what each package carries.

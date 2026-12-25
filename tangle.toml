@@ -34,9 +34,8 @@ max_width = 120
 
 [external.trufflehog]
 
-# release.yml puts LICENSE in each tarball only when the checked-out tag has one (older tags
-# do not), so a renamed or deleted LICENSE would ship tarballs without it and fail nothing
-# there. It is held here instead.
+# release.yml and scripts/package.py copy LICENSE into every package, after the version is
+# already tagged. A renamed or deleted LICENSE fails here first, on the pull request.
 [[checks]]
 id = "license-is-at-the-root"
 kind = "files"

@@ -10,9 +10,9 @@ derived from the commits, then commits the files it changed and tags that commit
 - the `version` of each workspace member in Cargo.lock (the entries with no `source`), so a
   `--locked` build of the tag needs no lockfile update;
 - `latest_version` and `known_good_version` of the Qlty plugin;
-- the release pins the README shows (the npm package URL, the four wheel URLs with the version in
-  its PEP 440 form, `cargo install … --tag v…` and the Qlty snippet), and the plugin version
-  `scripts/qlty-smoke.sh` enables.
+- the release pins the README shows (`cargo install … --tag v…` and the Qlty snippet),
+  and the plugin version `scripts/qlty-smoke.sh` enables. The npm and PyPI snippets name
+  no version.
 
 A version with no PEP 440 form (package.py's rule) is refused, since the wheels need one.
 
@@ -74,7 +74,7 @@ def main():
     if len(sys.argv) != 2 or not SEMVER.fullmatch(sys.argv[1]):
         sys.exit("usage: set-version.py <semver>, for example 0.2.0")
     version = sys.argv[1]
-    wheel_version = pep440(version)
+    pep440(version)  # exits when the wheels could not carry this version
     members = workspace_members(ROOT / "Cargo.toml")
     substitute(ROOT / "Cargo.toml", r'(\[workspace\.package\]\nversion = ")[^"]+(")', rf"\g<1>{version}\g<2>", 1)
     set_lock(version, members)
@@ -83,9 +83,6 @@ def main():
     substitute(plugin, r'^(known_good_version = ")[^"]+(")', rf"\g<1>{version}\g<2>", 1)
     readme = ROOT / "README.md"
     substitute(readme, r"(--tag )v[^ ]+( tangle-cli)", rf"\g<1>v{version}\g<2>", 1)
-    download = r"(releases/download/)v[^/\s]+"
-    substitute(readme, download + r"(/onerlaw-tangle-)\d[^/\s]*?(\.tgz)", rf"\g<1>v{version}\g<2>{version}\g<3>", 1)
-    substitute(readme, download + r"(/onerlaw_tangle-)[^-/\s]+(-py3-none-)", rf"\g<1>v{version}\g<2>{wheel_version}\g<3>", 4)
     substitute(readme, r'(repository = "https://github\.com/honerlaw/tangle"\ntag = ")v[^"]+(")', rf"\g<1>v{version}\g<2>", 1)
     substitute(readme, r'(\[\[plugin\]\]\nname = "tangle"\nversion = ")[^"]+(")', rf"\g<1>{version}\g<2>", 1)
     smoke = ROOT / "scripts/qlty-smoke.sh"

@@ -46,7 +46,7 @@ Start from this map, then search, because one fact often appears on several page
 | `crates/tangle-core/src/project.rs`, `analyze.rs` | `how-a-run-executes.md` |
 | `crates/tangle-lang-*/src/` | `languages.md` |
 | `qlty/` | `qlty.md` |
-| `packaging/`, `scripts/package.py`, `scripts/release-assets.sh` | `install.md` |
+| `packaging/`, `scripts/package.py`, `scripts/publish-npm.sh`, `scripts/release-assets.sh` | `install.md` |
 
 A file missing from this map still counts: find its pages by searching.
 

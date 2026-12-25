@@ -73,5 +73,7 @@ tangle writes.
 
 ## Upgrading the pin
 
-Dependabot does not bump URL dependencies. Upgrading means changing the version in the install
-URLs ([Install](install.md)) and, under Qlty, in `.qlty/qlty.toml` ([Qlty plugin](qlty.md)).
+Upgrade tangle like any other npm or PyPI dev dependency ([Install](install.md)). A repository
+that installed it by GitHub release URL first moves to the registry, which takes a specific command
+([Installs by release URL](install.md#installs-by-release-url)). Under Qlty, change the version in
+`.qlty/qlty.toml` ([Qlty plugin](qlty.md)).

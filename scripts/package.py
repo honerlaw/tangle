@@ -2,17 +2,17 @@
 """Package a built `tangle` binary for each channel a repository pins it through.
 
     package.py npm-platform <binary> <target> <version> <out-dir>
-    package.py npm-root <version> <out-dir> <asset-base-url>
+    package.py npm-root <version> <out-dir>
     package.py wheel <binary> <target> <version> <out-dir>
     package.py sums <file>... > SHA256SUMS
 
-Every package is a GitHub release asset; nothing goes to a registry (see README "Install").
-npm: one `@onerlaw/tangle-<os>-<cpu>` package per platform holding the binary, and the
-`@onerlaw/tangle` package whose optional dependencies name each one by its release-asset URL,
-so npm installs only the matching one (as Biome ships, minus the registry). Python: one
-`onerlaw-tangle` wheel per platform with the binary as its script (as Ruff ships). npm and uv
-lockfiles record each URL with its hash, so a repository pins tangle by version and checksum
-through a package manager it already trusts. Standard library only.
+release.yml publishes the npm packages to npm and the wheels to PyPI (see README
+"Install"). npm: one `@onerlaw/tangle-<os>-<cpu>` package per platform holding the
+binary, and the `@onerlaw/tangle` package whose optional dependencies pin each one at
+the same version, so npm installs only the matching one (as Biome ships). Python: one
+`onerlaw-tangle` wheel per platform with the binary as its script (as Ruff ships). npm
+and uv lockfiles record each package's hash, so a repository pins tangle by version and
+checksum through a package manager it already trusts. Standard library only.
 
 Every package carries the repository's LICENSE: beside `package.json` in an npm
 package, and in the `.dist-info` directory of a wheel.
@@ -113,12 +113,7 @@ def npm_platform(binary, rust_target, version, out):
     print(pkg)
 
 
-def npm_tarball(os_name, cpu, version):
-    """The file `npm pack` writes for a platform package, which is its release-asset name."""
-    return f"{SCOPE[1:]}-{NAME}-{os_name}-{cpu}-{semver(version)}.tgz"
-
-
-def npm_root(version, out, base_url):
+def npm_root(version, out):
     license_bytes = license_text()
     here = os.path.dirname(os.path.abspath(__file__))
     template = os.path.join(here, "..", "packaging", "npm", NAME)
@@ -130,10 +125,8 @@ def npm_root(version, out, base_url):
     with open(meta_path) as f:
         meta = json.load(f)
     meta["version"] = v
-    base = base_url.rstrip("/")
     meta["optionalDependencies"] = {
-        f"{SCOPE}/{NAME}-{os_name}-{cpu}": f"{base}/{npm_tarball(os_name, cpu, version)}"
-        for os_name, cpu, _ in TARGETS.values()
+        f"{SCOPE}/{NAME}-{os_name}-{cpu}": v for os_name, cpu, _ in TARGETS.values()
     }
     write_json(meta_path, meta)
     print(pkg)
@@ -154,8 +147,13 @@ def wheel(binary, rust_target, version, out):
     with open(binary, "rb") as f:
         exe = f.read()
     readme = (
-        f"`tangle` as a Python package, installed from this wheel's GitHub release URL: "
-        f"`uv.lock` pins it with its hash. See {REPOSITORY}#install.\n"
+        f"{DESCRIPTION}\n\n"
+        "It checks Rust, TypeScript/JavaScript and Python repositories. Each wheel "
+        "holds the prebuilt binary for one platform (Linux and macOS, x86_64 and "
+        "arm64).\n\n"
+        f"```sh\nuv add --dev {PYPI_NAME}\nuv run {NAME} check\n```\n\n"
+        f"Without adding it to a project: `uvx --from {PYPI_NAME} {NAME} check`.\n\n"
+        f"Documentation: {REPOSITORY}#readme\n"
     )
     metadata = "\n".join([
         "Metadata-Version: 2.1",
@@ -201,17 +199,17 @@ def sums(paths):
 def main(argv):
     if not argv:
         sys.exit(__doc__)
-    cmd, args = argv[0], argv[1:]
-    if cmd == "npm-platform" and len(args) == 4:
-        npm_platform(*args)
-    elif cmd == "npm-root" and len(args) == 3:
-        npm_root(*args)
-    elif cmd == "wheel" and len(args) == 4:
-        wheel(*args)
-    elif cmd == "sums" and args:
-        sums(args)
-    else:
-        sys.exit(__doc__)
+    match argv:
+        case ["npm-platform", binary, rust_target, version, out]:
+            npm_platform(binary, rust_target, version, out)
+        case ["npm-root", version, out]:
+            npm_root(version, out)
+        case ["wheel", binary, rust_target, version, out]:
+            wheel(binary, rust_target, version, out)
+        case ["sums", _, *_]:
+            sums(argv[1:])
+        case _:
+            sys.exit(__doc__)
 
 
 if __name__ == "__main__":

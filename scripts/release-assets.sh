@@ -1,21 +1,16 @@
 #!/usr/bin/env bash
-# Publish a release's packages as assets of its GitHub release: the only place tangle is
-# hosted. Consumer lockfiles pin each asset's hash, so an asset that finished uploading is
-# never replaced; a re-run or a `tag` dispatch only repairs broken uploads and fills gaps.
+# Publish a release's binaries as assets of its GitHub release: one tangle-<target>.tar.gz per
+# platform and SHA256SUMS over them. (npm and PyPI get their packages from release.yml's own
+# jobs.) An asset that finished uploading is never replaced; a re-run or a `tag` dispatch only
+# repairs broken uploads and fills gaps.
 #
-#   GH_TOKEN=… GITHUB_REPOSITORY=owner/repo scripts/release-assets.sh <tag> <dist-dir>
+#   GH_TOKEN=… GITHUB_REPOSITORY=owner/repo scripts/release-assets.sh <tag> <tarball-dir>
 #   scripts/release-assets.sh --check-types <file>...   # the content-type rule, offline
-#
-# <dist-dir> holds github/tangle-<target>.tar.gz, npm/onerlaw-tangle-*.tgz and
-# pypi/onerlaw_tangle-*.whl, as release.yml's build jobs leave them.
 #
 # Content types matter because of Qlty: it downloads the first asset whose content type is an
 # archive type and whose name carries the OS and CPU (qlty-check/src/tool/github.rs), with no
-# name filter. Wheel names must carry platform tags, so npm tarballs and wheels are uploaded
-# with types Qlty does not accept, and the last step asserts the four tangle-<target>.tar.gz
-# are the only platform-named archive assets. `gh release upload` infers a type from the
-# extension (.tgz → x-gtar, .whl → octet-stream, both accepted), so uploads go through the
-# REST endpoint with an explicit type.
+# name filter. So uploads go through the REST endpoint with an explicit type, and the last step
+# asserts the four tarballs are the only assets Qlty would consider.
 set -euo pipefail
 
 readonly qlty_types=' application/octet-stream application/gzip application/x-gtar application/x-xz application/zip application/x-ms-dos-executable application/x-msdownload application/x-msdos-program '
@@ -23,8 +18,6 @@ readonly qlty_types=' application/octet-stream application/gzip application/x-gt
 asset_type() {
   case "${1##*/}" in
     *.tar.gz) echo application/x-gtar ;;
-    *.tgz) echo application/x-npm-tarball ;;
-    *.whl) echo application/x-wheel+zip ;;
     SHA256SUMS) echo text/plain ;;
     *) echo "release-assets: no content type for ${1}" >&2; return 1 ;;
   esac
@@ -57,25 +50,17 @@ if [[ ${1:-} == --check-types ]]; then
   exit "${bad}"
 fi
 
-tag=${1:?usage: release-assets.sh <tag> <dist-dir>}
-dist=${2:?usage: release-assets.sh <tag> <dist-dir>}
+tag=${1:?usage: release-assets.sh <tag> <tarball-dir>}
+dist=${2:?usage: release-assets.sh <tag> <tarball-dir>}
 repo=${GITHUB_REPOSITORY:?GITHUB_REPOSITORY is not set}
 version=${tag#v}
 here=$(cd "$(dirname "$0")" && pwd)
-root="onerlaw-tangle-${version}.tgz"
 
 shopt -s nullglob
-tarballs=("${dist}"/github/tangle-*.tar.gz)
-npm_all=("${dist}"/npm/onerlaw-tangle-*.tgz)
-wheels=("${dist}"/pypi/onerlaw_tangle-*.whl)
+tarballs=("${dist}"/tangle-*.tar.gz)
 shopt -u nullglob
-platform_npm=()
-for f in ${npm_all[@]+"${npm_all[@]}"}; do
-  [[ ${f##*/} == "${root}" ]] || platform_npm+=("${f}")
-done
-[[ -f "${dist}/npm/${root}" ]] || { echo "release-assets: ${dist}/npm/${root} is missing" >&2; exit 1; }
-if (( ${#tarballs[@]} != 4 || ${#platform_npm[@]} != 4 || ${#wheels[@]} != 4 )); then
-  echo "release-assets: want 4 tarballs, 4 platform npm packages and 4 wheels; have ${#tarballs[@]}, ${#platform_npm[@]}, ${#wheels[@]}" >&2
+if (( ${#tarballs[@]} != 4 )); then
+  echo "release-assets: want 4 tarballs in ${dist}; have ${#tarballs[@]}" >&2
   exit 1
 fi
 
@@ -126,7 +111,7 @@ refresh
 # Keep what finished uploading: the local copy becomes the published bytes.
 fetched=$(mktemp -d)
 trap 'rm -rf "${fetched}"' EXIT
-for file in "${platform_npm[@]}" "${wheels[@]}" "${tarballs[@]}" "${dist}/npm/${root}"; do
+for file in "${tarballs[@]}"; do
   name=${file##*/}
   if [[ ${done} == *$'\n'"${name}"$'\n'* ]]; then
     gh release download "${tag}" --repo "${repo}" --pattern "${name}" --dir "${fetched}" --clobber
@@ -135,27 +120,18 @@ for file in "${platform_npm[@]}" "${wheels[@]}" "${tarballs[@]}" "${dist}/npm/${
   fi
 done
 
-# Platform packages before the npm root: npm drops an optional URL dependency that 404s
-# without an error and writes a lockfile missing that platform. (GitHub lists assets by name,
-# not upload order, so the order is no help to Qlty; the content types are what hide them.)
-for file in "${tarballs[@]}" "${platform_npm[@]}" "${wheels[@]}"; do
+for file in "${tarballs[@]}"; do
   [[ ${done} == *$'\n'"${file##*/}"$'\n'* ]] || upload "${file}"
 done
 refresh
-for file in "${platform_npm[@]}"; do
-  [[ ${done} == *$'\n'"${file##*/}"$'\n'* ]] || { echo "release-assets: ${file##*/} did not finish uploading; not publishing ${root}" >&2; exit 1; }
-done
-[[ ${done} == *$'\n'"${root}"$'\n'* ]] || upload "${dist}/npm/${root}"
-refresh
 
-# SHA256SUMS last, over every asset, written once they are all uploaded; since uploaded assets
+# SHA256SUMS last, over every tarball, written once they are all uploaded; since uploaded assets
 # are kept byte for byte, a published SHA256SUMS never changes (the replace below is a guard).
-all=("${tarballs[@]}" "${platform_npm[@]}" "${dist}/npm/${root}" "${wheels[@]}")
-for file in "${all[@]}"; do
+for file in "${tarballs[@]}"; do
   [[ ${done} == *$'\n'"${file##*/}"$'\n'* ]] || { echo "release-assets: ${file##*/} is not uploaded" >&2; exit 1; }
 done
 mkdir -p "${dist}/sums"
-python3 "${here}/package.py" sums "${all[@]}" >"${dist}/sums/SHA256SUMS"
+python3 "${here}/package.py" sums "${tarballs[@]}" >"${dist}/sums/SHA256SUMS"
 if [[ ${done} == *$'\n'SHA256SUMS$'\n'* ]]; then
   gh release download "${tag}" --repo "${repo}" --pattern SHA256SUMS --dir "${fetched}" --clobber
   if ! cmp -s "${fetched}/SHA256SUMS" "${dist}/sums/SHA256SUMS"; then
@@ -180,7 +156,7 @@ want=$(printf '%s\n' "${tarballs[@]##*/}" | sort)
 got=$(printf '%s\n' ${candidates[@]+"${candidates[@]}"} | sort)
 if [[ ${got} != "${want}" ]]; then
   printf 'release-assets: Qlty would choose among:\n%s\nnot exactly:\n%s\n' "${got}" "${want}" >&2
-  echo "An asset added by hand: delete it and re-run. A package asset GitHub relabelled cannot be fixed without breaking lockfiles that pinned it; see README Releases." >&2
+  echo "An asset added by hand: delete it and re-run." >&2
   exit 1
 fi
-echo "release-assets: ${tag} holds ${#all[@]} packages and SHA256SUMS; Qlty sees only the tarballs"
+echo "release-assets: ${tag} holds ${#tarballs[@]} tarballs and SHA256SUMS; Qlty sees only the tarballs"

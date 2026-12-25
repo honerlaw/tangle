@@ -26,37 +26,35 @@ Design record: `.minerva/work/2026-11-29-tangle-analyzer/proposal.md`.
 
 ## Install
 
-Every release is hosted on this repository's GitHub releases, nowhere else: no npm or PyPI
-registry, no account, no token. Pin tangle by version and checksum through a lockfile the
-repository already trusts.
+tangle is published to npm and PyPI. Add it to a repository as a dev dependency, so the lockfile
+pins its version and checksum and CI runs the same one.
 
-**npm** (pnpm works the same way). `package-lock.json` records the URL and its sha512:
+**npm** (pnpm works the same way: `pnpm add --save-dev @onerlaw/tangle`):
 
 ```sh
-npm install --save-dev https://github.com/honerlaw/tangle/releases/download/v3.1.1/onerlaw-tangle-3.1.1.tgz
+npm install --save-dev @onerlaw/tangle
+npx tangle check
 ```
 
 The package's optional dependencies name one platform package per OS and CPU
-(`@onerlaw/tangle-<os>-<cpu>`) by its release URL, so npm installs only the matching binary and
-no install script runs. Without a lockfile, the first install downloads all four platform
-packages to read their manifests; `npm ci` from a lockfile installs only the matching one.
+(`@onerlaw/tangle-<os>-<cpu>`), so npm installs only the matching binary and no install script
+runs.
 
-**Python** (uv). Add the wheels to `pyproject.toml`; `uv.lock` records each one's sha256 and
-uv installs the one matching the machine:
+**Python** (uv):
 
-```toml
-[dependency-groups]
-dev = [
-  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v3.1.1/onerlaw_tangle-3.1.1-py3-none-manylinux_2_17_x86_64.manylinux2014_x86_64.musllinux_1_1_x86_64.whl ; sys_platform == 'linux' and platform_machine == 'x86_64'",
-  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v3.1.1/onerlaw_tangle-3.1.1-py3-none-manylinux_2_17_aarch64.manylinux2014_aarch64.musllinux_1_1_aarch64.whl ; sys_platform == 'linux' and platform_machine == 'aarch64'",
-  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v3.1.1/onerlaw_tangle-3.1.1-py3-none-macosx_10_12_x86_64.whl ; sys_platform == 'darwin' and platform_machine == 'x86_64'",
-  "onerlaw-tangle @ https://github.com/honerlaw/tangle/releases/download/v3.1.1/onerlaw_tangle-3.1.1-py3-none-macosx_11_0_arm64.whl ; sys_platform == 'darwin' and platform_machine == 'arm64'",
-]
+```sh
+uv add --dev onerlaw-tangle
+uv run tangle check
 ```
 
-pip 25.1+ installs the group with `pip install --group dev`, but without a lockfile: add
-`#sha256=<hash>` (from the release's `SHA256SUMS`) to each URL to pin it. A TypeScript-only
-repository never needs Python, and a Python repository never needs Node.
+With pip: `pip install onerlaw-tangle`. A TypeScript-only repository never needs Python, and a
+Python repository never needs Node.
+
+**Any other repository**, without adding a manifest:
+
+```sh
+uvx --from onerlaw-tangle tangle check      # onerlaw-tangle==<version> to pin it
+```
 
 **Rust:**
 
@@ -64,13 +62,14 @@ repository never needs Python, and a Python repository never needs Node.
 cargo install --git https://github.com/honerlaw/tangle --tag v3.1.1 tangle-cli
 ```
 
-Each release also carries `tangle-<target>.tar.gz` (what the [Qlty plugin](#qlty-plugin)
-downloads) and `SHA256SUMS`. Prebuilt platforms: Linux x86_64 and arm64 (static), macOS x86_64
-and arm64. npm, pnpm and uv are the tested consumers. Dependabot does not bump URL
-dependencies: upgrading means changing the version in the URLs. The snippets above name the
-latest release and work once its GitHub release is complete; releases cut before
-release-on-merge (v0.1.0) carry only the tarballs. Releases are cut automatically from `main`
-(see [Releases](#releases)).
+Prebuilt platforms: Linux x86_64 and arm64 (static), macOS x86_64 and arm64. Each release's
+binaries are also on its [GitHub release](https://github.com/honerlaw/tangle/releases) as
+`tangle-<target>.tar.gz` (what the [Qlty plugin](#qlty-plugin) downloads) with a `SHA256SUMS`.
+Releases up to v3.1.1 were hosted only there, with their npm packages and wheels as assets; those
+assets stay, so a lockfile that pins their URLs keeps installing. To upgrade from one, run
+`npm install --save-dev @onerlaw/tangle@latest` (without `@latest`, npm and pnpm keep the URL), or
+delete the `onerlaw-tangle @ https://…` lines (and any `[tool.uv.sources]` entry) from
+`pyproject.toml` before `uv add --dev onerlaw-tangle`. Releases are cut automatically from `main` (see [Releases](#releases)).
 
 ## Usage
 
@@ -1016,8 +1015,9 @@ only when one of them calls for it:
 When it releases, `scripts/set-version.py` sets the version in `Cargo.toml`, `Cargo.lock`, the
 Qlty plugin, this README and `scripts/qlty-smoke.sh`; the change is committed to `main` as
 `chore(release): <version> [skip ci]` and tagged. The same run then builds the tag for every
-platform and publishes every package as an asset of the tag's GitHub release
-(`scripts/release-assets.sh`; see [Install](#install)). semantic-release and its plugins are
+platform and publishes it from three independent jobs: the npm packages
+(`scripts/publish-npm.sh`), the wheels to PyPI, and the binaries with `SHA256SUMS` to the tag's
+GitHub release (`scripts/release-assets.sh`). semantic-release and its plugins are
 pinned in `tools/release/` (see its README for why two plugins are stubs).
 
 **Write Conventional Commits.** `commits.yml` checks every pull request's title and each
@@ -1029,30 +1029,44 @@ in agreement; setting the squash default to "Pull request title" makes the title
 The check is advisory until it is made a required status check; a commit that skips it releases
 nothing rather than the wrong version.
 
-**Published assets are never replaced.** Consumer lockfiles pin each asset's hash, so once an
-asset has finished uploading no later run changes it. `release-assets.sh` uploads the tarballs,
-then the platform npm packages and wheels, then the npm root package (only once every platform
-package is up: npm silently skips an optional dependency it cannot fetch), then `SHA256SUMS`.
-npm tarballs and wheels get content types Qlty does not download, and the run fails unless the
-four `tangle-<target>.tar.gz` are the only assets Qlty would consider.
+**Nothing published is ever replaced.** Consumer lockfiles pin each package's hash, and neither
+registry lets a version be uploaded twice. Every publish job skips what is already there, so a
+re-run only fills gaps. The npm root package goes last, because npm silently skips an optional
+dependency it cannot find. The GitHub job fails unless the four `tangle-<target>.tar.gz` are the
+only assets Qlty would consider.
+
+**Trusted publishing.** No registry token exists. npm and PyPI accept the `release.yml` workflow
+of this repository running in its `release` environment, which deploys only from `main`:
+
+- npm: a trusted publisher on `@onerlaw/tangle` and on each of the four
+  `@onerlaw/tangle-<os>-<cpu>` packages, with direct `npm publish` allowed.
+- PyPI: a trusted publisher on `onerlaw-tangle`.
+
+Renaming the workflow file, the environment or the repository means updating all six first. A new
+npm trusted publisher expires unless it publishes within 2 days; delete and recreate an expired
+one with `npm trust revoke` and `npm trust github`. npm registers one only for a package that
+already exists, so a new platform's package needs a first publish by hand.
 
 **Recovery.**
-- A failed build or GitHub-release job keeps its build artifacts: "Re-run failed jobs". A
-  re-run deletes uploads that never finished, uploads what is missing, and keeps everything
-  already published.
+- A failed job keeps the build artifacts: "Re-run failed jobs". One registry failing does not
+  stop the others.
 - After the re-run window, dispatch `release.yml` with `tag: v<version>`. It skips
-  semantic-release and builds and publishes that existing tag the same way. This works for
-  tags cut since release-on-merge (a dispatch runs the tag's own scripts). A hand-made
-  pre-release tag (`v0.3.0-rc.1`, with the matching version committed) is published the same
-  way, as a GitHub pre-release; semantic-release itself cuts no pre-releases.
-- If the final Qlty check fails because of an asset added by hand, delete it and re-run. A
-  package asset is never deleted to fix the check: consumers may have pinned it.
+  semantic-release and builds and publishes that existing tag the same way. Tags up to v3.1.1
+  are refused: they predate the registries, and their GitHub releases are complete. A version
+  older than npm's `latest` goes under the `previous` dist-tag, so `latest` never moves back. A
+  hand-made pre-release tag (`v3.3.0-rc.1`, with the matching version committed) is published
+  the same way, under npm's `next` dist-tag and as a GitHub pre-release; semantic-release itself
+  cuts no pre-releases.
+- If the final Qlty check fails because of an asset added by hand, delete it and re-run.
 - Merges in quick succession: a later run waits (a third replaces the second's pending
   run), a run that finds `main` moved on releases nothing, and the next run releases every
-  commit since the last tag. A tag dispatch runs in its own concurrency group.
+  commit since the last tag. A tag dispatch runs in its own concurrency group, but npm publishes
+  one tag at a time: with three at once, the waiting tag's `npm` job is cancelled; re-run it.
 
 **Constraints.** The release job pushes its bump commit with `GITHUB_TOKEN`, so `main` stays
-unprotected, or a ruleset gives GitHub Actions a bypass.
+unprotected, or a ruleset gives GitHub Actions a bypass. npm provenance and PyPI attestations
+name the commit the run started from, not the tag the packages are built from: the merge one
+commit before the version bump or, for a tag dispatch, `main` at that time.
 
 ## Development
 

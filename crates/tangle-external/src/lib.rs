@@ -1,4 +1,5 @@
-//! External rules: tools tangle runs and reads, each enabled by an `[external.<tool>]` section.
+//! External rules: tools tangle runs and reads, each detected from the files it lints
+//! ([`detect`]) or enabled by an `[external.<tool>]` section.
 //!
 //! - **Native linters** (Biome, ESLint, tsc, Ruff, ty, rustfmt, clippy) run from the
 //!   repository's own install, at the version its lockfile records ([`tools`]).
@@ -25,8 +26,11 @@
 //! (`eslint/no-console`, `shellcheck/SC2086`, `kube-linter/latest-tag`), so it takes
 //! exemptions and baseline entries like any other. A missing install, a version the lockfile
 //! does not record, a tool that evaluated nothing or exited outside its documented codes:
-//! each is a run error. With any tool configured, `external-coverage` holds every file a
-//! catalog tool lints to an enabled one.
+//! each is a run error. An outside tool nobody configured is the exception: what it could not
+//! evaluate is one `<tool>/not-evaluated` finding, a kustomization that does not build is a
+//! `kustomize/build` finding, and the other tools still run ([`External::unjudged`] keeps the
+//! exemptions and baseline entries of what did not). `external-coverage` holds every file a
+//! catalog tool lints to an enabled one, and names the facts a tool still needs.
 
 pub mod biome;
 pub mod catalog;
@@ -44,8 +48,10 @@ pub mod sync;
 pub mod tools;
 pub mod ty;
 
-use anyhow::{Context as _, Result, anyhow, bail};
+use anyhow::{Context as _, Result, bail};
+use catalog::Unavailable;
 use rayon::prelude::*;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -59,10 +65,13 @@ pub struct External {
     /// Every configured tool: what `external-coverage` counts as enabled.
     configured: Vec<(&'static Tool, toml::Table)>,
     kustomize: Option<toml::Table>,
-    /// Whether `external-coverage` asks for the outside tools (Terraform, Dockerfiles, workflows,
-    /// shell, kustomizations): only when `tangle.toml` has an `[external]` section, as before
-    /// detection. Source files are judged whenever coverage runs.
-    outside_coverage: bool,
+    /// The outside tools that run with no section of their own, each with the first file it was
+    /// detected from: what they cannot evaluate is a finding, not a run error.
+    detected: BTreeMap<String, PathBuf>,
+    /// The tools with something to lint that need a fact first.
+    missing: Vec<(&'static str, PathBuf)>,
+    /// Whether `--only` names `kustomize/build` itself.
+    build: bool,
     /// Whether `external-coverage` runs (`--only` may leave it out).
     coverage: bool,
     /// Whether `external-config` runs: a tool tangle owns is enabled and `--only` keeps it.
@@ -88,6 +97,26 @@ pub const COVERAGE: RuleInfo = RuleInfo {
     default_severity: Severity::Error,
     options: &[],
 };
+
+pub const BUILD: RuleInfo = RuleInfo {
+    id: "kustomize/build",
+    summary: "every kustomization tangle detects can be built, so the Kubernetes linters can read it",
+    default_severity: Severity::Error,
+    options: &[],
+};
+
+/// The check id of a detected tool's failure: `hadolint/not-evaluated`.
+const NOT_EVALUATED: &str = "not-evaluated";
+
+/// What reads the rendered cluster, as rule-id prefixes: unchecked when it cannot be built.
+const CLUSTER_CHECKS: [&str; 5] = [
+    "kube-linter/",
+    "kubeconform/",
+    "checkov/CKV_K8S_",
+    "checkov/CKV2_K8S_",
+    // Its orphan-manifest findings; the rule has one id.
+    COVERAGE.id,
+];
 
 /// The catalog tools a project needs fetched: every enabled outside tool, detected or
 /// configured, plus the tools those run (actionlint runs shellcheck on `run:` blocks).
@@ -124,8 +153,12 @@ fn tool_named(name: &str) -> Option<&'static Tool> {
 /// tools it names, by tool name, rule family or `external`, so an unselected tool is never
 /// fetched or run.
 pub fn from_config(config: &Config, root: &Path, files: &[PathBuf], jobs: usize, only: &[String]) -> Result<External> {
-    let outside_coverage = !config.external.is_empty();
-    let detect::Resolved { config, disabled } = detect::resolve(config, root, files)?;
+    let detect::Resolved {
+        config,
+        disabled,
+        detected,
+        missing,
+    } = detect::resolve(config, root, files)?;
     let config = &config;
     let wanted =
         |names: &[&str]| only.is_empty() || only.iter().any(|o| o == "external" || names.contains(&o.as_str()));
@@ -162,12 +195,14 @@ pub fn from_config(config: &Config, root: &Path, files: &[PathBuf], jobs: usize,
             tools.push((tool, table.clone()));
         }
     }
-    let any = !config.external.is_empty();
+    let any = !config.external.is_empty() || !missing.is_empty();
     Ok(External {
         tools,
         configured,
         kustomize,
-        outside_coverage,
+        detected,
+        missing,
+        build: only.iter().any(|o| o == BUILD.id),
         coverage: any && wanted(&[COVERAGE.id]),
         owned_config: sync::OWNED.iter().any(|t| config.external.contains_key(*t)) && wanted(&[CONFIG.id]),
         config: config.clone(),
@@ -194,46 +229,52 @@ impl Rule for External {
         if self.owned_config {
             infos.push(CONFIG);
         }
+        if self.kustomize.is_some() {
+            infos.push(BUILD);
+        }
         infos
+    }
+
+    fn unjudged(&self, findings: &[Finding]) -> Vec<String> {
+        let mut out: Vec<String> = findings
+            .iter()
+            .flat_map(|f| {
+                let failed = f.rule_id.strip_suffix(NOT_EVALUATED).filter(|p| p.ends_with('/'));
+                let cluster = (f.rule_id == BUILD.id).then_some(CLUSTER_CHECKS);
+                failed.into_iter().chain(cluster.into_iter().flatten())
+            })
+            .map(str::to_string)
+            .collect();
+        out.sort();
+        out.dedup();
+        out
     }
 
     fn check(&self, ws: &Workspace<'_>, _ctx: &RuleContext<'_>) -> Result<Vec<Finding>> {
         let root = ws.root();
         let scratch = Scratch::new()?;
-        let tools = &self.tools;
-        let k8s_users = ["kube-linter", "kubeconform", "checkov"];
-        let need_k8s =
-            self.kustomize.is_some() && (self.coverage || tools.iter().any(|(t, _)| k8s_users.contains(&t.name)));
-        let k8s = match (&self.kustomize, need_k8s) {
-            (Some(table), true) => Some(kustomize::render(root, ws.files(), table, &scratch.0)?),
-            _ => None,
-        };
-        let plan_ctx = tools::Ctx {
-            root,
-            files: ws.files(),
-            scratch: &scratch.0,
-            k8s: k8s.as_ref(),
-            exclude: &self.config.exclude,
-            tsc: self.config.external.contains_key("tsc"),
-        };
-        let mut jobs: Vec<Job> = Vec::new();
-        for (tool, table) in tools {
-            jobs.extend((tool.plan)(&plan_ctx, table)?);
-        }
+        let (k8s, mut findings) = self.cluster(ws, &scratch.0)?;
+        let mut failures = Failures::new();
+        let mut jobs = self.plan(ws, &scratch.0, k8s.as_ref(), !findings.is_empty(), &mut failures)?;
         jobs.sort_by_key(|j| std::cmp::Reverse(j.weight));
         // The directive scan reads every file a tool lints: it runs while the tools do.
-        let (raws, uncited) = std::thread::scope(|scope| {
+        let (done, uncited) = std::thread::scope(|scope| {
             let scan = scope.spawn(|| self.uncited_directives(ws));
-            let raws = run_pool(jobs, root, self.jobs);
-            (raws, scan.join().expect("the directive scan does not panic"))
+            let done = run_pool(jobs, root, self.jobs);
+            (done, scan.join().expect("the directive scan does not panic"))
         });
-        let raws = raws?;
+        let raws = self.outcome(done, ws.files(), &mut failures)?;
+        findings.extend(
+            failures
+                .iter()
+                .filter_map(|(tool, whys)| Some(not_evaluated(tool, self.detected.get(*tool)?, whys))),
+        );
         // A tool may report a file outside the repository's own tree (one it reached through
         // a symlink or an ignored directory): tangle checks only the workspace.
         let known: std::collections::HashSet<&Path> = ws.files().iter().map(PathBuf::as_path).collect();
         // Overlapping runs (two tsconfigs that both include `src/`) report one problem twice.
         let mut seen = std::collections::HashSet::new();
-        let mut findings: Vec<Finding> = raws
+        let reported = raws
             .into_iter()
             .filter(|(_, raw)| raw.file.as_os_str().is_empty() || known.contains(raw.file.as_path()))
             .filter(|(tool, raw)| {
@@ -246,8 +287,8 @@ impl Rule for External {
                     raw.message.clone(),
                 ))
             })
-            .map(|(tool, raw)| finding(tool, raw))
-            .collect();
+            .map(|(tool, raw)| finding(tool, raw));
+        findings.extend(reported);
         findings.extend(uncited?);
         findings.extend(self.uncited_switches(ws));
         if self.owned_config {
@@ -261,6 +302,83 @@ impl Rule for External {
 }
 
 impl External {
+    /// Render the cluster when something selected reads it. A detected kustomization that does
+    /// not build gives findings and no cluster; a configured one ends the run.
+    fn cluster(&self, ws: &Workspace<'_>, scratch: &Path) -> Result<(Option<kustomize::Rendered>, Vec<Finding>)> {
+        let reads = |t: &Tool| ["kube-linter", "kubeconform", "checkov"].contains(&t.name);
+        let needed = self.coverage || self.build || self.tools.iter().any(|(t, _)| reads(t));
+        let Some(table) = self.kustomize.as_ref().filter(|_| needed) else {
+            return Ok((None, Vec::new()));
+        };
+        match kustomize::render(ws.root(), ws.files(), table, scratch)? {
+            Ok(rendered) => Ok((Some(rendered), Vec::new())),
+            Err(broken) if self.detected.contains_key("kustomize") => {
+                Ok((None, broken.iter().map(build_finding).collect()))
+            }
+            Err(broken) => {
+                let why: Vec<String> = broken.iter().map(|b| format!("{:#}", b.error)).collect();
+                bail!("{}", why.join("\n"))
+            }
+        }
+    }
+
+    /// Every tool's jobs. What a detected tool's planner cannot read goes into `failures`.
+    fn plan(
+        &self,
+        ws: &Workspace<'_>,
+        scratch: &Path,
+        k8s: Option<&kustomize::Rendered>,
+        k8s_broken: bool,
+        failures: &mut Failures,
+    ) -> Result<Vec<Job>> {
+        let mut jobs = Vec::new();
+        for (tool, table) in &self.tools {
+            let ctx = tools::Ctx {
+                root: ws.root(),
+                files: ws.files(),
+                scratch,
+                k8s,
+                exclude: &self.config.exclude,
+                tsc: self.config.external.contains_key("tsc"),
+                detected: self.detected.contains_key(tool.name),
+                k8s_broken,
+                unread: std::cell::RefCell::default(),
+            };
+            match (tool.plan)(&ctx, table) {
+                Ok(planned) => jobs.extend(planned),
+                Err(e) if e.is::<Unavailable>() => return Err(e),
+                Err(e) => ctx.unreadable(e)?,
+            }
+            let unread = ctx.unread.into_inner();
+            if !unread.is_empty() {
+                failures.entry(tool.name).or_default().extend(unread);
+            }
+        }
+        Ok(jobs)
+    }
+
+    /// What the finished jobs reported. A detected tool's failure goes into `failures`; any other
+    /// ends the run.
+    fn outcome(&self, done: Vec<Done>, files: &[PathBuf], failures: &mut Failures) -> Result<Reported> {
+        let mut raws = Vec::new();
+        let mut ended = Vec::new();
+        for d in done {
+            match d.result {
+                Ok(found) => raws.extend(found),
+                Err(e) if self.detected.contains_key(d.tool) && !e.is::<Unavailable>() => {
+                    ended.push((d.tool, format!("{e:#}{}", handed(&d.args, files))));
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        // Jobs finish in any order; the message must not depend on it.
+        ended.sort();
+        for (tool, why) in ended {
+            failures.entry(tool).or_default().push(why);
+        }
+        Ok(raws)
+    }
+
     /// Whether `name` runs, or a cited `enabled = false` switched it off: either way its files
     /// are accounted for.
     fn enabled(&self, name: &str) -> bool {
@@ -307,13 +425,13 @@ impl External {
                 format!("{what} that no enabled tool lints: enable {enable}, or exempt it with a cited reason"),
             ));
         };
-        for rel in ws.files().iter().filter(|_| self.outside_coverage) {
+        for rel in ws.files() {
             let ext = rel.extension().and_then(|e| e.to_str());
             if ext == Some("tf") && !self.enabled("tflint") && !self.checkov_runs("terraform") {
                 uncovered(rel, "a Terraform file", "[external.tflint]");
             } else if directives::is_dockerfile(rel) && !self.enabled("hadolint") && !self.checkov_runs("dockerfile") {
                 uncovered(rel, "a Dockerfile", "[external.hadolint]");
-            } else if outside::is_workflow(rel) && !self.enabled("actionlint") && !self.enabled("zizmor") {
+            } else if outside::is_workflow(ws.root(), rel) && !self.enabled("actionlint") && !self.enabled("zizmor") {
                 uncovered(
                     rel,
                     "a GitHub Actions file",
@@ -324,7 +442,7 @@ impl External {
                 && outside::is_shell(ws.root(), rel)
             {
                 uncovered(rel, "a shell script", "[external.shellcheck]");
-            } else if kustomize::is_kustomization(rel) && self.kustomize.is_none() {
+            } else if kustomize::is_kustomization(rel) && self.kustomize.is_none() && !self.cited_off("kustomize") {
                 uncovered(
                     rel,
                     "a kustomization",
@@ -333,6 +451,7 @@ impl External {
             }
         }
         out.extend(self.source_coverage(ws));
+        out.extend(self.missing.iter().map(|(tool, file)| missing_fact(tool, file)));
         if let Some(k8s) = k8s {
             let crds: Vec<&str> = k8s
                 .options
@@ -520,6 +639,76 @@ fn coverage_finding(rel: &Path, message: String) -> Finding {
     }
 }
 
+/// The one finding that a tool has something to lint and needs a fact first. Keyed by the tool,
+/// so it stays itself as files come and go.
+fn missing_fact(tool: &str, file: &Path) -> Finding {
+    let message = match tool {
+        "kubeconform" => {
+            "kubeconform can check this cluster against the Kubernetes schemas once tangle knows its version: set \
+             [external.kubeconform] kubernetes-version"
+        }
+        _ => {
+            "squawk can lint these migrations once tangle knows whether the migration runner wraps each file in a \
+             transaction: set [external.squawk] assume-in-transaction (squawk reads Postgres only)"
+        }
+    };
+    let mut f = coverage_finding(
+        file,
+        format!("{message}; or switch it off with `enabled = false` and a cited reason"),
+    );
+    f.fingerprint = fingerprint(COVERAGE.id, &[format!("needs a fact: {tool}")]);
+    f
+}
+
+/// A detected kustomization that cannot be built.
+fn build_finding(broken: &kustomize::Broken) -> Finding {
+    let mut f = coverage_finding(
+        &broken.kustomization,
+        format!(
+            "{:#}. The Kubernetes linters did not run: what is missing from the cluster would show up as findings about \
+             the rest. Fix it, or leave it out with `[external.kustomize] under` or `exclude`, and they run again. \
+             Exempting this finding, or switching kustomize off, each with a cited reason, leaves them off",
+            broken.error
+        ),
+    );
+    f.rule_id = BUILD.id.to_string();
+    f.fingerprint = fingerprint(BUILD.id, &[broken.kustomization.to_string_lossy().replace('\\', "/")]);
+    f
+}
+
+/// The one finding for everything a detected tool could not evaluate. Keyed by the tool alone:
+/// batches and error texts change from run to run.
+fn not_evaluated(tool: &str, file: &Path, failures: &[String]) -> Finding {
+    let mut f = coverage_finding(
+        file,
+        format!(
+            "{tool} could not evaluate all of its input: {}. Fix the file or `exclude` it, or switch {tool} off with \
+             `enabled = false` and a cited reason",
+            failures.join("; ")
+        ),
+    );
+    f.rule_id = format!("{tool}/{NOT_EVALUATED}");
+    f.fingerprint = fingerprint(&f.rule_id, &[]);
+    f
+}
+
+/// ` (given a, b, c and 4 more)`: the workspace files among a job's arguments.
+fn handed(args: &[String], files: &[PathBuf]) -> String {
+    const SHOWN: usize = 3;
+    let known: std::collections::HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
+    let given: Vec<&str> = args
+        .iter()
+        .map(|a| a.strip_prefix("--lockfile=").unwrap_or(a))
+        .filter(|a| known.contains(Path::new(a)))
+        .collect();
+    let shown = given.iter().take(SHOWN).copied().collect::<Vec<_>>().join(", ");
+    match given.len() {
+        0 => String::new(),
+        n if n <= SHOWN => format!(" (given {shown})"),
+        n => format!(" (given {shown} and {} more)", n - SHOWN),
+    }
+}
+
 fn finding(tool: &str, raw: Raw) -> Finding {
     let rule_id = format!("{tool}/{}", raw.code);
     let file = raw.file.to_string_lossy().replace('\\', "/");
@@ -547,11 +736,20 @@ fn finding(tool: &str, raw: Raw) -> Finding {
 /// What a job reported, each with the tool that reported it.
 type Reported = Vec<(&'static str, Raw)>;
 
-/// Run every job, `width` at a time, and parse each as it finishes. The first failure wins,
-/// but every started job is waited for.
-fn run_pool(jobs: Vec<Job>, root: &Path, width: usize) -> Result<Reported> {
+/// What each detected tool could not evaluate.
+type Failures = BTreeMap<&'static str, Vec<String>>;
+
+/// One finished job.
+struct Done {
+    tool: &'static str,
+    args: Vec<String>,
+    result: Result<Reported>,
+}
+
+/// Run every job, `width` at a time, and parse each as it finishes.
+fn run_pool(jobs: Vec<Job>, root: &Path, width: usize) -> Vec<Done> {
     let queue = Mutex::new(jobs.into_iter().collect::<std::collections::VecDeque<_>>());
-    let results: Mutex<Vec<Result<Reported>>> = Mutex::new(Vec::new());
+    let results: Mutex<Vec<Done>> = Mutex::new(Vec::new());
     std::thread::scope(|s| {
         for _ in 0..width {
             s.spawn(|| {
@@ -559,17 +757,17 @@ fn run_pool(jobs: Vec<Job>, root: &Path, width: usize) -> Result<Reported> {
                     let Some(job) = queue.lock().expect("queue").pop_front() else {
                         break;
                     };
-                    let r = run_one(&job, root).with_context(|| job.label.clone());
-                    results.lock().expect("results").push(r);
+                    let result = run_one(&job, root).with_context(|| job.label.clone());
+                    results.lock().expect("results").push(Done {
+                        tool: job.tool,
+                        args: job.args,
+                        result,
+                    });
                 }
             });
         }
     });
-    let mut all = Vec::new();
-    for r in results.into_inner().expect("results") {
-        all.extend(r?);
-    }
-    Ok(all)
+    results.into_inner().expect("results")
 }
 
 /// Variables outside tools read as configuration; a hermetic job runs without them.
@@ -637,7 +835,7 @@ fn run_one(job: &Job, root: &Path) -> Result<Reported> {
     cmd.envs(job.env.iter().map(|(k, v)| (k, v)));
     let out = cmd
         .output()
-        .map_err(|e| anyhow!("cannot run {}: {e}", job.program.display()))?;
+        .map_err(|e| Unavailable(format!("cannot run {}: {e}", job.program.display())))?;
     if std::env::var_os("TANGLE_TIMINGS").is_some() {
         eprintln!("tangle: {} took {:.1}s", job.label, started.elapsed().as_secs_f64());
     }

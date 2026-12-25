@@ -71,6 +71,34 @@ pub struct Ctx<'a> {
     /// Whether tsc runs (configured or detected, and not switched off), whatever `--only`
     /// selects: Biome's config depends on it.
     pub tsc: bool,
+    /// Whether the tool being planned was detected, with no `[external.<tool>]` section: an input
+    /// it cannot read is then reported ([`Ctx::unreadable`]), not the end of the run.
+    pub detected: bool,
+    /// Whether a detected kustomization could not be built, so nothing reads the cluster this run.
+    pub k8s_broken: bool,
+    /// The inputs a detected tool's planner could not read.
+    pub unread: std::cell::RefCell<Vec<String>>,
+}
+
+impl Ctx<'_> {
+    /// An input the planner cannot read: the run's error for a configured tool; for a detected
+    /// one, noted, so the planner skips it and plans the rest.
+    pub(crate) fn unreadable(&self, e: anyhow::Error) -> Result<()> {
+        if !self.detected {
+            return Err(e);
+        }
+        self.unread.borrow_mut().push(format!("{e:#}"));
+        Ok(())
+    }
+
+    /// Nothing for a tool to lint: an error when it is configured, nothing to run when detected.
+    pub(crate) fn nothing(&self, tool: &str, what: &str) -> Result<Vec<Job>> {
+        if self.detected {
+            Ok(Vec::new())
+        } else {
+            Err(nothing_to_lint(tool, what))
+        }
+    }
 }
 
 /// A tool tangle can run.

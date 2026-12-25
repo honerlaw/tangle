@@ -17,6 +17,7 @@
 //! generated from every CRD a root renders or `crds` holds, made strict the way kubeconform's
 //! own `-strict` core schemas are.
 
+use crate::catalog::Unavailable;
 use anyhow::{Context, Result, anyhow, bail};
 use saphyr::{LoadableYamlNode, ScalarOwned, YamlOwned};
 use serde::Deserialize;
@@ -111,6 +112,11 @@ pub fn is_kustomization(rel: &Path) -> bool {
         .is_some_and(|n| KUSTOMIZATION_NAMES.contains(&n))
 }
 
+/// Whether a kustomization file is one `table` (`[external.kustomize]`) renders.
+pub(crate) fn renders(rel: &Path, table: &toml::Table) -> bool {
+    is_kustomization(rel) && options(table).map_or(true, |o| under(rel, &o.under))
+}
+
 fn under(rel: &Path, dirs: &[String]) -> bool {
     dirs.iter().any(|d| {
         let d = d.trim_start_matches("./").trim_end_matches('/');
@@ -118,26 +124,29 @@ fn under(rel: &Path, dirs: &[String]) -> bool {
     })
 }
 
-/// Discover and render every root.
-pub fn render(root: &Path, files: &[PathBuf], table: &toml::Table, scratch: &Path) -> Result<Rendered> {
+/// A kustomization that cannot be read or built.
+#[derive(Debug)]
+pub struct Broken {
+    /// Its file, project-relative.
+    pub kustomization: PathBuf,
+    pub error: anyhow::Error,
+}
+
+/// Discover and render every root. `Ok(Err(_))` lists every kustomization that cannot be read or
+/// built: a partial render is never returned, because what is missing from it would show up as
+/// findings about the rest.
+///
+/// # Errors
+///
+/// When `[external.kustomize]` does not fit the repository, or kustomize is not available.
+pub fn render(
+    root: &Path,
+    files: &[PathBuf],
+    table: &toml::Table,
+    scratch: &Path,
+) -> Result<std::result::Result<Rendered, Vec<Broken>>> {
     let options = options(table)?;
-    let pinned = &crate::catalog::catalog().tools["kustomize"].version;
-    if let Some(kubectl) = &options.kubectl {
-        let minor = kubectl
-            .trim_start_matches('v')
-            .split('.')
-            .take(2)
-            .collect::<Vec<_>>()
-            .join(".");
-        let Some((_, embedded)) = KUBECTL_KUSTOMIZE.iter().find(|(m, _)| *m == minor) else {
-            bail!("[external.kustomize] kubectl {kubectl}: tangle does not know which kustomize it embeds");
-        };
-        if embedded != pinned {
-            bail!(
-                "[external.kustomize] kubectl {kubectl} applies with kustomize {embedded}, but this tangle renders with {pinned}: pin a tangle release whose kustomize matches"
-            );
-        }
-    }
+    check_kubectl(&options)?;
     let kustomizations: Vec<&PathBuf> = files
         .iter()
         .filter(|f| is_kustomization(f) && under(f, &options.under))
@@ -148,27 +157,29 @@ pub fn render(root: &Path, files: &[PathBuf], table: &toml::Table, scratch: &Pat
         .collect();
     let mut reached = BTreeSet::new();
     let mut referenced = BTreeSet::new();
+    let mut broken: Vec<Broken> = Vec::new();
     for (dir, file) in &dirs {
-        let spec = load_one(&root.join(file)).with_context(|| format!("cannot read {}", file.display()))?;
-        for key in REFERENCE_KEYS {
-            for r in spec.get(key).and_then(Value::as_array).into_iter().flatten() {
-                if let Some(target) = r.as_str().and_then(|s| resolve(dir, s))
-                    && dirs.contains_key(&target)
-                {
-                    reached.insert(target);
-                }
+        match load_one(&root.join(file)).with_context(|| format!("cannot read {}", file.display())) {
+            Ok(spec) => {
+                reached.extend(children(&spec, dir).filter(|target| dirs.contains_key(target)));
+                referenced.extend(names(&spec, dir));
             }
-        }
-        let mut strings = Vec::new();
-        collect_strings(&spec, &mut strings);
-        for s in strings {
-            let s = s.rsplit_once('=').map(|(_, p)| p).unwrap_or(&s);
-            if let Some(target) = resolve(dir, s) {
-                referenced.insert(PathBuf::from(target));
-            }
+            Err(error) => broken.push(Broken {
+                kustomization: file.clone(),
+                error,
+            }),
         }
     }
+    if !broken.is_empty() {
+        return Ok(Err(broken));
+    }
     let roots: Vec<(&String, &PathBuf)> = dirs.iter().filter(|(d, _)| !reached.contains(*d)).collect();
+    if let (true, Some(file)) = (roots.is_empty(), dirs.values().next()) {
+        return Ok(Err(vec![Broken {
+            kustomization: file.clone(),
+            error: anyhow!("every kustomization is referenced by another one, so none is a root"),
+        }]));
+    }
     if roots.len() < options.min_roots {
         bail!(
             "[external.kustomize] found {} kustomize root(s) under {:?}, below `min-roots = {}`",
@@ -194,47 +205,107 @@ pub fn render(root: &Path, files: &[PathBuf], table: &toml::Table, scratch: &Pat
                 let kustomize = &kustomize;
                 let vendored = options.vendored.iter().any(|v| v == *d);
                 let out_dir = if vendored { &vendored_dir } else { &dir };
-                s.spawn(move || -> Result<Root> {
-                    let out = Command::new(kustomize)
-                        .arg("build")
-                        .arg(root.join(d.as_str()))
-                        .current_dir(root)
-                        .output()
-                        .map_err(|e| anyhow!("cannot run kustomize: {e}"))?;
-                    if !out.status.success() {
-                        bail!(
-                            "kustomize build {d} failed: {}",
-                            String::from_utf8_lossy(&out.stderr).trim()
-                        );
-                    }
-                    let name = if d.is_empty() {
-                        "root".to_string()
-                    } else {
-                        d.replace('/', "__")
-                    };
-                    let target = out_dir.join(format!("{name}.yaml"));
-                    std::fs::write(&target, &out.stdout)?;
-                    Ok(Root {
-                        dir: d.to_string(),
-                        kustomization: (*file).clone(),
-                        file: target,
-                        vendored,
-                    })
-                })
+                s.spawn(move || build(root, d, file, kustomize, vendored, out_dir))
             })
             .collect();
         handles.into_iter().map(|h| h.join().expect("render thread")).collect()
     });
-    let roots: Vec<Root> = rendered.into_iter().collect::<Result<_>>()?;
+    let mut built = Vec::new();
+    for ((_, file), result) in roots.iter().zip(rendered) {
+        match result {
+            Ok(r) => built.push(r),
+            Err(e) if e.is::<Unavailable>() => return Err(e),
+            Err(error) => broken.push(Broken {
+                kustomization: (*file).clone(),
+                error,
+            }),
+        }
+    }
+    if !broken.is_empty() {
+        return Ok(Err(broken));
+    }
+    let roots = built;
     let crd_schemas = scratch.join("crd-schemas");
     write_crd_schemas(root, &roots, files, &options, &crd_schemas)?;
-    Ok(Rendered {
+    Ok(Ok(Rendered {
         roots,
         reached: reached.into_iter().collect(),
         dir,
         crd_schemas,
         referenced,
         options,
+    }))
+}
+
+/// The directories a kustomization in `dir` builds on.
+fn children<'a>(spec: &'a Value, dir: &'a str) -> impl Iterator<Item = String> + 'a {
+    REFERENCE_KEYS
+        .iter()
+        .filter_map(|key| spec.get(*key).and_then(Value::as_array))
+        .flatten()
+        .filter_map(move |r| r.as_str().and_then(|s| resolve(dir, s)))
+}
+
+/// Every path a kustomization in `dir` could be naming.
+fn names(spec: &Value, dir: &str) -> Vec<PathBuf> {
+    let mut strings = Vec::new();
+    collect_strings(spec, &mut strings);
+    strings
+        .iter()
+        .filter_map(|s| resolve(dir, s.rsplit_once('=').map_or(s.as_str(), |(_, p)| p)))
+        .map(PathBuf::from)
+        .collect()
+}
+
+/// `kubectl apply -k` must render with the kustomize tangle renders with.
+fn check_kubectl(options: &Options) -> Result<()> {
+    let pinned = &crate::catalog::catalog().tools["kustomize"].version;
+    if let Some(kubectl) = &options.kubectl {
+        let minor = kubectl
+            .trim_start_matches('v')
+            .split('.')
+            .take(2)
+            .collect::<Vec<_>>()
+            .join(".");
+        let Some((_, embedded)) = KUBECTL_KUSTOMIZE.iter().find(|(m, _)| *m == minor) else {
+            bail!("[external.kustomize] kubectl {kubectl}: tangle does not know which kustomize it embeds");
+        };
+        if embedded != pinned {
+            bail!(
+                "[external.kustomize] kubectl {kubectl} applies with kustomize {embedded}, but this tangle renders with {pinned}: pin a tangle release whose kustomize matches"
+            );
+        }
+    }
+    Ok(())
+}
+
+/// Build one root into `out_dir`.
+fn build(root: &Path, d: &str, file: &Path, kustomize: &Path, vendored: bool, out_dir: &Path) -> Result<Root> {
+    let out = Command::new(kustomize)
+        .arg("build")
+        .arg(root.join(d))
+        .current_dir(root)
+        .output()
+        .map_err(|e| Unavailable(format!("cannot run kustomize: {e}")))?;
+    if !out.status.success() {
+        bail!(
+            "kustomize build {d} failed: {}",
+            String::from_utf8_lossy(&out.stderr).trim()
+        );
+    }
+    let name = if d.is_empty() {
+        "root".to_string()
+    } else {
+        d.replace('/', "__")
+    };
+    let target = out_dir.join(format!("{name}.yaml"));
+    std::fs::write(&target, &out.stdout)?;
+    load_all(&String::from_utf8_lossy(&out.stdout)).with_context(|| format!("cannot parse the render of {d}"))?;
+    Ok(Root {
+        dir: d.to_string(),
+        kustomization: file.to_path_buf(),
+        file: target,
+        vendored,
     })
 }
 

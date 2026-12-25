@@ -96,12 +96,21 @@ fn off_until_configured_then_flags_each_language() {
     assert_eq!(code, Some(2), "an unknown option is a config error: {text}");
 }
 
+/// Outside tools are detected too, and trufflehog lints every file; switched off, a fixture
+/// fetches none.
+const NO_TRUFFLEHOG: &str = "[external.trufflehog]\nenabled = false\nreason = \"these fixtures hold no secret to look for (.minerva/knowledge/no-trufflehog.md)\"\n";
+const RECORD: (&str, &str) = (".minerva/knowledge/no-trufflehog.md", "# No secrets here\n");
+
 #[test]
 fn a_baselined_function_is_held_to_its_score() {
     let dir = project(
         "cognitive-ratchet",
         &[
-            ("tangle.toml", "[rules.cognitive-complexity]\nmax = 2\n"),
+            (
+                "tangle.toml",
+                &format!("[rules.cognitive-complexity]\nmax = 2\n{NO_TRUFFLEHOG}"),
+            ),
+            RECORD,
             ("src/a.ts", &ts(2)),
         ],
     );
@@ -129,7 +138,10 @@ fn a_baselined_function_is_held_to_its_score() {
     write(
         &dir,
         &[
-            ("tangle.toml", "[rules.cognitive-complexity]\nmax = 1\n"),
+            (
+                "tangle.toml",
+                &format!("[rules.cognitive-complexity]\nmax = 1\n{NO_TRUFFLEHOG}"),
+            ),
             (
                 "src/a.ts",
                 "export function branchy(a: number, b: boolean) {\n  if (a > 0 && b) {\n    return 1;\n  }\n  return a;\n}\n",

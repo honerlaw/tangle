@@ -117,6 +117,14 @@ pub fn config(pg_version: Option<&str>, assume_in_transaction: bool) -> String {
     out
 }
 
+/// Whether `rel` is a file squawk lints when its section names no `paths`.
+#[must_use]
+pub fn is_migration(rel: &std::path::Path) -> bool {
+    static DEFAULT: std::sync::LazyLock<Vec<GlobSet>> =
+        std::sync::LazyLock::new(|| DEFAULT_PATHS.iter().map(|p| glob(p).expect("a valid glob")).collect());
+    DEFAULT.iter().any(|g| g.is_match(rel))
+}
+
 pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     let o = Options::read(table)?;
     let globs = o

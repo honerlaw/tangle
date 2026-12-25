@@ -263,6 +263,10 @@ id = "no-console"
 kind = "pattern"
 message = "log through the logger, never the console"
 forbid = { files = "src/**/*.ts", pattern = "console.log($$$)" }
+
+[external.trufflehog]
+enabled = false
+reason = "this fixture holds no secret to look for (.minerva/knowledge/cli.md)"
 "#;
     let dir = project(
         "decl-exempt",

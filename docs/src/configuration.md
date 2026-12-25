@@ -85,21 +85,23 @@ Each entry is one declarative check with an `id`, a `kind` and a `message`. See
 
 ## `[external.<tool>]`
 
-One section per linter. For a native linter the section supplies facts and may replace what
-detection chose; for an outside linter the section turns the tool on.
+One section per linter. tangle detects which linters to run, so a section supplies facts and may
+replace what detection chose. `eslint`, `kubeconform` and `squawk` run only with a section.
 
 ```toml
 [external.rustfmt.style]
 max_width = 120
 
 [external.actionlint]
+runner-labels = ["ubuntu-8-core"]
 
 [external.squawk]
 assume-in-transaction = true
 ```
 
-A detected native linter is switched off with `enabled = false` and a `reason` that cites a
-record. See [Native linters](linters/native.md#switching-a-detected-tool-off).
+A detected linter is switched off with `enabled = false` and a `reason` that cites a
+record. See [Native linters](linters/native.md#switching-a-detected-tool-off) and
+[Outside linters](linters/outside.md#switching-one-off).
 
 ## `[[exemptions]]`
 
@@ -125,5 +127,5 @@ See [Baselines](baselines.md).
 ## A complete example
 
 tangle's own `tangle.toml` is a working example: it turns on `cognitive-complexity` and the unused-code rules,
-sets one formatter fact, enables five outside linters and cites a record for each exemption.
+sets one formatter fact and cites a record for each exemption.
 [Read it in the repository](https://github.com/honerlaw/tangle/blob/main/tangle.toml).

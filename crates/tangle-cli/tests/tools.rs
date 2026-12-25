@@ -132,47 +132,68 @@ fn an_override_must_be_the_pinned_version() {
 }
 
 #[test]
-fn every_lintable_file_goes_to_an_enabled_tool() {
+fn detection_covers_what_it_finds_and_names_the_fact_squawk_needs() {
     let root = dir("tools-coverage");
     let cache = root.join("cache");
     let project = root.join("project");
     write(
         &project,
         &[
-            ("tangle.toml", "[external.hadolint]\n"),
             ("Dockerfile", "FROM alpine:3.20\n"),
             ("infra/main.tf", "terraform {}\n"),
             ("scripts/deploy", "#!/usr/bin/env bash\necho hi\n"),
-            ("scripts/notes", "plain text\n"),
             (".github/workflows/ci.yml", "on: push\n"),
-            ("k8s/kustomization.yaml", "resources: [app.yaml]\n"),
-            ("k8s/app.yaml", "kind: ConfigMap\n"),
+            ("db/migrations/0001.sql", "SELECT 1;\n"),
+            ("db/migrations/0002.sql", "SELECT 1;\n"),
+            ("db/seed.sql", "SELECT 1;\n"),
+            (".minerva/knowledge/off.md", "# off\n"),
         ],
     );
-    let (code, text) = tangle(
-        &cache,
-        &["check", ".", "--only", "external-coverage", "--no-baseline"],
-        &project,
-    );
+    let coverage = || {
+        tangle(
+            &cache,
+            &["check", ".", "--only", "external-coverage", "--no-baseline"],
+            &project,
+        )
+    };
+    let (code, text) = coverage();
     assert_eq!(code, Some(1), "{text}");
-    for (file, enable) in [
-        ("infra/main.tf", "[external.tflint]"),
-        ("scripts/deploy", "[external.shellcheck]"),
-        (".github/workflows/ci.yml", "[external.actionlint]"),
-        ("k8s/kustomization.yaml", "[external.kustomize]"),
+    assert!(
+        text.contains("assume-in-transaction") && text.contains("--> db/migrations/0001.sql"),
+        "{text}"
+    );
+    assert!(
+        text.contains("1 findings"),
+        "one finding, not one per migration: {text}"
+    );
+
+    // The fact, or a cited switch, answers it.
+    let off = |tool: &str| {
+        format!(
+            "[external.{tool}]\nenabled = false\nreason = \"these migrations are for SQLite (.minerva/knowledge/off.md)\"\n"
+        )
+    };
+    for config in [
+        "[external.squawk]\nassume-in-transaction = true\n".to_string(),
+        off("squawk"),
     ] {
-        assert!(
-            text.contains(file) && text.contains(enable),
-            "{file} should need {enable}: {text}"
-        );
+        write(&project, &[("tangle.toml", &config)]);
+        let (code, text) = coverage();
+        assert_eq!(code, Some(0), "{config}: {text}");
     }
-    assert!(
-        !text.contains("--> Dockerfile"),
-        "hadolint covers the Dockerfile: {text}"
+
+    // It is said even when no tool runs at all.
+    let sql = root.join("sql");
+    write(
+        &sql,
+        &[
+            ("tangle.toml", &off("trufflehog")),
+            (".minerva/knowledge/off.md", "# off\n"),
+            ("db/migrations/0001.sql", "SELECT 1;\n"),
+        ],
     );
-    assert!(
-        !text.contains("scripts/notes"),
-        "a file with no shebang is no script: {text}"
-    );
-    assert!(text.contains("4 findings"), "{text}");
+    let (code, text) = tangle(&cache, &["check", ".", "--no-baseline"], &sql);
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("assume-in-transaction"), "{text}");
+    assert!(!cache.exists(), "nothing is fetched");
 }

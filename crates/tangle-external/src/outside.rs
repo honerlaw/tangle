@@ -8,10 +8,13 @@
 //! The only `[external.<tool>]` options are facts about the repository: actionlint's runner
 //! labels, kubeconform's Kubernetes version.
 //!
-//! Each tool is held to the trust checks: one with nothing to lint, one that evaluated
-//! nothing, and one that exits outside its documented codes are run errors, never passes.
+//! Each tool is held to the trust checks: one that evaluated nothing it should have, one that
+//! left out an input and one that exits outside its documented codes never pass. For a tool with
+//! an `[external.<tool>]` section, each is a run error, and so is having nothing to lint. For one
+//! tangle detected ([`crate::detect`]) each is a `<tool>/not-evaluated` finding, and the other
+//! linters still run.
 
-use crate::catalog;
+use crate::catalog::{self, Unavailable};
 use crate::directives::{self, is_dockerfile};
 use crate::tools::{
     Ctx, Job, Output, Raw, Tool, accept, here, json, nothing_to_lint, options, outside_job, project_path, raw, routed,
@@ -127,8 +130,8 @@ fn no_options(tool: &str, table: &toml::Table) -> Result<()> {
 }
 
 /// A workflow (`.github/workflows/*.yml`) or an action's metadata (`action.yml`).
-pub fn is_workflow(rel: &Path) -> bool {
-    is_workflow_file(rel) || is_action(rel)
+pub fn is_workflow(root: &Path, rel: &Path) -> bool {
+    is_workflow_file(rel) || is_action(root, rel)
 }
 
 /// A workflow: `.github/workflows/*.yml`. actionlint lints these, and reads the local actions
@@ -139,12 +142,36 @@ pub fn is_workflow_file(rel: &Path) -> bool {
     yaml && s.starts_with(".github/workflows/") && !s[".github/workflows/".len()..].contains('/')
 }
 
-/// An action's metadata file.
-pub fn is_action(rel: &Path) -> bool {
+/// An action's metadata file: an `action.yml` with a top-level `runs:`. Another file of that
+/// name is some other tool's.
+pub fn is_action(root: &Path, rel: &Path) -> bool {
     matches!(
         rel.file_name().and_then(|n| n.to_str()),
         Some("action.yml" | "action.yaml")
-    )
+    ) && yaml_text(root, rel).is_ok_and(|t| has_runs(&t))
+}
+
+/// A YAML file's text as its readers take it: without a byte-order mark, and with a byte that is
+/// not UTF-8 replaced, so that one in a comment hides nothing.
+fn yaml_text(root: &Path, rel: &Path) -> Result<String> {
+    let bytes = std::fs::read(root.join(rel)).with_context(|| format!("reading {}", rel.display()))?;
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
+}
+
+/// Whether a YAML text has a top-level `runs` key. One that does not parse is read by line, so
+/// that it still counts.
+fn has_runs(text: &str) -> bool {
+    if let Ok(docs) = tangle_select::doc::parse(text, tangle_select::doc::Format::Yaml)
+        && docs.first().is_some_and(|d| d.get("runs").is_some())
+    {
+        return true;
+    }
+    text.lines().any(|l| {
+        ["runs", "\"runs\"", "'runs'"]
+            .iter()
+            .any(|k| l.strip_prefix(k).is_some_and(|r| r.trim_start().starts_with(':')))
+    })
 }
 
 /// A shell script: `.sh`/`.bash`, or no extension and a `sh`/`bash` shebang.
@@ -185,7 +212,7 @@ fn actionlint(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     let o: ActionlintOptions = options("actionlint", table)?;
     let files = routed(ctx, is_workflow_file);
     if files.is_empty() {
-        return Err(nothing_to_lint("actionlint", "workflow"));
+        return ctx.nothing("actionlint", "workflow");
     }
     let program = catalog::ready("actionlint")?.program;
     let shellcheck = catalog::ready("shellcheck")?.program;
@@ -259,9 +286,9 @@ struct ZizmorOptions {
 
 fn zizmor(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     let o: ZizmorOptions = options("zizmor", table)?;
-    let files = routed(ctx, is_workflow);
+    let files = routed(ctx, |f| is_workflow(ctx.root, f));
     if files.is_empty() {
-        return Err(nothing_to_lint("zizmor", "workflow or action.yml"));
+        return ctx.nothing("zizmor", "workflow or action.yml");
     }
     let program = catalog::ready("zizmor")?.program;
     let mut args: Vec<String> = [
@@ -352,7 +379,7 @@ fn shellcheck(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
         Vec::new()
     };
     if scripts.is_empty() && composite.is_empty() {
-        return Err(nothing_to_lint("shellcheck", "shell script"));
+        return ctx.nothing("shellcheck", "shell script");
     }
     let program = catalog::ready("shellcheck")?.program;
     let mut jobs = Vec::new();
@@ -419,16 +446,36 @@ const RUNNER_ENV: [&str; 11] = [
 /// placeholders, as actionlint does for workflows, and the step's `env:` names are declared so
 /// shellcheck does not report them as never assigned.
 fn composite_scripts(ctx: &Ctx<'_>) -> Result<Vec<Step>> {
-    let expr = regex::Regex::new(r"(?s)\$\{\{.*?\}\}").expect("regex");
     let mut steps = Vec::new();
-    for rel in ctx.files.iter().filter(|f| is_action(f)) {
-        let text = std::fs::read_to_string(ctx.root.join(rel))?;
+    for rel in ctx.files.iter().filter(|f| is_action(ctx.root, f)) {
+        match action_scripts(ctx.root, rel) {
+            Ok(found) => steps.extend(found),
+            Err(e) => ctx.unreadable(e)?,
+        }
+    }
+    Ok(steps)
+}
+
+/// Whether shellcheck has something to read in this file: a script, or a composite action with a
+/// shell step. An action that does not parse counts, so that shellcheck says so.
+#[must_use]
+pub fn has_shell(root: &Path, rel: &Path) -> bool {
+    is_shell(root, rel) || (is_action(root, rel) && action_scripts(root, rel).map_or(true, |s| !s.is_empty()))
+}
+
+fn action_scripts(root: &Path, rel: &Path) -> Result<Vec<Step>> {
+    static EXPR: std::sync::LazyLock<regex::Regex> =
+        std::sync::LazyLock::new(|| regex::Regex::new(r"(?s)\$\{\{.*?\}\}").expect("regex"));
+    let mut steps = Vec::new();
+    {
+        let text = yaml_text(root, rel)?;
         let docs = tangle_select::doc::parse(&text, tangle_select::doc::Format::Yaml)
             .with_context(|| format!("cannot parse {}", rel.display()))?;
-        let Some(doc) = docs.first() else { continue };
-        let Some(runs) = doc.get("runs") else { continue };
+        let Some(runs) = docs.first().and_then(|d| d.get("runs")) else {
+            return Ok(steps);
+        };
         if runs.get("using").and_then(|u| u.text()) != Some("composite") {
-            continue;
+            return Ok(steps);
         }
         for step in runs.get("steps").map(|s| s.children()).unwrap_or_default() {
             let Some(run) = step.get("run") else { continue };
@@ -448,9 +495,9 @@ fn composite_scripts(ctx: &Ctx<'_>) -> Result<Vec<Step>> {
                 script.push_str(&format!("export {n}=\"${{{n}:-}}\"\n"));
             }
             let header = 1 + names.len() as i64;
-            script.push_str(&expr.replace_all(body, |c: &regex::Captures| "_".repeat(c[0].len())));
+            script.push_str(&EXPR.replace_all(body, |c: &regex::Captures| "_".repeat(c[0].len())));
             steps.push(Step {
-                action: rel.clone(),
+                action: rel.to_path_buf(),
                 offset: i64::from(run.line) - 1 - header,
                 script,
             });
@@ -487,7 +534,7 @@ fn hadolint(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     no_options("hadolint", table)?;
     let files = routed(ctx, is_dockerfile);
     if files.is_empty() {
-        return Err(nothing_to_lint("hadolint", "Dockerfile"));
+        return ctx.nothing("hadolint", "Dockerfile");
     }
     let program = catalog::ready("hadolint")?.program;
     // Every level hadolint emits fails, down to style; no label schema is invented.
@@ -545,12 +592,17 @@ fn parse_hadolint(out: &Output<'_>) -> Result<Vec<Raw>> {
 
 // ---- tflint ----
 
+#[must_use]
+pub fn is_terraform(rel: &Path) -> bool {
+    rel.extension().and_then(|e| e.to_str()) == Some("tf")
+}
+
 /// Every directory holding a `.tf` file.
 fn terraform_roots(ctx: &Ctx<'_>) -> Vec<String> {
     let mut roots: Vec<String> = ctx
         .files
         .iter()
-        .filter(|f| f.extension().and_then(|e| e.to_str()) == Some("tf"))
+        .filter(|f| is_terraform(f))
         .map(|f| slash(f.parent().unwrap_or(Path::new(""))))
         .collect();
     roots.sort();
@@ -562,7 +614,7 @@ fn tflint(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     no_options("tflint", table)?;
     let roots = terraform_roots(ctx);
     if roots.is_empty() {
-        return Err(nothing_to_lint("tflint", "Terraform (.tf) file"));
+        return ctx.nothing("tflint", "Terraform (.tf) file");
     }
     let program = catalog::ready("tflint")?.program;
     // The bundled terraform ruleset, every rule; an empty plugin dir, so a developer's
@@ -654,20 +706,54 @@ enum CheckovInputs {
     /// project path.
     Workflows(HashMap<String, PathBuf>),
     /// Rendered roots: rendered file to (kustomization, root dir), and the rendered files that
-    /// hold a built-in object (checkov has no check for a custom resource such as a ScaledJob,
-    /// so a root of only those is legitimately unread).
+    /// hold a kind checkov has checks for (it has none for a Namespace, a CRD or a custom
+    /// resource, so a root of only those is legitimately unread).
     Rendered(HashMap<String, (PathBuf, String)>, std::collections::HashSet<String>),
 }
 
-/// Whether rendered YAML holds an object from a built-in API group (`v1`, `apps/v1`,
-/// `networking.k8s.io/v1`, …) rather than only custom resources.
-fn has_builtin_object(rendered: &str) -> bool {
-    rendered.lines().filter_map(|l| l.strip_prefix("apiVersion:")).any(|v| {
-        let v = v.trim().trim_matches(|c| c == '"' || c == '\'');
-        match v.split_once('/') {
-            None => true,
-            Some((group, _)) => !group.contains('.') || group.ends_with(".k8s.io"),
-        }
+/// The kinds checkov 3.3.29's kubernetes checks read, from running it on one object of each
+/// built-in kind. A kind missing here only loosens the check that every root was read.
+const CHECKOV_KINDS: [&str; 18] = [
+    "ClusterRole",
+    "ClusterRoleBinding",
+    "ConfigMap",
+    "CronJob",
+    "DaemonSet",
+    "Deployment",
+    "Ingress",
+    "Job",
+    "Pod",
+    "PodSecurityPolicy",
+    "ReplicaSet",
+    "ReplicationController",
+    "Role",
+    "RoleBinding",
+    "Secret",
+    "Service",
+    "ServiceAccount",
+    "StatefulSet",
+];
+
+/// Whether rendered YAML holds an object checkov has a check for. A custom resource may share a
+/// kind's name (Knative's `Service`), so the API group must be a built-in one.
+fn checkov_reads(rendered: &str) -> bool {
+    let value = |l: &str, key: &str| {
+        l.strip_prefix(key)
+            .map(|v| v.trim().trim_matches(|c| c == '"' || c == '\'').to_string())
+    };
+    rendered.split("\n---").any(|doc| {
+        let builtin = doc
+            .lines()
+            .find_map(|l| value(l, "apiVersion:"))
+            .is_some_and(|v| match v.split_once('/') {
+                None => true,
+                Some((group, _)) => !group.contains('.') || group.ends_with(".k8s.io"),
+            });
+        builtin
+            && doc
+                .lines()
+                .find_map(|l| value(l, "kind:"))
+                .is_some_and(|k| CHECKOV_KINDS.contains(&k.as_str()))
     })
 }
 
@@ -680,8 +766,66 @@ pub(crate) fn checkov_workflow(text: &str) -> String {
     CANCEL.replace_all(text, "${1}true").into_owned()
 }
 
-fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
-    let o: CheckovOptions = options("checkov", table)?;
+/// Whether checkov runs a framework: the ones named, else each with something to read.
+fn wants(ctx: &Ctx<'_>, named: Option<&[String]>, framework: &str) -> bool {
+    match named {
+        // Nothing is rendered when a kustomization does not build, and a finding says so.
+        Some(list) => list.iter().any(|x| x == framework) && !(framework == "kubernetes" && ctx.k8s_broken),
+        None => has_input(ctx, framework),
+    }
+}
+
+/// Whether the repository has something for a checkov framework to read.
+fn has_input(ctx: &Ctx<'_>, framework: &str) -> bool {
+    let any = |pred: fn(&Path) -> bool| ctx.files.iter().any(|f| pred(f));
+    match framework {
+        "terraform" => any(is_terraform),
+        "dockerfile" => any(is_dockerfile),
+        "github_actions" => any(is_workflow_file),
+        "kubernetes" => ctx.k8s.is_some_and(|k| k.roots.iter().any(|r| !r.vendored)),
+        _ => false,
+    }
+}
+
+/// checkov reads a workflow only under a `.github/workflows/` directory, so it reads copies in the
+/// run's scratch directory: that directory, and the workflow each copy stands for.
+fn checkov_workflows(ctx: &Ctx<'_>) -> Result<(String, HashMap<String, PathBuf>)> {
+    let dir = ctx.scratch.join("checkov-workflows/.github");
+    std::fs::create_dir_all(dir.join("workflows")).with_context(|| format!("creating {}", dir.display()))?;
+    let mut copies = HashMap::new();
+    for f in ctx.files.iter().filter(|f| is_workflow_file(f)) {
+        let name = f.file_name().expect("a workflow file has a name").to_string_lossy();
+        let text = match yaml_text(ctx.root, f) {
+            Ok(text) => text,
+            Err(e) => {
+                ctx.unreadable(e)?;
+                continue;
+            }
+        };
+        write(&dir.join("workflows").join(&*name), &checkov_workflow(&text))?;
+        copies.insert(format!("/workflows/{name}"), f.clone());
+    }
+    Ok((dir.to_string_lossy().into_owned(), copies))
+}
+
+/// checkov's arguments for the renders it lints, and what it is expected to read in them.
+fn checkov_renders(k8s: &crate::kustomize::Rendered) -> Result<(Vec<String>, CheckovInputs)> {
+    let mut origin = HashMap::new();
+    let mut builtin = std::collections::HashSet::new();
+    let mut targets = Vec::new();
+    for r in k8s.roots.iter().filter(|r| !r.vendored) {
+        let abs = r.file.to_string_lossy().into_owned();
+        targets.extend(["-f".to_string(), abs.clone()]);
+        let text = std::fs::read_to_string(&r.file).with_context(|| format!("reading {abs}"))?;
+        if checkov_reads(&text) {
+            builtin.insert(abs.clone());
+        }
+        origin.insert(abs, (r.kustomization.clone(), r.dir.clone()));
+    }
+    Ok((targets, CheckovInputs::Rendered(origin, builtin)))
+}
+
+fn known_frameworks(o: &CheckovOptions) -> Result<()> {
     for f in o.frameworks.iter().flatten().chain(&o.may_evaluate_nothing) {
         if !FRAMEWORKS.contains(&f.as_str()) {
             bail!(
@@ -690,19 +834,16 @@ fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
             );
         }
     }
+    Ok(())
+}
+
+fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
+    let o: CheckovOptions = options("checkov", table)?;
+    known_frameworks(&o)?;
     let tf_roots = terraform_roots(ctx);
     let dockerfiles = routed(ctx, is_dockerfile);
-    let has_workflows = ctx.files.iter().any(|f| f.starts_with(".github/workflows"));
-    let wanted = |f: &str| match &o.frameworks {
-        Some(list) => list.iter().any(|x| x == f),
-        None => match f {
-            "terraform" => !tf_roots.is_empty(),
-            "dockerfile" => !dockerfiles.is_empty(),
-            "github_actions" => has_workflows,
-            "kubernetes" => ctx.k8s.is_some(),
-            _ => false,
-        },
-    };
+    let has_workflows = ctx.files.iter().any(|f| is_workflow_file(f));
+    let wanted = |f: &str| wants(ctx, o.frameworks.as_deref(), f);
     let program = catalog::ready("checkov")?.program;
     // An explicit config stops checkov reading ~/.checkov.yaml or a .checkov.yaml in the cwd.
     // Not `quiet`: passed checks are how each input is shown to have been read.
@@ -769,52 +910,25 @@ fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
         if !has_workflows {
             return Err(nothing_to_lint("checkov", "workflow"));
         }
-        // checkov reads a workflow only under a `.github/workflows/` directory; the copies
-        // live in the run's scratch directory.
-        let dir = ctx.scratch.join("checkov-workflows/.github");
-        std::fs::create_dir_all(dir.join("workflows")).with_context(|| format!("creating {}", dir.display()))?;
-        let mut copies = HashMap::new();
-        for f in ctx.files.iter().filter(|f| is_workflow_file(f)) {
-            let name = f.file_name().expect("a workflow file has a name").to_string_lossy();
-            let text = std::fs::read_to_string(ctx.root.join(f)).with_context(|| format!("reading {}", f.display()))?;
-            write(&dir.join("workflows").join(&*name), &checkov_workflow(&text))?;
-            copies.insert(format!("/workflows/{name}"), f.clone());
+        let (dir, copies) = checkov_workflows(ctx)?;
+        if !copies.is_empty() {
+            push(
+                "github_actions",
+                "checkov github_actions".into(),
+                vec!["-d".into(), dir],
+                Arc::new(CheckovInputs::Workflows(copies)),
+            );
         }
-        push(
-            "github_actions",
-            "checkov github_actions".into(),
-            vec!["-d".into(), dir.to_string_lossy().into_owned()],
-            Arc::new(CheckovInputs::Workflows(copies)),
-        );
     }
     if wanted("kubernetes") {
         let k8s = ctx
             .k8s
             .ok_or_else(|| anyhow!("[external.checkov] kubernetes needs [external.kustomize] to render the cluster"))?;
-        let mut origin = HashMap::new();
-        let mut builtin = std::collections::HashSet::new();
-        let mut targets = Vec::new();
-        for r in k8s.roots.iter().filter(|r| !r.vendored) {
-            let abs = r.file.to_string_lossy().into_owned();
-            targets.extend(["-f".to_string(), abs.clone()]);
-            let text = std::fs::read_to_string(&r.file).with_context(|| format!("reading {abs}"))?;
-            if has_builtin_object(&text) {
-                builtin.insert(abs.clone());
-            }
-            origin.insert(abs, (r.kustomization.clone(), r.dir.clone()));
-        }
-        push(
-            "kubernetes",
-            "checkov kubernetes".into(),
-            targets,
-            Arc::new(CheckovInputs::Rendered(origin, builtin)),
-        );
+        let (targets, inputs) = checkov_renders(k8s)?;
+        push("kubernetes", "checkov kubernetes".into(), targets, Arc::new(inputs));
     }
-    if jobs.is_empty() {
-        return Err(nothing_to_lint(
-            "checkov",
-            "Terraform, Dockerfile, workflow or kustomize root",
-        ));
+    if jobs.is_empty() && !ctx.k8s_broken {
+        return ctx.nothing("checkov", "Terraform, Dockerfile, workflow or kustomize root");
     }
     Ok(jobs)
 }
@@ -843,7 +957,8 @@ fn parse_checkov(out: &Output<'_>, framework: &str, lenient: bool, inputs: &Chec
         })
         .sum();
     // "No runners" (a framework/file mismatch) exits 0 with an empty summary.
-    if evaluated == 0 && !lenient {
+    let nothing_expected = matches!(inputs, CheckovInputs::Rendered(_, read) if read.is_empty());
+    if evaluated == 0 && !lenient && !nothing_expected {
         bail!("checkov {framework} evaluated nothing");
     }
     // Each check result's file, as the project path (or rendered file) it stands for.
@@ -931,6 +1046,9 @@ fn rendered<'a>(ctx: &'a Ctx<'_>, tool: &str) -> Result<&'a crate::kustomize::Re
 
 fn kube_linter(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     no_options("kube-linter", table)?;
+    if ctx.k8s_broken {
+        return Ok(Vec::new());
+    }
     let k8s = rendered(ctx, "kube-linter")?;
     let program = catalog::ready("kube-linter")?.program;
     let config = write(
@@ -943,8 +1061,18 @@ fn kube_linter(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
         .filter(|r| !r.vendored)
         .map(|r| (r.file.clone(), r.kustomization.clone()))
         .collect();
+    // Vendored output is schema-checked, not style-linted.
     if origin.is_empty() {
-        return Err(nothing_to_lint("kube-linter", "non-vendored kustomize root"));
+        return Ok(Vec::new());
+    }
+    let mut empty = true;
+    for file in origin.keys() {
+        let text = std::fs::read_to_string(file).with_context(|| format!("reading {}", file.display()))?;
+        empty &= text.trim().is_empty();
+    }
+    // kube-linter prints no report for a directory with no object in it.
+    if empty {
+        return Ok(Vec::new());
     }
     // One directory, one lint context: cross-root checks see the whole cluster.
     let args = vec![
@@ -1008,6 +1136,9 @@ struct KubeconformOptions {
 
 fn kubeconform(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     let o: KubeconformOptions = options("kubeconform", table)?;
+    if ctx.k8s_broken {
+        return Ok(Vec::new());
+    }
     let k8s = rendered(ctx, "kubeconform")?;
     let program = catalog::ready("kubeconform")?.program;
     let cache = catalog::cache_root()?.join("kubeconform");
@@ -1100,15 +1231,18 @@ const LOCKFILES: [&str; 16] = [
     "gradle.lockfile",
 ];
 
+#[must_use]
+pub fn is_lockfile(rel: &Path) -> bool {
+    rel.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(|n| LOCKFILES.contains(&n))
+}
+
 fn osv_scanner(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     no_options("osv-scanner", table)?;
-    let lockfiles = routed(ctx, |f| {
-        f.file_name()
-            .and_then(|n| n.to_str())
-            .is_some_and(|n| LOCKFILES.contains(&n))
-    });
+    let lockfiles = routed(ctx, is_lockfile);
     if lockfiles.is_empty() {
-        return Err(nothing_to_lint("osv-scanner", "lockfile"));
+        return ctx.nothing("osv-scanner", "lockfile");
     }
     let program = catalog::ready("osv-scanner")?.program;
     // An empty config replaces any osv-scanner.toml: an ignored advisory is an exemption.
@@ -1134,8 +1268,17 @@ fn osv_scanner(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
 }
 
 fn parse_osv(out: &Output<'_>) -> Result<Vec<Raw>> {
-    if out.code == Some(128) {
-        bail!("osv-scanner found no lockfile to scan");
+    // Every lockfile was read and none names a package: nothing can be vulnerable.
+    if out.code == Some(128) && out.stderr.contains("No package sources found") {
+        return Ok(Vec::new());
+    }
+    // 127 is both a lockfile it cannot read and osv.dev out of reach; its osv.dev extractor
+    // names itself only in the second.
+    if out.code == Some(127) && out.stderr.contains("vulnmatch/osvdev") {
+        return Err(anyhow::Error::new(Unavailable(format!(
+            "osv-scanner cannot reach osv.dev: {}",
+            tail(out.stderr, out.stdout)
+        ))));
     }
     accept(out, &[0, 1], "osv-scanner")?;
     let json = json(out, "osv-scanner")?;
@@ -1187,7 +1330,7 @@ fn trufflehog(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
     no_options("trufflehog", table)?;
     let files = routed(ctx, |f| ctx.root.join(f).is_file());
     if files.is_empty() {
-        return Err(nothing_to_lint("trufflehog", "file"));
+        return ctx.nothing("trufflehog", "file");
     }
     let program = catalog::ready("trufflehog")?.program;
     Ok(files
@@ -1253,6 +1396,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn osv_scanner_tells_no_packages_from_no_network_from_a_bad_lockfile() {
+        let run = |code, stderr| {
+            let root = Path::new("/repo");
+            parse_osv(&Output {
+                code: Some(code),
+                stdout: "",
+                stderr,
+                cwd: root,
+                root,
+            })
+        };
+        let none = "found 0 packages\nNo package sources found, --help for usage information.";
+        assert_eq!(run(128, none).unwrap().len(), 0);
+        assert!(run(128, "something else").is_err());
+        let offline = run(
+            127,
+            "Error during extraction: (extracting as vulnmatch/osvdev) max retries exceeded: attempt 4: request failed",
+        )
+        .unwrap_err();
+        assert!(offline.is::<Unavailable>(), "{offline:#}");
+        let malformed = run(
+            127,
+            "Error during extraction: (extracting as javascript/packagelockjson) package-lock.json: could not extract: invalid character 'b'",
+        )
+        .unwrap_err();
+        assert!(!malformed.is::<Unavailable>(), "{malformed:#}");
+    }
+
+    #[test]
     fn checkov_reads_a_workflow_with_an_expression_cancel_in_progress() {
         let text =
             "concurrency:\n  group: g\n  cancel-in-progress: ${{ github.event_name == 'pull_request' }}\njobs: {}\n";
@@ -1266,24 +1438,31 @@ mod tests {
     }
 
     #[test]
-    fn only_a_root_with_a_builtin_object_must_be_read_by_checkov() {
-        assert!(has_builtin_object("apiVersion: v1\nkind: ConfigMap\n"));
-        assert!(has_builtin_object("apiVersion: apps/v1\nkind: Deployment\n"));
-        assert!(has_builtin_object(
-            "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\n"
+    fn only_a_root_with_a_kind_checkov_checks_must_be_read_by_it() {
+        assert!(checkov_reads("apiVersion: v1\nkind: ConfigMap\n"));
+        assert!(checkov_reads(
+            "apiVersion: v1\nkind: Namespace\n---\napiVersion: apps/v1\nkind: Deployment\n"
         ));
-        assert!(!has_builtin_object(
-            "apiVersion: keda.sh/v1alpha1\nkind: ScaledJob\n---\napiVersion: secrets.doppler.com/v1alpha1\n"
-        ));
+        for unread in [
+            "",
+            "apiVersion: v1\nkind: Namespace\n",
+            "apiVersion: networking.k8s.io/v1\nkind: NetworkPolicy\n",
+            "apiVersion: apiextensions.k8s.io/v1\nkind: CustomResourceDefinition\nspec:\n  names:\n    kind: Service\n",
+            "apiVersion: serving.knative.dev/v1\nkind: Service\n",
+            "apiVersion: keda.sh/v1alpha1\nkind: ScaledJob\n---\napiVersion: secrets.doppler.com/v1alpha1\n",
+        ] {
+            assert!(!checkov_reads(unread), "{unread}");
+        }
     }
 
     #[test]
     fn workflows_and_actions_are_routed() {
-        assert!(is_workflow(Path::new(".github/workflows/ci.yml")));
-        assert!(is_workflow(Path::new(".github/actions/x/action.yaml")));
-        assert!(is_workflow(Path::new("action.yml")));
-        assert!(!is_workflow(Path::new(".github/workflows/sub/x.yml")));
-        assert!(!is_workflow(Path::new(".github/dependabot.yml")));
+        assert!(!is_workflow_file(Path::new(".github/workflows/sub/x.yml")));
+        assert!(!is_workflow_file(Path::new(".github/dependabot.yml")));
+        assert!(has_runs("name: x\nruns:\n  using: composite\n"));
+        assert!(has_runs("{name: x, runs: {using: node20}}\n") && has_runs("runs:\n  - : {{ x }\n bad\n"));
+        assert!(has_runs("runs: { using: node20 }\n") && has_runs("\"runs\" :\n"));
+        assert!(!has_runs("jobs:\n  runs: 1\n") && !has_runs("runs-on: x\n"));
         assert!(is_workflow_file(Path::new(".github/workflows/ci.yml")));
         assert!(!is_workflow_file(Path::new(".github/actions/x/action.yml")));
     }

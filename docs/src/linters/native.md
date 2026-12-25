@@ -205,8 +205,7 @@ Once any tool is enabled, detected or configured, `external-coverage` reports a 
 enabled tool covers: a `.rs` file outside every Cargo workspace root, for example. A tool
 switched off with a cited reason still counts as covering its files.
 
-Terraform files, Dockerfiles, workflows and shell scripts are judged only when `tangle.toml`
-has an `[external]` section. See [Outside linters](outside.md#external-coverage).
+Terraform files, Dockerfiles, workflows, shell scripts and kustomizations are judged too. See [Outside linters](outside.md#external-coverage).
 
 ## Installs and environment
 

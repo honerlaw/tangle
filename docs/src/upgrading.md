@@ -3,6 +3,30 @@
 Releases follow semantic versioning: a major release changes what a repository must do. Each
 section below is the list of steps for a repository moving onto that release.
 
+## To 4.0
+
+4.0 detects the outside linters: a repository with no section for one now runs it on the files
+it lints ([Detection](linters/outside.md#detection)).
+
+1. Run `tangle check`. Workflows, shell scripts, Dockerfiles, Terraform, kustomizations and
+   lockfiles that no section covered now report findings, and `trufflehog` looks for secrets in
+   every repository. Fix them, `tangle baseline` the rest, or switch a tool off with
+   `enabled = false` and a `reason` that cites a record.
+2. **`osv-scanner` sends the package names and versions in your lockfiles to osv.dev.** Switch it
+   off before the first run if they must not leave your network.
+3. Each detected tool is fetched on first use, and `checkov` needs `uv` on `PATH`. In CI, cache
+   tangle's cache directory and install `uv`. `tangle tools fetch` and `tangle tools verify`
+   without names now cover the detected tools too.
+4. A repository with a kustomization, or `.sql` files under a `migrations` directory, gets an
+   `external-coverage` finding asking for `kubernetes-version` in `[external.kubeconform]` or
+   `assume-in-transaction` in `[external.squawk]`. Add it, or switch the tool off.
+5. `external-coverage` now judges Dockerfiles, Terraform, workflows, shell scripts and
+   kustomizations with no `[external]` section, orphan manifests included.
+6. A kustomization that does not build is a `kustomize/build` finding, and the Kubernetes linters
+   wait until it is fixed or excluded.
+7. An empty section that only turned a tool on (`[external.actionlint]`) can go. It may also stay:
+   with it, input the tool cannot evaluate ends the run instead of being a finding.
+
 ## To 3.1
 
 3.1 adds [`tangle format`](linters/formatting.md) and turns Biome's `useLiteralKeys` off

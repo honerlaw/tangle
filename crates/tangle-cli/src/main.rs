@@ -178,37 +178,11 @@ fn run(cli: Cli) -> Result<ExitCode> {
                 jobs.unwrap_or_else(default_jobs),
                 &lang_refs,
             )?;
-            let baseline_path = match baseline_path {
-                Some(p) => Some(p),
-                None if no_baseline => None,
-                None => Some(run.ws.root().join(baseline::DEFAULT_FILE)).filter(|p| p.is_file()),
-            };
-            let mut summary = Vec::new();
-            if run.exempted > 0 {
-                summary.push(format!("{} findings exempted permanently", run.exempted));
-            }
+            let default = || Some(run.ws.root().join(baseline::DEFAULT_FILE)).filter(|p| p.is_file() && !no_baseline);
+            let baseline_path = baseline_path.or_else(default);
+            let mut summary = run.summary();
             let findings = match &baseline_path {
-                Some(p) => {
-                    let ratchet = run.ws.config().baseline.ratchet;
-                    let cmp = run.compare(&Baseline::load(p)?);
-                    summary.push(format!(
-                        "{} findings accepted by the baseline {}",
-                        cmp.baselined,
-                        p.display()
-                    ));
-                    if ratchet == Ratchet::Lenient && !cmp.fixed.is_empty() {
-                        summary.push(format!(
-                            "{} baselined findings are fixed (run `tangle baseline` to refresh it)",
-                            cmp.fixed.len()
-                        ));
-                    }
-                    let mut reported = cmp.reported.clone();
-                    if run.selected(baseline::RULE.id) {
-                        reported.extend(cmp.stale_findings());
-                        reported.extend(run.ceiling_findings(&Baseline::load(p)?));
-                    }
-                    reported
-                }
+                Some(p) => held(&run, p, &mut summary)?,
                 None => run.findings.clone(),
             };
             let summary = (!summary.is_empty()).then(|| format!("tangle: {}", summary.join("; ")));
@@ -251,41 +225,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
             )?;
             let out = out_path.unwrap_or_else(|| run.ws.root().join(baseline::DEFAULT_FILE));
             if !lower {
-                let mut b = Baseline::from_findings(&run.findings);
-                if out.is_file() {
-                    b = b.with_reasons_from(&Baseline::load(&out)?);
-                }
-                b.save(&out)?;
-                println!("tangle: wrote {} entries to {}", b.findings.len(), out.display());
-                print_totals(&b);
+                write_baseline(&run, &out)?;
                 return Ok(ExitCode::SUCCESS);
             }
-            let old = Baseline::load(&out)?;
-            let cmp = run.compare(&old);
-            let b = old.lowered(&cmp.stale);
-            b.save(&out)?;
-            println!(
-                "tangle: lowered {} entries in {} ({} left)",
-                cmp.stale.len(),
-                out.display(),
-                b.findings.len()
-            );
-            lower_ceilings(&run.ws, &b)?;
-            for f in &cmp.reported {
-                eprintln!("{}: {}: {}", f.location.file.display(), f.rule_id, f.message);
-            }
-            if !cmp.reported.is_empty() {
-                eprintln!(
-                    "tangle: {} findings are new or worsened: `--lower` never adds or raises an entry",
-                    cmp.reported.len()
-                );
-                return Ok(ExitCode::from(1));
-            }
-            Ok(ExitCode::SUCCESS)
+            lower_baseline(&run, &out)
         }
         Command::Metrics { path, config } => {
-            let project = Project::open(&path, config.as_deref())?;
-            let graph = analyze(&project, &lang_refs)?;
+            let graph = graph(&path, config.as_deref(), &lang_refs)?;
             emit(
                 &serde_json::to_string_pretty(&tangle_rules::metrics::compute(&graph))?,
                 None,
@@ -293,8 +239,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             Ok(ExitCode::SUCCESS)
         }
         Command::Graph { path, config } => {
-            let project = Project::open(&path, config.as_deref())?;
-            let graph = analyze(&project, &lang_refs)?;
+            let graph = graph(&path, config.as_deref(), &lang_refs)?;
             emit(&serde_json::to_string_pretty(&graph)?, None)?;
             Ok(ExitCode::SUCCESS)
         }
@@ -302,16 +247,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Format { paths, path, config } => format::run(&paths, &path, config.as_deref()),
         Command::Sync { path, config, check } => sync(&path, config.as_deref(), check, &lang_refs),
         Command::Rules => {
-            let plugins = rules(true, None, 1, &[])?;
-            let infos = plugins.iter().flat_map(|(_, r)| r.rules()).chain(META_RULES);
-            for info in infos {
-                println!(
-                    "{:<20} {:<8} {}",
-                    info.id,
-                    format!("{:?}", info.default_severity).to_lowercase(),
-                    info.summary
-                );
-            }
+            list_rules()?;
             Ok(ExitCode::SUCCESS)
         }
     }
@@ -324,18 +260,45 @@ struct Run<'a> {
     findings: Vec<Finding>,
     infos: Vec<RuleInfo>,
     exempted: usize,
+    /// Rule-id prefixes the run left unchecked, wholly or in part.
+    unjudged: Vec<String>,
+    /// The findings, not exempted, that say so.
+    incomplete: Vec<Finding>,
 }
 
 impl Run<'_> {
+    /// What the summary line says before the baseline: what was exempted, and what that hides.
+    fn summary(&self) -> Vec<String> {
+        let mut summary = Vec::new();
+        if self.exempted > 0 {
+            summary.push(format!("{} findings exempted permanently", self.exempted));
+        }
+        let unchecked: Vec<&str> = self.unjudged.iter().map(|p| p.trim_end_matches('/')).collect();
+        if self.incomplete.is_empty() && !unchecked.is_empty() {
+            // The finding that says so is exempted: a clean result must not hide it.
+            summary.push(format!("not fully checked: {}", unchecked.join(", ")));
+        }
+        summary
+    }
+
     fn selected(&self, id: &str) -> bool {
         covered(&self.infos, id)
     }
 
-    /// Compare with a baseline, holding only the entries of rules that ran.
+    /// Whether the run checked all that `id` covers, so that a missing finding means a fixed one.
+    fn judged(&self, id: &str) -> bool {
+        self.selected(id) && !left_unchecked(&self.unjudged, id)
+    }
+
+    /// Compare with a baseline, holding only the entries of rules that ran. An entry of a rule
+    /// the run left unchecked still accepts its finding, but is never stale.
     fn compare(&self, b: &Baseline) -> Comparison {
         let mut held = b.clone();
         held.findings.retain(|e| self.selected(&e.rule_id));
-        held.compare(self.findings.clone(), self.ws.config().baseline.ratchet)
+        let mut cmp = held.compare(self.findings.clone(), self.ws.config().baseline.ratchet);
+        cmp.stale.retain(|s| self.judged(&s.entry.rule_id));
+        cmp.fixed.retain(|e| self.judged(&e.rule_id));
+        cmp
     }
 
     fn ceiling_findings(&self, b: &Baseline) -> Vec<Finding> {
@@ -355,6 +318,105 @@ impl Run<'_> {
             .unwrap_or(std::path::Path::new("tangle.toml"));
         b.ceiling_findings(&ceilings, file)
     }
+}
+
+/// The import graph of the project at `path`.
+fn graph(
+    path: &std::path::Path,
+    config: Option<&std::path::Path>,
+    langs: &[&dyn Language],
+) -> Result<tangle_core::Graph> {
+    analyze(&Project::open(path, config)?, langs)
+}
+
+/// `tangle rules`.
+fn list_rules() -> Result<()> {
+    let plugins = rules(true, None, 1, &[])?;
+    let infos = plugins.iter().flat_map(|(_, r)| r.rules()).chain(META_RULES);
+    for info in infos {
+        println!(
+            "{:<20} {:<8} {}",
+            info.id,
+            format!("{:?}", info.default_severity).to_lowercase(),
+            info.summary
+        );
+    }
+    Ok(())
+}
+
+/// The findings the baseline does not accept, and its own; what it did accept goes into `summary`.
+fn held(run: &Run<'_>, path: &std::path::Path, summary: &mut Vec<String>) -> Result<Vec<Finding>> {
+    let old = Baseline::load(path)?;
+    let cmp = run.compare(&old);
+    summary.push(format!(
+        "{} findings accepted by the baseline {}",
+        cmp.baselined,
+        path.display()
+    ));
+    if run.ws.config().baseline.ratchet == Ratchet::Lenient && !cmp.fixed.is_empty() {
+        summary.push(format!(
+            "{} baselined findings are fixed (run `tangle baseline` to refresh it)",
+            cmp.fixed.len()
+        ));
+    }
+    let mut reported = cmp.reported.clone();
+    if run.selected(baseline::RULE.id) {
+        reported.extend(cmp.stale_findings());
+        reported.extend(run.ceiling_findings(&old));
+    }
+    Ok(reported)
+}
+
+/// `tangle baseline --lower`: lower or drop entries, never add or raise one.
+fn lower_baseline(run: &Run<'_>, out: &std::path::Path) -> Result<ExitCode> {
+    let old = Baseline::load(out)?;
+    let cmp = run.compare(&old);
+    let b = old.lowered(&cmp.stale);
+    b.save(out)?;
+    println!(
+        "tangle: lowered {} entries in {} ({} left)",
+        cmp.stale.len(),
+        out.display(),
+        b.findings.len()
+    );
+    lower_ceilings(&run.ws, &b)?;
+    for f in &cmp.reported {
+        eprintln!("{}: {}: {}", f.location.file.display(), f.rule_id, f.message);
+    }
+    if cmp.reported.is_empty() {
+        return Ok(ExitCode::SUCCESS);
+    }
+    eprintln!(
+        "tangle: {} findings are new or worsened: `--lower` never adds or raises an entry",
+        cmp.reported.len()
+    );
+    Ok(ExitCode::from(1))
+}
+
+/// `tangle baseline`: accept every finding of a run that checked everything it should have.
+fn write_baseline(run: &Run<'_>, out: &std::path::Path) -> Result<()> {
+    // What could not be checked is never accepted debt.
+    if !run.incomplete.is_empty() {
+        for f in &run.incomplete {
+            eprintln!("{}: {}: {}", f.location.file.display(), f.rule_id, f.message);
+        }
+        anyhow::bail!("no baseline written: some checks did not run, so what they would find is unknown");
+    }
+    let mut b = Baseline::from_findings(&run.findings);
+    if out.is_file() {
+        let old = Baseline::load(out)?;
+        b = b
+            .with_reasons_from(&old)
+            .with_entries_from(&old, &|id| left_unchecked(&run.unjudged, id));
+    }
+    b.save(out)?;
+    println!("tangle: wrote {} entries to {}", b.findings.len(), out.display());
+    print_totals(&b);
+    Ok(())
+}
+
+fn left_unchecked(unjudged: &[String], id: &str) -> bool {
+    unjudged.iter().any(|p| id.starts_with(p.as_str()))
 }
 
 /// `tangle sync`: write (or, with `check`, compare) every synced config.
@@ -466,11 +528,31 @@ fn check<'a>(
     project.config.validate(&known)?;
     let ws = Workspace::new(project, langs.to_vec());
     let mut findings = run_rules(&ws, &rule_refs)?;
+    // A selected linter that reads the cluster did not run: that is said whatever `--only` names.
+    let mut infos = infos;
+    let build = tangle_external::BUILD;
+    if findings.iter().any(|f| f.rule_id == build.id) && !covered(&infos, build.id) {
+        infos.push(build);
+    }
     let is_selected = |id: &str| covered(&infos, id);
     findings.retain(|f| is_selected(&f.rule_id));
+    let left = |findings: &[Finding]| -> Vec<String> { rule_refs.iter().flat_map(|r| r.unjudged(findings)).collect() };
+    let unjudged = left(&findings);
     let every: Vec<RuleInfo> = all_infos.iter().map(|(_, i)| *i).collect();
-    let outcome = exempt::apply(ws.project(), findings, &|id| covered(&every, id), &is_selected)?;
+    let complete = |id: &str| is_selected(id) && !left_unchecked(&unjudged, id);
+    let outcome = exempt::apply(
+        ws.project(),
+        findings,
+        &|id| covered(&every, id),
+        &is_selected,
+        &complete,
+    )?;
     let mut findings = outcome.kept;
+    let incomplete: Vec<Finding> = findings
+        .iter()
+        .filter(|f| !left(std::slice::from_ref(f)).is_empty())
+        .cloned()
+        .collect();
     findings.extend(outcome.problems.into_iter().filter(|f| is_selected(&f.rule_id)));
     findings.sort_by(|a, b| {
         (&a.location.file, a.location.span, &a.rule_id).cmp(&(&b.location.file, b.location.span, &b.rule_id))
@@ -480,6 +562,8 @@ fn check<'a>(
         findings,
         infos,
         exempted: outcome.exempted,
+        unjudged,
+        incomplete,
     })
 }
 

@@ -470,7 +470,6 @@
     {
       "rule": "clippy/doc_markdown",
       "key": "28d50c3293416859e9b7a2df899dcb3c",
-      "count": 2,
       "file": "crates/tangle-external/src/outside.rs",
       "message": "item in documentation is missing backticks"
     },
@@ -617,12 +616,6 @@
       "message": "`format!(..)` appended to existing `String`"
     },
     {
-      "rule": "clippy/implicit_clone",
-      "key": "acb6a2c0301824734fe74b137e766479",
-      "file": "crates/tangle-external/src/kustomize.rs",
-      "message": "implicitly cloning a `String` by calling `to_string` on its dereferenced type"
-    },
-    {
       "rule": "clippy/items_after_statements",
       "key": "a19a70f3d8f07a074aa1b10f0ef36aaf",
       "file": "crates/tangle-core/src/exempt.rs",
@@ -699,7 +692,6 @@
     {
       "rule": "clippy/map_unwrap_or",
       "key": "39525ba92a9eacda77902c4c171063ae",
-      "count": 2,
       "file": "crates/tangle-external/src/kustomize.rs",
       "message": "called `map(<f>).unwrap_or(<a>)` on an `Option` value"
     },
@@ -862,7 +854,7 @@
     {
       "rule": "clippy/missing_errors_doc",
       "key": "dbbc22e4531a9281652c8ce8742c0081",
-      "count": 4,
+      "count": 3,
       "file": "crates/tangle-external/src/catalog.rs",
       "message": "docs for function returning `Result` missing `# Errors` section"
     },
@@ -876,7 +868,7 @@
     {
       "rule": "clippy/missing_errors_doc",
       "key": "2a87b463ac2404958dd1b5179caa6557",
-      "count": 3,
+      "count": 2,
       "file": "crates/tangle-external/src/kustomize.rs",
       "message": "docs for function returning `Result` missing `# Errors` section"
     },
@@ -968,12 +960,6 @@
       "count": 3,
       "file": "crates/tangle-shape/src/select.rs",
       "message": "docs for function returning `Result` missing `# Errors` section"
-    },
-    {
-      "rule": "clippy/missing_panics_doc",
-      "key": "3a533b4689a1cfbb5e8a2478415ed81c",
-      "file": "crates/tangle-external/src/catalog.rs",
-      "message": "docs for function which may panic missing `# Panics` section"
     },
     {
       "rule": "clippy/missing_panics_doc",
@@ -1485,12 +1471,6 @@
     },
     {
       "rule": "clippy/too_many_lines",
-      "key": "26989eefc8ff6c8672720e076a86755f",
-      "file": "crates/tangle-cli/src/main.rs",
-      "message": "this function has too many lines (159/100)"
-    },
-    {
-      "rule": "clippy/too_many_lines",
       "key": "267519a59675d6b2dad8eea9a5ff3f99",
       "file": "crates/tangle-core/src/exempt.rs",
       "message": "this function has too many lines (116/100)"
@@ -1506,18 +1486,6 @@
       "key": "a25568de35750051fbaddcb56d120ddf",
       "file": "crates/tangle-declare/src/lib.rs",
       "message": "this function has too many lines (160/100)"
-    },
-    {
-      "rule": "clippy/too_many_lines",
-      "key": "8c219231f26de0755e4be8e11f627739",
-      "file": "crates/tangle-external/src/kustomize.rs",
-      "message": "this function has too many lines (116/100)"
-    },
-    {
-      "rule": "clippy/too_many_lines",
-      "key": "1a0afcc7cf00823f41106d300ceb058c",
-      "file": "crates/tangle-external/src/outside.rs",
-      "message": "this function has too many lines (130/100)"
     },
     {
       "rule": "clippy/too_many_lines",
@@ -1561,13 +1529,6 @@
       "count": 2,
       "file": "crates/tangle-shape/src/cognitive/score.rs",
       "message": "unused `self` argument"
-    },
-    {
-      "rule": "cognitive-complexity",
-      "key": "34da46cef5330dcd87cf7b7d13ec3116",
-      "metric": 35.0,
-      "file": "crates/tangle-cli/src/main.rs",
-      "message": "`run` has cognitive complexity 35 (max 15): split it or flatten its branches"
     },
     {
       "rule": "cognitive-complexity",
@@ -1620,13 +1581,6 @@
     },
     {
       "rule": "cognitive-complexity",
-      "key": "e7171a8dacaca6d794b2208918fad80f",
-      "metric": 24.0,
-      "file": "crates/tangle-external/src/kustomize.rs",
-      "message": "`render` has cognitive complexity 24 (max 15): split it or flatten its branches"
-    },
-    {
-      "rule": "cognitive-complexity",
       "key": "fa1a7850cac5af74d01e215c37d83043",
       "metric": 17.0,
       "file": "crates/tangle-external/src/kustomize.rs",
@@ -1641,17 +1595,10 @@
     },
     {
       "rule": "cognitive-complexity",
-      "key": "7feafc85e3ce8690e740ec474ea0ea23",
-      "metric": 18.0,
-      "file": "crates/tangle-external/src/outside.rs",
-      "message": "`composite_scripts` has cognitive complexity 18 (max 15): split it or flatten its branches"
-    },
-    {
-      "rule": "cognitive-complexity",
       "key": "88f83cb7e8f68b04ed8566cdfa0f6334",
-      "metric": 27.0,
+      "metric": 20.0,
       "file": "crates/tangle-external/src/outside.rs",
-      "message": "`checkov` has cognitive complexity 27 (max 15): split it or flatten its branches"
+      "message": "`checkov` has cognitive complexity 20 (max 15): split it or flatten its branches"
     },
     {
       "rule": "cognitive-complexity",

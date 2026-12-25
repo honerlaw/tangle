@@ -28,18 +28,20 @@ finding is `<tool>/<check>`, such as `eslint/no-console` or `ruff/F401`.
 | `undeclared-dependency` | unused | off until configured | An npm package imported without being declared |
 | `external-config` | external | error | A lint config file, or a repository install of a tool tangle owns, that disagrees with what tangle runs |
 | `external-coverage` | external | error | A file a linter should cover that reaches no enabled tool |
+| `kustomize/build` | external | error | A detected kustomization that does not build, so the Kubernetes linters did not run |
 | `suppression-uncited` | meta | error | An exemption without `permanent:`, a reason of three or more words, or an existing record it cites |
 | `suppression-unused` | meta | error | An exemption that exempts no finding |
 | `baseline` | meta | error | A baseline entry above what is measured, or a ceiling that differs from its entries' total |
 
-`tangle rules` prints these with their default severities, except `external-config` and
-`external-coverage`, which exist only once a project's linters are assembled.
+`tangle rules` prints these with their default severities, except `external-config`,
+`external-coverage` and `kustomize/build`, which exist only once a project's linters are assembled.
 
 Where each is explained:
 
 - graph: [Import-graph rules](import-graph.md) and [Import bans](import-bans.md);
 - shape: [File shape](file-shape.md);
 - unused: [Unused code](unused-code.md);
+- `kustomize/build`: [Outside linters](../linters/outside.md#kustomize);
 - `external-config` and `external-coverage`: [Native linters](../linters/native.md) and
   [Outside linters](../linters/outside.md);
 - `suppression-uncited` and `suppression-unused`: [Exemptions](../exemptions.md);
@@ -55,7 +57,7 @@ Where each is explained:
 | `unused` | `unused-file`, `unused-export`, `unused-dependency`, `undeclared-dependency` |
 | `shape` | `one-export`, `file-length`, `copied-code`, `cognitive-complexity` |
 | `declarative` | Every `[[checks]]` entry |
-| `external` | Every native and outside linter, with `external-config` and `external-coverage` |
+| `external` | Every native and outside linter, with `external-config`, `external-coverage` and `kustomize/build` |
 
 The meta rules belong to no family. They always run, and judge only the rules that ran.
 
@@ -84,8 +86,9 @@ A linter's findings take exemptions and baseline entries like any other finding.
 | `osv-scanner` | `osv-scanner/<advisory id>` | Dependencies with known advisories, from lockfiles | [Outside linters](../linters/outside.md) |
 | `trufflehog` | `trufflehog/Github` | Secrets in tracked files | [Outside linters](../linters/outside.md) |
 
-`kustomize` is not a linter: `[external.kustomize]` renders the Kubernetes manifests that
-`kube-linter`, `kubeconform` and `checkov` then read.
+`kustomize` is not a linter: it renders the Kubernetes manifests that `kube-linter`,
+`kubeconform` and `checkov` then read. An outside linter tangle detected reports
+`<tool>/not-evaluated` when it cannot evaluate what it was given.
 
 ## Severity
 
@@ -98,7 +101,7 @@ severity = "warning"   # error | warning | note | off
 ```
 
 The other rules take no `[rules.<id>]` section: a section for `baseline`, `suppression-uncited`,
-`suppression-unused`, `external-config` or `external-coverage` is an unknown-rule error. A
+`suppression-unused`, `external-config`, `external-coverage` or `kustomize/build` is an unknown-rule error. A
 declarative check sets `severity` in its own `[[checks]]` entry.
 
 Only error-level findings make `tangle check` exit `1`.

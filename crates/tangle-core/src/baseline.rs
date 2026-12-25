@@ -210,6 +210,22 @@ impl Baseline {
         self
     }
 
+    /// Carry over the entries of `old` that `keep` names, since this run did not measure all of
+    /// what they hold. Where both have a key, the larger holds everything seen.
+    #[must_use]
+    pub fn with_entries_from(mut self, old: &Baseline, keep: &dyn Fn(&str) -> bool) -> Baseline {
+        for k in old.findings.iter().filter(|e| keep(&e.rule_id)) {
+            match self.findings.iter_mut().find(|e| e.fingerprint == k.fingerprint) {
+                Some(new) if new.count >= k.count => {}
+                Some(new) => *new = k.clone(),
+                None => self.findings.push(k.clone()),
+            }
+        }
+        self.findings
+            .sort_by(|a, b| (&a.rule_id, &a.file, &a.fingerprint).cmp(&(&b.rule_id, &b.file, &b.fingerprint)));
+        self
+    }
+
     pub fn load(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path).with_context(|| format!("cannot read baseline {}", path.display()))?;
         Baseline::parse(&text).with_context(|| format!("invalid baseline {}", path.display()))

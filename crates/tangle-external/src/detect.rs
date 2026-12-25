@@ -3,14 +3,35 @@
 //! per project; TypeScript and JavaScript get Biome over every such file and tsc per
 //! `tsconfig.json`. An `[external.<tool>]` section supplies facts and may set the roots
 //! detection would choose; `enabled = false` with a reason citing a record switches a tool off.
+//!
+//! The outside linters are detected too, each from the files it lints ([`OUTSIDE_DETECTED`]).
+//! Detection only adds one: a section for a tool with nothing to lint stays an error. kubeconform
+//! and squawk need a fact only the repository knows, so they are never detected; where they have
+//! something to lint, [`Resolved::missing`] says so.
 
+use crate::{directives, kustomize, outside, squawk};
 use anyhow::{Result, bail};
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use tangle_core::Config;
 
 /// The tools detection enables, in the order a report lists them.
 pub const DETECTED: &[&str] = &["clippy", "rustfmt", "ruff", "ty", "biome", "tsc"];
+
+/// The outside tools detection enables, in the order it looks for them: kustomize first, because
+/// what lints the cluster depends on it.
+pub const OUTSIDE_DETECTED: &[&str] = &[
+    "kustomize",
+    "kube-linter",
+    "actionlint",
+    "zizmor",
+    "shellcheck",
+    "hadolint",
+    "tflint",
+    "checkov",
+    "osv-scanner",
+    "trufflehog",
+];
 
 /// The tools a language gets, by file extension.
 #[must_use]
@@ -39,6 +60,12 @@ pub struct Disabled {
 pub struct Resolved {
     pub config: Config,
     pub disabled: Vec<Disabled>,
+    /// The outside tools that run with no section of their own, each with the first file it was
+    /// detected from.
+    pub detected: BTreeMap<String, PathBuf>,
+    /// The tools that have something to lint but need a fact from the repository first, each with
+    /// the first file they would lint.
+    pub missing: Vec<(&'static str, PathBuf)>,
 }
 
 impl Resolved {
@@ -89,9 +116,76 @@ pub fn resolve(config: &Config, root: &Path, files: &[PathBuf]) -> Result<Resolv
             );
         }
     }
+    let (detected, missing) = outside_tools(&mut external, &off, root, files);
     let mut config = config.clone();
     config.external = external;
-    Ok(Resolved { config, disabled })
+    Ok(Resolved {
+        config,
+        disabled,
+        detected,
+        missing,
+    })
+}
+
+/// Add each outside tool that has a file to lint and neither a section nor a cited switch; and
+/// name the ones that also need a fact.
+fn outside_tools(
+    external: &mut BTreeMap<String, toml::Table>,
+    off: &BTreeSet<&str>,
+    root: &Path,
+    files: &[PathBuf],
+) -> (BTreeMap<String, PathBuf>, Vec<(&'static str, PathBuf)>) {
+    let mut sorted: Vec<&PathBuf> = files.iter().collect();
+    sorted.sort();
+    let first = |pred: &dyn Fn(&Path) -> bool| sorted.iter().find(|f| pred(f)).map(|f| (*f).clone());
+    let mut detected = BTreeMap::new();
+    for tool in OUTSIDE_DETECTED {
+        if external.contains_key(*tool) || off.contains(tool) {
+            continue;
+        }
+        let cluster = external.get("kustomize");
+        let found = first(&|f| match *tool {
+            "kustomize" => kustomize::is_kustomization(f),
+            "kube-linter" => cluster.is_some_and(|t| kustomize::renders(f, t)),
+            "actionlint" => outside::is_workflow_file(f),
+            "zizmor" => outside::is_workflow(root, f),
+            "shellcheck" => outside::has_shell(root, f),
+            "hadolint" => directives::is_dockerfile(f),
+            "tflint" => outside::is_terraform(f),
+            "checkov" => {
+                outside::is_terraform(f)
+                    || directives::is_dockerfile(f)
+                    || outside::is_workflow_file(f)
+                    || cluster.is_some_and(|t| kustomize::renders(f, t))
+            }
+            "osv-scanner" => outside::is_lockfile(f),
+            "trufflehog" => root.join(f).is_file(),
+            _ => false,
+        });
+        if let Some(file) = found {
+            let mut table = toml::Table::new();
+            if *tool == "checkov" {
+                // Terraform of only variables, or of resource types checkov has no check for, is
+                // ordinary; checkov still fails on Terraform it cannot parse.
+                table.insert("may-evaluate-nothing".into(), vec!["terraform".to_string()].into());
+            }
+            external.insert((*tool).to_string(), table);
+            detected.insert((*tool).to_string(), file);
+        }
+    }
+    let cluster = external.get("kustomize");
+    let missing = [
+        (
+            "kubeconform",
+            first(&|f| cluster.is_some_and(|t| kustomize::renders(f, t))),
+        ),
+        ("squawk", first(&squawk::is_migration)),
+    ]
+    .into_iter()
+    .filter(|(tool, _)| !external.contains_key(*tool) && !off.contains(tool))
+    .filter_map(|(tool, file)| Some((tool, file?)))
+    .collect();
+    (detected, missing)
 }
 
 /// Take the `enabled` and `reason` keys out of every section, returning each tool
@@ -556,10 +650,120 @@ reason = "later"
     }
 
     #[test]
-    fn nothing_is_detected_without_source_files() {
+    fn no_language_linter_is_detected_without_source_files() {
         let (dir, files) = tree("none", &[("README.md", ""), ("tsconfig.json", "{}")]);
         let r = resolve(&Config::default(), &dir, &files).unwrap();
-        assert!(r.config.external.is_empty());
+        // trufflehog reads every file.
+        assert_eq!(r.config.external.keys().collect::<Vec<_>>(), ["trufflehog"]);
+        assert_eq!(r.missing.len(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// The outside tools detected for one file, trufflehog aside, and the tools that need a fact.
+    fn outside_of(name: &str, file: &str, text: &str) -> (Vec<String>, Vec<&'static str>) {
+        let (dir, files) = tree(name, &[(file, text)]);
+        let r = resolve(&Config::default(), &dir, &files).unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+        for (tool, first) in &r.detected {
+            assert_eq!(first, Path::new(file), "{tool}");
+            assert!(r.config.external.contains_key(tool));
+        }
+        (
+            r.detected.into_keys().filter(|t| t != "trufflehog").collect(),
+            r.missing.into_iter().map(|(t, _)| t).collect(),
+        )
+    }
+
+    #[test]
+    fn an_outside_tool_is_detected_from_the_files_it_lints() {
+        let composite = "runs:\n  using: composite\n  steps:\n    - run: ls\n      shell: bash\n";
+        let cases: &[(&str, &str, &[&str], &[&str])] = &[
+            (
+                ".github/workflows/ci.yml",
+                "on: push\n",
+                &["actionlint", "checkov", "zizmor"],
+                &[],
+            ),
+            (".github/workflows/README.md", "", &[], &[]),
+            ("a/action.yml", composite, &["shellcheck", "zizmor"], &[]),
+            ("a/action.yml", "runs:\n  using: node20\n", &["zizmor"], &[]),
+            // Unreadable, so shellcheck says so.
+            (
+                "a/action.yml",
+                "runs:\n  - : {{ x }\n bad\n",
+                &["shellcheck", "zizmor"],
+                &[],
+            ),
+            // Some other tool's action.yml.
+            ("config/action.yml", "name: x\n", &[], &[]),
+            ("bin/run", "#!/usr/bin/env bash\n", &["shellcheck"], &[]),
+            ("bin/notes", "text\n", &[], &[]),
+            ("app/Dockerfile.dev", "", &["checkov", "hadolint"], &[]),
+            ("app/Dockerfile.dockerignore", "", &[], &[]),
+            ("docs/Dockerfile.md", "", &[], &[]),
+            ("src/DockerfileParser.java", "", &[], &[]),
+            ("app/Dockerfile-api", "", &["checkov", "hadolint"], &[]),
+            ("infra/main.tf", "", &["checkov", "tflint"], &[]),
+            ("web/package-lock.json", "{}", &["osv-scanner"], &[]),
+            (
+                "k8s/kustomization.yaml",
+                "",
+                &["checkov", "kube-linter", "kustomize"],
+                &["kubeconform"],
+            ),
+            ("db/migrations/0001.sql", "", &[], &["squawk"]),
+            ("db/seed.sql", "", &[], &[]),
+        ];
+        for (i, (file, text, detected, missing)) in cases.iter().enumerate() {
+            let (d, m) = outside_of(&format!("outside-{i}"), file, text);
+            assert_eq!(
+                (d.as_slice(), m.as_slice()),
+                (to_strings(detected).as_slice(), *missing),
+                "{file}"
+            );
+        }
+    }
+
+    fn to_strings(s: &[&str]) -> Vec<String> {
+        s.iter().map(|s| (*s).to_string()).collect()
+    }
+
+    #[test]
+    fn a_section_is_left_as_written_and_a_cited_switch_takes_what_depends_on_it() {
+        let (dir, files) = tree(
+            "outside-sections",
+            &[
+                ("records/off.md", "# off\n"),
+                ("k8s/kustomization.yaml", ""),
+                ("infra/main.tf", ""),
+                ("db/migrations/0001.sql", ""),
+            ],
+        );
+        let read = |text: &str| {
+            let config: Config = toml::from_str(&format!("records = [\"records/\"]\n{text}")).unwrap();
+            resolve(&config, &dir, &files).unwrap()
+        };
+        let r = read("[external.checkov]\n[external.kubeconform]\nkubernetes-version = \"1.36.0\"\n");
+        assert!(r.config.external["checkov"].is_empty() && !r.detected.contains_key("checkov"));
+        assert_eq!(r.missing, [("squawk", PathBuf::from("db/migrations/0001.sql"))]);
+        // Detected, checkov accepts Terraform it has no check for.
+        assert!(read("").config.external["checkov"].contains_key("may-evaluate-nothing"));
+
+        let off = |tool: &str| {
+            format!(
+                "[external.{tool}]\nenabled = false\nreason = \"the platform team checks this elsewhere (records/off.md)\"\n"
+            )
+        };
+        let r = read(&format!("{}{}", off("kustomize"), off("squawk")));
+        assert!(r.missing.is_empty(), "{:?}", r.missing);
+        assert_eq!(
+            r.detected.keys().collect::<Vec<_>>(),
+            ["checkov", "tflint", "trufflehog"],
+            "nothing reads a cluster nobody renders"
+        );
+        // Kustomizations outside `under` are not rendered.
+        let r = read("[external.kustomize]\nunder = [\"deploy\"]\n");
+        assert!(!r.detected.contains_key("kube-linter") && r.missing.len() == 1, "{r:?}");
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

@@ -1,5 +1,5 @@
-//! Language detection: with no `[external]` section, tangle runs each language's linters on what
-//! it finds; `enabled = false` turns one off only with a reason citing a record; a source file no
+//! Language detection: with no section for them, tangle runs each language's linters on what
+//! it finds (the outside linters are in `detect_outside.rs`); `enabled = false` turns one off only with a reason citing a record; a source file no
 //! tool covers is an `external-coverage` finding; and `--only` without `external` (how Qlty runs
 //! tangle) detects nothing.
 //!
@@ -15,16 +15,28 @@ fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     let _ = std::fs::remove_dir_all(&dir);
     // What the tools write is not the repository's.
-    write(&dir, &[(".gitignore", "target/\nnode_modules/\nCargo.lock\n")]);
+    write(
+        &dir,
+        &[
+            (".gitignore", "target/\nnode_modules/\nCargo.lock\n"),
+            (".minerva/knowledge/no-trufflehog.md", "# No secrets here\n"),
+            ("tangle.toml", ""),
+        ],
+    );
     write(&dir, files);
     dir
 }
 
+/// trufflehog is detected from any file, and these tests must not fetch it.
+const NO_TRUFFLEHOG: &str = "\n[external.trufflehog]\nenabled = false\nreason = \"these fixtures hold no secret to look for (.minerva/knowledge/no-trufflehog.md)\"\n";
+
+/// Write each file; `tangle.toml` also switches trufflehog off.
 fn write(dir: &Path, files: &[(&str, &str)]) {
     for (path, text) in files {
         let p = dir.join(path);
         std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-        std::fs::write(p, text).unwrap();
+        let more = if *path == "tangle.toml" { NO_TRUFFLEHOG } else { "" };
+        std::fs::write(p, format!("{text}{more}")).unwrap();
     }
 }
 
@@ -258,43 +270,5 @@ fn every_member_of_a_workspace_that_is_also_a_package_is_linted() {
     assert!(
         found.contains(&("clippy/cast_possible_truncation".into(), "crates/m/src/lib.rs".into())),
         "{found:#?}"
-    );
-}
-
-#[test]
-fn a_repository_without_an_external_section_is_judged_on_its_source_files_only() {
-    if !cargo_has_clippy_and_fmt() {
-        return;
-    }
-    let mut files = CRATE.to_vec();
-    files.push(("Dockerfile", "FROM scratch\n"));
-    let dir = project("detect-outside-coverage", &files);
-    let (found, _, stderr) = check(&dir, &[], None);
-    assert!(
-        !found.iter().any(|(r, _)| r == "external-coverage"),
-        "{found:#?}\n{stderr}"
-    );
-
-    // With a section, the Dockerfile needs a tool; a cited switch accounts for it.
-    write(&dir, &[("tangle.toml", "[external.rustfmt.style]\nmax_width = 100\n")]);
-    let (found, _, _) = check(&dir, &[], None);
-    assert!(
-        found.contains(&("external-coverage".into(), "Dockerfile".into())),
-        "{found:#?}"
-    );
-    write(
-        &dir,
-        &[
-            (".minerva/knowledge/no-docker.md", "# The image is linted upstream\n"),
-            (
-                "tangle.toml",
-                "[external.hadolint]\nenabled = false\nreason = \"the image is linted where it is built (.minerva/knowledge/no-docker.md)\"\n",
-            ),
-        ],
-    );
-    let (found, _, stderr) = check(&dir, &[], None);
-    assert!(
-        !found.iter().any(|(r, _)| r == "external-coverage"),
-        "{found:#?}\n{stderr}"
     );
 }

@@ -34,10 +34,12 @@ can still read a file that `exclude` drops.
 
   This step is not a full validation of the config. Other mistakes are reported by
   whichever step reads the value.
-- [Language detection](linters/native.md#detection) is applied here: a native linter that
-  detection finds something to lint for is added even when no section names it, unless its
+- [Language detection](linters/native.md#detection) is applied here, for native and
+  [outside](linters/outside.md#detection) linters: one that detection finds something to lint
+  for is added even when no section names it, unless its
   section switches it off with `enabled = false` and a cited reason. ESLint is never detected:
-  it is added only when `[external.eslint]` exists.
+  it is added only when `[external.eslint]` exists. `kubeconform` and `squawk` need a fact, so
+  they too are added only by their section.
 
 ### 3. Apply `--only`
 
@@ -85,6 +87,9 @@ Three things to know about this step:
 - **The linters' jobs run in one pool**, `--jobs` wide, largest first. While the jobs are
   planned, a catalog tool that is not yet in tangle's cache is fetched and verified against the
   catalog before it runs. See [Outside linters](linters/outside.md).
+- **A detected outside linter that fails on its input is a finding**, `<tool>/not-evaluated`,
+  and a detected kustomization that does not build is a `kustomize/build` finding; the other
+  linters still run. With a section for the tool, the same failure ends the run.
 - **Some config mistakes are found only now**, when the rule, check or tool that reads the
   value runs: an option value of the wrong type in a `[rules.<id>]` section, a `files` check's
   globs, the floors of a check that is not turned off, rustfmt's style keys and clippy's
@@ -111,7 +116,8 @@ See [Exemptions](exemptions.md).
 
 - The baseline is `--baseline FILE`, else `tangle-baseline.json` at the project root when it
   exists. `--no-baseline` skips this step.
-- Only the entries of rules that ran are held.
+- Only the entries of rules that ran are held. Neither an entry nor an exemption is called stale
+  or unused when the linter it belongs to could not evaluate its input.
 - Findings the baseline accepts are removed. What is left is **new** or **worsened**.
 - Under the exact ratchet, an entry above what is measured is **stale** and becomes a
   `baseline` finding.
@@ -212,7 +218,8 @@ guarantee.
   fetches nothing. A tool that `TANGLE_TOOL_<NAME>` points at is not fetched: tangle checks
   only that it reports the pinned version.
 - **osv-scanner** queries the OSV service with the package names and versions in the
-  repository's lockfiles.
+  repository's lockfiles. It runs whenever the repository has a lockfile it reads, unless
+  [switched off](linters/outside.md#switching-one-off).
 - **kubeconform** downloads Kubernetes schemas from its default schema location and caches
   them under tangle's cache.
 - **clippy** runs cargo without `--offline`, so cargo may download crates, and the build
@@ -232,7 +239,8 @@ script), may use the network in ways tangle does not control.
 - `tangle baseline` runs steps 1 to 6 and writes the findings to the baseline file instead of
   reporting them. With `--lower` it compares them with the existing baseline, lowers or drops
   entries and lowers the matching `[baseline.ceiling]` values, and exits `1` while new or
-  worsened findings remain.
+  worsened findings remain. Without `--lower` it writes nothing and exits `2` when a detected
+  linter could not evaluate its input.
 - `tangle metrics` and `tangle graph` run step 1 and build the import graph, then print its
   metrics or the graph itself.
 - `tangle sync` runs step 1, assembles the linters as step 2 does and writes config files.

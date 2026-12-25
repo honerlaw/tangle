@@ -1,7 +1,7 @@
 # Proposal: detect-outside-linters
 
 **Date**: 2026-12-25
-**Status**: Draft
+**Status**: Shipped (2026-12-25)
 
 ## Goal
 `tangle check` runs every outside linter whose input files it finds, with no `[external.<tool>]` section, as it has done for the
@@ -18,7 +18,7 @@ that they went unlinted. The file predicates, pinned downloads and coverage rule
    names it reads), trufflehog (any file), kustomize (a kustomization file), kube-linter (when kustomize runs). Predicates are shared with the
    planners, not copied. Detection only adds: an explicit section with nothing to lint stays the run error it is today.
 2. **Predicates tightened**, for detected and configured tools alike, because they were written for opt-in use:
-   `Dockerfile*.dockerignore` is not a Dockerfile; an `action.yml` is an action only when it has a top-level `runs:` key; checkov's
+   `Dockerfile*.dockerignore`, prose (`Dockerfile.md`) and `DockerfileParser.java` are not Dockerfiles; an `action.yml` is an action only when it has a top-level `runs` key (parsed; read by line when it does not parse); checkov's
    `github_actions` is chosen by the workflow predicate, not by any file under `.github/workflows`.
 3. **Input a tool legitimately has nothing to say about is clean**, for detected and configured tools alike unless stated:
    - osv-scanner exit 128 with "No package sources found" (a lockfile with no packages). A malformed lockfile and no network both exit 127.
@@ -38,8 +38,8 @@ that they went unlinted. The file predicates, pinned downloads and coverage rule
    run errors even when detected: a tool that cannot be fetched, verified or started (checkov without `uv`), and osv-scanner failing to reach osv.dev
    (exit 127 whose stderr names `vulnmatch/osvdev`; any other 127, such as a malformed lockfile, is an input failure).
 5. **Kustomize that cannot build (user's decision).** When kustomize is detected, each kustomization that cannot be parsed, and each root that
-   cannot be built or whose render or CRDs cannot be parsed, is one `kustomize/build` finding on that file with kustomize's error, naming `under`,
-   `exclude`, a cited exemption and a cited `enabled = false`. For that run kube-linter, kubeconform, checkov's kubernetes framework and the
+   cannot be built or whose render or CRDs cannot be parsed, is one `kustomize/build` finding on that file with kustomize's error, naming `under`
+   and `exclude`, and saying that an exemption or a cited `enabled = false` leaves the Kubernetes linters off. For that run kube-linter, kubeconform, checkov's kubernetes framework and the
    orphan-manifest check are skipped, since a partial render gives false findings; the finding says so. checkov's other frameworks and all other
    linters run. The finding is reported whenever something selected needed the render, whatever `--only` names. With an explicit
    `[external.kustomize]` it stays a run error.
@@ -47,9 +47,9 @@ that they went unlinted. The file predicates, pinned downloads and coverage rule
    **Checks that did not run are not judged.** A `not-evaluated` or `kustomize/build` finding carries the rule-id prefixes it left unchecked: the
    tool's family, or `kube-linter/`, `kubeconform/`, `checkov/CKV_K8S_`, `checkov/CKV2_K8S_` and `external-coverage`. They are collected before
    exemptions are applied. Under such a prefix an exemption that matched nothing is not unused, and a baseline entry is neither stale, lowered nor held
-   to a ceiling. `tangle baseline` keeps the existing entries (the old entry wins for a shared key) and refuses to write (exit 2) while an unexempted
+   to a ceiling. `tangle baseline` keeps the existing entries (the larger wins for a shared key, so new debt can be accepted while a failure is exempted) and refuses to write (exit 2) while an unexempted
    finding of either kind exists. `--lower` leaves those entries alone and reports the finding. (All of `external-coverage` goes unjudged, because its
-   findings share one rule id.)
+   findings share one rule id.) When the finding is exempted, the summary line says what was not fully checked.
 6. **Missing facts.** kubeconform needs `kubernetes-version`, squawk needs `assume-in-transaction`; neither is guessed. When its input exists
    (kustomize runs; an .sql file matches squawk's default glob `**/migrations/**/*.sql`) and the tool has neither a section nor a cited switch,
    `external-coverage` reports ONE finding per tool, on the first such file, naming the key to set or how to cite the tool off (squawk: "if these
@@ -73,28 +73,28 @@ that they went unlinted. The file predicates, pinned downloads and coverage rule
 13. One PR titled `feat!:`; semantic-release cuts 4.0.0 to GitHub, npm and PyPI. The PR body and final report state the osv.dev disclosure.
 
 ## Success criteria
-- [ ] With no tangle.toml, a fixture with a bad workflow, composite action, script, Dockerfile, .tf, lockfile, token and kustomization gets a finding
+- [x] With no tangle.toml, a fixture with a bad workflow, composite action, script, Dockerfile, .tf, lockfile, token and kustomization gets a finding
       from each of actionlint, zizmor, shellcheck, hadolint, tflint, checkov, kube-linter, osv-scanner and trufflehog (TANGLE_FETCH_TESTS=1, in CI).
-- [ ] That fixture gets exactly one external-coverage finding for kubeconform and, with a migration, one for squawk; each goes away when the
+- [x] That fixture gets exactly one external-coverage finding for kubeconform and, with a migration, one for squawk; each goes away when the
       section supplies the fact or cites the tool off. The squawk one appears even when nothing else is enabled.
-- [ ] Unit tests: each tool is detected only when its input exists; a cited switch removes it (kustomize's also removes its consumers); an explicit
+- [x] Unit tests: each tool is detected only when its input exists; a cited switch removes it (kustomize's also removes its consumers); an explicit
       section is left as written.
-- [ ] No run error, and no finding about being unable to evaluate, from: a dependency-free npm lock, variables-only Terraform, kustomize roots
+- [x] No run error, and no finding about being unable to evaluate, from: a dependency-free npm lock, variables-only Terraform, kustomize roots
       holding only a custom resource / only a CRD / only a Namespace / nothing, `Dockerfile.dockerignore`, and a non-Actions `config/action.yml`.
-- [ ] A detected tool whose job fails yields one `<tool>/not-evaluated` finding while other linters' findings are still reported; the same input under an
+- [x] A detected tool whose job fails yields one `<tool>/not-evaluated` finding while other linters' findings are still reported; the same input under an
       explicit section exits 2.
-- [ ] A detected kustomization that cannot be built is one `kustomize/build` finding, also under `--only kube-linter`; no Kubernetes linter finding or orphan
+- [x] A detected kustomization that cannot be built is one `kustomize/build` finding, also under `--only kube-linter`; no Kubernetes linter finding or orphan
       finding appears; other linters' findings do; an explicit `[external.kustomize]` exits 2.
-- [ ] `check --only graph,unused,shape,declarative` fetches and runs nothing external.
-- [ ] Without TANGLE_FETCH_TESTS, no test except `tangle_checks_itself_clean` fetches an outside tool; that one runs this repository's own gate, fetches
+- [x] `check --only graph,unused,shape,declarative` fetches and runs nothing external.
+- [x] Without TANGLE_FETCH_TESTS, no test except `tangle_checks_itself_clean` fetches an outside tool; that one runs this repository's own gate, fetches
       them today, and additionally needs checkov, hence uv, which CI installs.
-- [ ] tangle.toml has no empty [external.<tool>] section and `tangle check .` on this repository exits 0.
-- [ ] README and docs/src describe the detection and carry "Upgrading to 4.0".
-- [ ] With an unbuildable detected kustomization, existing kube-linter and CKV_K8S exemptions and baseline entries give no unused or stale finding; `baseline --lower`
+- [x] tangle.toml has no empty [external.<tool>] section and `tangle check .` on this repository exits 0.
+- [x] README and docs/src describe the detection and carry "Upgrading to 4.0".
+- [x] With an unbuildable detected kustomization, existing kube-linter and CKV_K8S exemptions and baseline entries give no unused or stale finding; `baseline --lower`
       leaves the entries; plain `baseline` exits 2 and leaves the file unchanged; a CKV_DOCKER exemption that matches nothing is still reported unused.
-- [ ] A detected shellcheck beside an action.yml that has `runs:` and does not parse gives one `shellcheck/not-evaluated` finding,
+- [x] A detected shellcheck beside an action.yml that has `runs:` and does not parse gives one `shellcheck/not-evaluated` finding,
       not exit 2, and the scripts elsewhere are still linted.
-- [ ] Unit tests: osv-scanner's no-network stderr is a run error when detected; its malformed-lockfile stderr is a `not-evaluated` finding.
+- [x] Unit tests: osv-scanner's no-network stderr is a run error when detected; its malformed-lockfile stderr is a `not-evaluated` finding.
 
 ## Open Questions
 None.

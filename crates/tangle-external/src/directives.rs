@@ -110,11 +110,16 @@ fn any_file(_: &Path) -> bool {
 /// `Dockerfile`, `Dockerfile.api`, `api.Dockerfile`.
 pub fn is_dockerfile(rel: &Path) -> bool {
     let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    // BuildKit reads `<Dockerfile>.dockerignore` beside each Dockerfile.
-    if name.ends_with(".dockerignore") {
+    // BuildKit reads `<Dockerfile>.dockerignore` beside each Dockerfile; the others are prose.
+    if [".dockerignore", ".md", ".mdx", ".rst", ".adoc", ".txt"]
+        .iter()
+        .any(|e| name.ends_with(e))
+    {
         return false;
     }
-    name.starts_with("Dockerfile") || name.ends_with(".Dockerfile") || name.ends_with(".dockerfile")
+    // `DockerfileParser.java` is not one.
+    let named = |rest: &str| !rest.starts_with(char::is_alphabetic);
+    name.strip_prefix("Dockerfile").is_some_and(named) || name.ends_with(".Dockerfile") || name.ends_with(".dockerfile")
 }
 
 const SH: &[&str] = &["sh", "bash", "yml", "yaml"];

@@ -666,8 +666,8 @@ fn build_finding(broken: &kustomize::Broken) -> Finding {
         &broken.kustomization,
         format!(
             "{:#}. The Kubernetes linters did not run: what is missing from the cluster would show up as findings about \
-             the rest. Fix it, leave it out with `[external.kustomize] under` or `exclude`, exempt it with a cited reason, \
-             or switch kustomize off with `enabled = false` and a cited reason",
+             the rest. Fix it, or leave it out with `[external.kustomize] under` or `exclude`, and they run again. \
+             Exempting this finding, or switching kustomize off, each with a cited reason, leaves them off",
             broken.error
         ),
     );

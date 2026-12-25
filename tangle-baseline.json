@@ -1532,13 +1532,6 @@
     },
     {
       "rule": "cognitive-complexity",
-      "key": "34da46cef5330dcd87cf7b7d13ec3116",
-      "metric": 17.0,
-      "file": "crates/tangle-cli/src/main.rs",
-      "message": "`run` has cognitive complexity 17 (max 15): split it or flatten its branches"
-    },
-    {
-      "rule": "cognitive-complexity",
       "key": "9b98cd55bd696f57349fa705c4c036d6",
       "metric": 20.0,
       "file": "crates/tangle-cli/src/tools.rs",
@@ -1603,9 +1596,9 @@
     {
       "rule": "cognitive-complexity",
       "key": "88f83cb7e8f68b04ed8566cdfa0f6334",
-      "metric": 21.0,
+      "metric": 20.0,
       "file": "crates/tangle-external/src/outside.rs",
-      "message": "`checkov` has cognitive complexity 21 (max 15): split it or flatten its branches"
+      "message": "`checkov` has cognitive complexity 20 (max 15): split it or flatten its branches"
     },
     {
       "rule": "cognitive-complexity",

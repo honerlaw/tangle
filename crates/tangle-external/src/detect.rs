@@ -700,6 +700,9 @@ reason = "later"
             ("bin/notes", "text\n", &[], &[]),
             ("app/Dockerfile.dev", "", &["checkov", "hadolint"], &[]),
             ("app/Dockerfile.dockerignore", "", &[], &[]),
+            ("docs/Dockerfile.md", "", &[], &[]),
+            ("src/DockerfileParser.java", "", &[], &[]),
+            ("app/Dockerfile-api", "", &["checkov", "hadolint"], &[]),
             ("infra/main.tf", "", &["checkov", "tflint"], &[]),
             ("web/package-lock.json", "{}", &["osv-scanner"], &[]),
             (

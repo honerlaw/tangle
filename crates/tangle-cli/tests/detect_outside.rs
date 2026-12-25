@@ -170,6 +170,73 @@ fn an_action_that_does_not_parse_leaves_the_scripts_linted() {
 }
 
 #[test]
+fn an_action_is_read_whatever_its_encoding_or_layout() {
+    let block = "using: composite\n  steps:\n    - run: echo $1\n      shell: bash\n";
+    let flow = "{name: x, runs: {using: composite, steps: [{run: 'echo $1', shell: bash}]}}\n";
+    let mut latin = b"# caf\xe9\nruns:\n  ".to_vec();
+    latin.extend(block.as_bytes());
+    for (name, bytes) in [
+        ("bom", format!("\u{feff}runs:\n  {block}").into_bytes()),
+        ("flow", flow.as_bytes().to_vec()),
+        ("latin", latin),
+    ] {
+        let f = Fixture::new(&format!("outside-action-{name}"), &[]);
+        std::fs::write(f.repo().join("action.yml"), bytes).unwrap();
+        let (found, _) = f.found(&["--no-baseline", "--only", "shellcheck"]);
+        assert_eq!(found, ["shellcheck/SC2086 action.yml"], "{name}");
+    }
+}
+
+#[test]
+fn an_exempted_failure_lets_new_debt_in_and_still_needs_a_citation() {
+    let f = Fixture::new(
+        "outside-exempted",
+        &[
+            ("a/action.yml", "runs:\n  using: composite\n  steps: [{{ x }\n"),
+            ("run.sh", "#!/bin/sh\necho $1\n"),
+        ],
+    );
+    let exempt = |reason: &str| {
+        format!(
+            "[external.zizmor]\nenabled = false\nreason = \"no security audit of this fixture (.minerva/knowledge/why.md)\"\n[[exemptions]]\nrule = \"shellcheck/not-evaluated\"\npath = \"a/**\"\nreason = \"{reason}\"\n"
+        )
+    };
+    f.write(&[("tangle.toml", &exempt("todo"))]);
+    let (found, _) = f.found(&["--no-baseline", "--only", "shellcheck"]);
+    assert_eq!(
+        found,
+        [
+            "shellcheck/SC2086 run.sh",
+            "shellcheck/not-evaluated a/action.yml",
+            "suppression-uncited tangle.toml"
+        ]
+    );
+
+    f.write(&[(
+        "tangle.toml",
+        &exempt("permanent: a template, not an action (.minerva/knowledge/why.md)"),
+    )]);
+    let (code, text) = f.run(&["baseline"]);
+    assert_eq!(code, Some(0), "{text}");
+    // A second script's finding, and a second finding under the first one's key.
+    let twice = STAND_INS.iter().find(|(t, _)| *t == "shellcheck").unwrap().1.replace(
+        "\\\"message\\\":\\\"quote it\\\"}]",
+        "\\\"message\\\":\\\"quote it\\\"},{\\\"file\\\":\\\"$f\\\",\\\"line\\\":1,\\\"column\\\":2,\\\"code\\\":2086,\\\"message\\\":\\\"quote it\\\"}]",
+    );
+    let bin = f.root.join("bin/shellcheck");
+    let script = std::fs::read_to_string(&bin).unwrap();
+    let old = STAND_INS.iter().find(|(t, _)| *t == "shellcheck").unwrap().1;
+    assert_ne!(old, twice);
+    std::fs::write(&bin, script.replace(old, &twice)).unwrap();
+    let (found, code) = f.found(&["--only", "shellcheck"]);
+    assert_eq!((found.is_empty(), code), (false, Some(1)));
+    let (code, text) = f.run(&["baseline"]);
+    assert_eq!(code, Some(0), "{text}");
+    let (found, code) = f.found(&["--only", "shellcheck"]);
+    assert_eq!((found.len(), code), (0, Some(0)), "{found:?}");
+}
+
+#[test]
 fn a_tool_that_cannot_start_ends_the_run() {
     let f = Fixture::new("outside-unavailable", &[("Dockerfile", "FROM scratch\n")]);
     let out = f
@@ -299,6 +366,11 @@ fn what_did_not_run_keeps_its_exemptions_and_baseline() {
     assert!(read().contains("0123") && read().contains("4567"), "{}", read());
     let (found, code) = f.found(&[]);
     assert_eq!((found.len(), code), (0, Some(0)), "{found:?}");
+    let (_, text) = f.run(&["check", "."]);
+    assert!(
+        text.contains("not fully checked: ") && text.contains("kube-linter"),
+        "{text}"
+    );
 
     // Once the cluster builds again, both are judged.
     std::fs::remove_dir_all(f.repo().join("chart")).unwrap();

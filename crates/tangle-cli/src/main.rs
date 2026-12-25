@@ -180,10 +180,7 @@ fn run(cli: Cli) -> Result<ExitCode> {
             )?;
             let default = || Some(run.ws.root().join(baseline::DEFAULT_FILE)).filter(|p| p.is_file() && !no_baseline);
             let baseline_path = baseline_path.or_else(default);
-            let mut summary = Vec::new();
-            if run.exempted > 0 {
-                summary.push(format!("{} findings exempted permanently", run.exempted));
-            }
+            let mut summary = run.summary();
             let findings = match &baseline_path {
                 Some(p) => held(&run, p, &mut summary)?,
                 None => run.findings.clone(),
@@ -270,6 +267,20 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
+    /// What the summary line says before the baseline: what was exempted, and what that hides.
+    fn summary(&self) -> Vec<String> {
+        let mut summary = Vec::new();
+        if self.exempted > 0 {
+            summary.push(format!("{} findings exempted permanently", self.exempted));
+        }
+        let unchecked: Vec<&str> = self.unjudged.iter().map(|p| p.trim_end_matches('/')).collect();
+        if self.incomplete.is_empty() && !unchecked.is_empty() {
+            // The finding that says so is exempted: a clean result must not hide it.
+            summary.push(format!("not fully checked: {}", unchecked.join(", ")));
+        }
+        summary
+    }
+
     fn selected(&self, id: &str) -> bool {
         covered(&self.infos, id)
     }
@@ -528,8 +539,14 @@ fn check<'a>(
     let left = |findings: &[Finding]| -> Vec<String> { rule_refs.iter().flat_map(|r| r.unjudged(findings)).collect() };
     let unjudged = left(&findings);
     let every: Vec<RuleInfo> = all_infos.iter().map(|(_, i)| *i).collect();
-    let ran = |id: &str| is_selected(id) && !left_unchecked(&unjudged, id);
-    let outcome = exempt::apply(ws.project(), findings, &|id| covered(&every, id), &ran)?;
+    let complete = |id: &str| is_selected(id) && !left_unchecked(&unjudged, id);
+    let outcome = exempt::apply(
+        ws.project(),
+        findings,
+        &|id| covered(&every, id),
+        &is_selected,
+        &complete,
+    )?;
     let mut findings = outcome.kept;
     let incomplete: Vec<Finding> = findings
         .iter()

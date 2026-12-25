@@ -80,8 +80,9 @@ run are neither accepted nor reported stale.
 
 When a detected outside linter cannot evaluate its input (a `<tool>/not-evaluated` or
 `kustomize/build` finding), that linter's entries are neither stale nor dropped by `--lower`.
-`tangle baseline` writes nothing and exits `2` until the finding is fixed or exempted, because
-the file would otherwise lose what was not measured.
+`tangle baseline` writes nothing and exits `2` until the finding is fixed or exempted. While it is
+exempted, `tangle baseline` accepts new findings of that linter but never lowers its entries, and
+`tangle check` does not call them stale.
 
 ## Formatting
 

@@ -210,14 +210,17 @@ impl Baseline {
         self
     }
 
-    /// Carry over the entries of `old` that `keep` names, each in place of a new one with its
-    /// key: this run did not measure all of what they hold.
+    /// Carry over the entries of `old` that `keep` names, since this run did not measure all of
+    /// what they hold. Where both have a key, the larger holds everything seen.
     #[must_use]
     pub fn with_entries_from(mut self, old: &Baseline, keep: &dyn Fn(&str) -> bool) -> Baseline {
-        let kept: Vec<&Entry> = old.findings.iter().filter(|e| keep(&e.rule_id)).collect();
-        self.findings
-            .retain(|e| !kept.iter().any(|k| k.fingerprint == e.fingerprint));
-        self.findings.extend(kept.into_iter().cloned());
+        for k in old.findings.iter().filter(|e| keep(&e.rule_id)) {
+            match self.findings.iter_mut().find(|e| e.fingerprint == k.fingerprint) {
+                Some(new) if new.count >= k.count => {}
+                Some(new) => *new = k.clone(),
+                None => self.findings.push(k.clone()),
+            }
+        }
         self.findings
             .sort_by(|a, b| (&a.rule_id, &a.file, &a.fingerprint).cmp(&(&b.rule_id, &b.file, &b.fingerprint)));
         self

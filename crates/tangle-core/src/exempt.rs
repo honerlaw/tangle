@@ -90,12 +90,14 @@ struct Inline {
 }
 
 /// Accept the findings permanent exemptions cover. `known` says whether a rule id exists; `ran` says
-/// whether a rule ran this time (an exemption for a rule that did not run is never unused).
+/// whether a rule ran this time (an exemption for a rule that did not run is not judged), and
+/// `complete` whether it checked everything (else an exemption is never unused).
 pub fn apply(
     project: &Project,
     findings: Vec<Finding>,
     known: &dyn Fn(&str) -> bool,
     ran: &dyn Fn(&str) -> bool,
+    complete: &dyn Fn(&str) -> bool,
 ) -> Result<Outcome> {
     let records = project.config.record_prefixes();
     let mut out = Outcome::default();
@@ -186,7 +188,7 @@ pub fn apply(
         out.kept.push(f);
     }
 
-    for e in entries.iter().filter(|e| e.valid && !e.used && ran(&e.rule)) {
+    for e in entries.iter().filter(|e| e.valid && !e.used && complete(&e.rule)) {
         out.problems.push(problem_finding(
             &UNUSED,
             &e.site,
@@ -198,7 +200,7 @@ pub fn apply(
         ));
     }
     for (i, d) in inline.iter().enumerate() {
-        if inline_valid[i] && !inline_used[i] && d.directive.rules.iter().all(|r| ran(r)) {
+        if inline_valid[i] && !inline_used[i] && d.directive.rules.iter().all(|r| complete(r)) {
             out.problems.push(problem_finding(
                 &UNUSED,
                 &Site {

@@ -796,8 +796,8 @@ not.
 A detected kustomization that does not build (a Helm chart, a template, a remote base that is
 gone) is one `kustomize/build` finding. The linters that read the cluster (`kube-linter`,
 `kubeconform` and checkov's Kubernetes checks) are then skipped for that run, and every other
-linter still runs. Fix it, `exclude` it, or exempt it with a cited reason; only excluding it
-or fixing it brings the Kubernetes linters back. With an `[external.kustomize]` section, a
+linter still runs. Fixing it or leaving it out with `exclude` brings them back. Exempting the
+finding with a cited reason does not: the summary then says what was not fully checked. With an `[external.kustomize]` section, a
 kustomization that does not build ends the run.
 
 While either finding stands, that linter's baseline entries and exemptions are not called stale

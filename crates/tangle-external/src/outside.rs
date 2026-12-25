@@ -148,12 +148,25 @@ pub fn is_action(root: &Path, rel: &Path) -> bool {
     matches!(
         rel.file_name().and_then(|n| n.to_str()),
         Some("action.yml" | "action.yaml")
-    ) && std::fs::read_to_string(root.join(rel)).is_ok_and(|t| has_runs(&t))
+    ) && yaml_text(root, rel).is_ok_and(|t| has_runs(&t))
 }
 
-/// Whether a YAML text has a top-level `runs` key, read by line so that a file that does not
-/// parse still counts.
+/// A YAML file's text as its readers take it: without a byte-order mark, and with a byte that is
+/// not UTF-8 replaced, so that one in a comment hides nothing.
+fn yaml_text(root: &Path, rel: &Path) -> Result<String> {
+    let bytes = std::fs::read(root.join(rel)).with_context(|| format!("reading {}", rel.display()))?;
+    let text = String::from_utf8_lossy(&bytes);
+    Ok(text.strip_prefix('\u{feff}').unwrap_or(&text).to_string())
+}
+
+/// Whether a YAML text has a top-level `runs` key. One that does not parse is read by line, so
+/// that it still counts.
 fn has_runs(text: &str) -> bool {
+    if let Ok(docs) = tangle_select::doc::parse(text, tangle_select::doc::Format::Yaml)
+        && docs.first().is_some_and(|d| d.get("runs").is_some())
+    {
+        return true;
+    }
     text.lines().any(|l| {
         ["runs", "\"runs\"", "'runs'"]
             .iter()
@@ -455,7 +468,7 @@ fn action_scripts(root: &Path, rel: &Path) -> Result<Vec<Step>> {
         std::sync::LazyLock::new(|| regex::Regex::new(r"(?s)\$\{\{.*?\}\}").expect("regex"));
     let mut steps = Vec::new();
     {
-        let text = std::fs::read_to_string(root.join(rel)).with_context(|| format!("reading {}", rel.display()))?;
+        let text = yaml_text(root, rel)?;
         let docs = tangle_select::doc::parse(&text, tangle_select::doc::Format::Yaml)
             .with_context(|| format!("cannot parse {}", rel.display()))?;
         let Some(runs) = docs.first().and_then(|d| d.get("runs")) else {
@@ -753,6 +766,15 @@ pub(crate) fn checkov_workflow(text: &str) -> String {
     CANCEL.replace_all(text, "${1}true").into_owned()
 }
 
+/// Whether checkov runs a framework: the ones named, else each with something to read.
+fn wants(ctx: &Ctx<'_>, named: Option<&[String]>, framework: &str) -> bool {
+    match named {
+        // Nothing is rendered when a kustomization does not build, and a finding says so.
+        Some(list) => list.iter().any(|x| x == framework) && !(framework == "kubernetes" && ctx.k8s_broken),
+        None => has_input(ctx, framework),
+    }
+}
+
 /// Whether the repository has something for a checkov framework to read.
 fn has_input(ctx: &Ctx<'_>, framework: &str) -> bool {
     let any = |pred: fn(&Path) -> bool| ctx.files.iter().any(|f| pred(f));
@@ -773,7 +795,13 @@ fn checkov_workflows(ctx: &Ctx<'_>) -> Result<(String, HashMap<String, PathBuf>)
     let mut copies = HashMap::new();
     for f in ctx.files.iter().filter(|f| is_workflow_file(f)) {
         let name = f.file_name().expect("a workflow file has a name").to_string_lossy();
-        let text = std::fs::read_to_string(ctx.root.join(f)).with_context(|| format!("reading {}", f.display()))?;
+        let text = match yaml_text(ctx.root, f) {
+            Ok(text) => text,
+            Err(e) => {
+                ctx.unreadable(e)?;
+                continue;
+            }
+        };
         write(&dir.join("workflows").join(&*name), &checkov_workflow(&text))?;
         copies.insert(format!("/workflows/{name}"), f.clone());
     }
@@ -797,8 +825,7 @@ fn checkov_renders(k8s: &crate::kustomize::Rendered) -> Result<(Vec<String>, Che
     Ok((targets, CheckovInputs::Rendered(origin, builtin)))
 }
 
-fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
-    let o: CheckovOptions = options("checkov", table)?;
+fn known_frameworks(o: &CheckovOptions) -> Result<()> {
     for f in o.frameworks.iter().flatten().chain(&o.may_evaluate_nothing) {
         if !FRAMEWORKS.contains(&f.as_str()) {
             bail!(
@@ -807,14 +834,16 @@ fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
             );
         }
     }
+    Ok(())
+}
+
+fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
+    let o: CheckovOptions = options("checkov", table)?;
+    known_frameworks(&o)?;
     let tf_roots = terraform_roots(ctx);
     let dockerfiles = routed(ctx, is_dockerfile);
     let has_workflows = ctx.files.iter().any(|f| is_workflow_file(f));
-    let wanted = |f: &str| match &o.frameworks {
-        // Nothing is rendered when a kustomization does not build, and a finding says so.
-        Some(list) => list.iter().any(|x| x == f && !(f == "kubernetes" && ctx.k8s_broken)),
-        None => has_input(ctx, f),
-    };
+    let wanted = |f: &str| wants(ctx, o.frameworks.as_deref(), f);
     let program = catalog::ready("checkov")?.program;
     // An explicit config stops checkov reading ~/.checkov.yaml or a .checkov.yaml in the cwd.
     // Not `quiet`: passed checks are how each input is shown to have been read.
@@ -882,12 +911,14 @@ fn checkov(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
             return Err(nothing_to_lint("checkov", "workflow"));
         }
         let (dir, copies) = checkov_workflows(ctx)?;
-        push(
-            "github_actions",
-            "checkov github_actions".into(),
-            vec!["-d".into(), dir],
-            Arc::new(CheckovInputs::Workflows(copies)),
-        );
+        if !copies.is_empty() {
+            push(
+                "github_actions",
+                "checkov github_actions".into(),
+                vec!["-d".into(), dir],
+                Arc::new(CheckovInputs::Workflows(copies)),
+            );
+        }
     }
     if wanted("kubernetes") {
         let k8s = ctx
@@ -1429,6 +1460,7 @@ mod tests {
         assert!(!is_workflow_file(Path::new(".github/workflows/sub/x.yml")));
         assert!(!is_workflow_file(Path::new(".github/dependabot.yml")));
         assert!(has_runs("name: x\nruns:\n  using: composite\n"));
+        assert!(has_runs("{name: x, runs: {using: node20}}\n") && has_runs("runs:\n  - : {{ x }\n bad\n"));
         assert!(has_runs("runs: { using: node20 }\n") && has_runs("\"runs\" :\n"));
         assert!(!has_runs("jobs:\n  runs: 1\n") && !has_runs("runs-on: x\n"));
         assert!(is_workflow_file(Path::new(".github/workflows/ci.yml")));

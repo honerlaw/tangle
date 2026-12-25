@@ -74,7 +74,8 @@ tangle itself is one binary. A run also needs the tools it is asked to run:
   [Outside linters](linters/outside.md).
 - **ESLint and tsc** run from the repository's `node_modules`; **rustfmt and clippy** run from
   the repository's Rust toolchain. See [Native linters](linters/native.md).
-- **checkov** is installed with `uv`, so it needs `uv` on `PATH`.
+- **checkov** is installed with `uv`, so a repository with a workflow, Dockerfile, Terraform file
+  or kustomization needs `uv` on `PATH`, unless it switches checkov off.
 
 ## License
 

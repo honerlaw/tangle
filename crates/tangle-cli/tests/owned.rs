@@ -428,14 +428,14 @@ fn a_tampered_owned_tool_fails_verify_and_check() {
     };
     let fetched = run(&["tools", "fetch", "ruff", "ty", "biome"]);
     assert!(fetched.status.success(), "{}", String::from_utf8_lossy(&fetched.stderr));
-    assert!(run(&["tools", "verify"]).status.success());
+    assert!(run(&["tools", "verify", "ruff", "ty", "biome"]).status.success());
     for tool in ["ruff", "ty", "biome"] {
         let version = &tangle_external::catalog::catalog().tools[tool].version;
         let binary = cache.join("tools").join(tool).join(version).join(tool);
         let mut bytes = std::fs::read(&binary).unwrap_or_else(|e| panic!("{}: {e}", binary.display()));
         bytes.push(0);
         std::fs::write(&binary, &bytes).unwrap();
-        let verify = run(&["tools", "verify"]);
+        let verify = run(&["tools", "verify", "ruff", "ty", "biome"]);
         assert_eq!(
             verify.status.code(),
             Some(1),
@@ -447,5 +447,5 @@ fn a_tampered_owned_tool_fails_verify_and_check() {
         bytes.pop();
         std::fs::write(&binary, &bytes).unwrap();
     }
-    assert!(run(&["tools", "verify"]).status.success());
+    assert!(run(&["tools", "verify", "ruff", "ty", "biome"]).status.success());
 }

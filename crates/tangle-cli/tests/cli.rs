@@ -206,7 +206,7 @@ fn check(dir: &Path) -> (Option<i32>, String) {
 
 /// `baseline` takes no `--only`, so a fixture behind it switches detection's Biome off the way
 /// a repository does: with a reason citing a record.
-const NO_BIOME: &str = "[external.biome]\nenabled = false\nreason = \"these fixtures exercise the baseline, not Biome (.minerva/knowledge/no-biome.md)\"\n";
+const NO_BIOME: &str = "[external.biome]\nenabled = false\nreason = \"these fixtures exercise the baseline, not Biome (.minerva/knowledge/no-biome.md)\"\n[external.trufflehog]\nenabled = false\nreason = \"these fixtures exercise the baseline, not trufflehog (.minerva/knowledge/no-biome.md)\"\n";
 
 #[test]
 fn baseline_accepts_existing_findings_and_fails_on_regressions() {

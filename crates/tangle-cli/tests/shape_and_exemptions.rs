@@ -180,6 +180,10 @@ fn permanent_exemptions_need_a_cited_reason_and_a_finding() {
 
 /// The exact ratchet on copied code: new, grown and stale all fail, `--lower` lowers the entry
 /// and the ceiling together and never raises either, and a ceiling must equal its total.
+/// Outside tools are detected too, and trufflehog lints every file; switched off, a fixture
+/// fetches none.
+const NO_TRUFFLEHOG: &str = "[external.trufflehog]\nenabled = false\nreason = \"these fixtures hold no secret to look for (.minerva/knowledge/why.md)\"\n";
+
 #[test]
 fn copied_code_is_held_exactly_with_a_ceiling() {
     let body: String = (0..15)
@@ -191,13 +195,14 @@ fn copied_code_is_held_exactly_with_a_ceiling() {
     };
     let config = |ceiling: u64| {
         format!(
-            "[rules.copied-code]\npaths = [\"src\"]\nmin-tokens = 50\n\n[baseline.ceiling]\ncopied-code = {ceiling} # the copies we accept\n"
+            "[rules.copied-code]\npaths = [\"src\"]\nmin-tokens = 50\n\n[baseline.ceiling]\ncopied-code = {ceiling} # the copies we accept\n{NO_TRUFFLEHOG}"
         )
     };
     let dir = project(
         "copied-exact",
         &[
             ("tangle.toml", &config(0)),
+            RECORD,
             ("src/a.py", &copy("a", 15)),
             ("src/b.py", &copy("b", 15)),
         ],

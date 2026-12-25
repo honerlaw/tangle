@@ -76,6 +76,13 @@ codebase.
 A run that selects some rules holds only those rules' entries. Entries of rules that did not
 run are neither accepted nor reported stale.
 
+## What a run could not check
+
+When a detected outside linter cannot evaluate its input (a `<tool>/not-evaluated` or
+`kustomize/build` finding), that linter's entries are neither stale nor dropped by `--lower`.
+`tangle baseline` writes nothing and exits `2` until the finding is fixed or exempted, because
+the file would otherwise lose what was not measured.
+
 ## Formatting
 
 `tangle format` formats baselined formatting findings too. Run `tangle baseline --lower`

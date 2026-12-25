@@ -144,9 +144,31 @@ pub fn override_var(name: &str) -> String {
     format!("TANGLE_TOOL_{}", name.to_uppercase().replace('-', "_"))
 }
 
+/// Marks a failure of the machine rather than of the repository: a tool that cannot be fetched,
+/// verified or started, or a service that cannot be reached. It ends the run even for a tool
+/// nobody configured.
+#[derive(Debug)]
+pub struct Unavailable(pub String);
+
+impl std::fmt::Display for Unavailable {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for Unavailable {}
+
 /// Locate a tool, fetching it when the cache does not hold it. Fetches of one tool are
 /// serialised within a process; across processes the final rename is atomic.
+///
+/// # Errors
+///
+/// When the tool cannot be fetched or verified; the error is marked [`Unavailable`].
 pub fn ready(name: &str) -> Result<Ready> {
+    locate(name).map_err(|e| e.context(Unavailable(format!("{name} is not available"))))
+}
+
+fn locate(name: &str) -> Result<Ready> {
     let pin = pinned(name)?;
     let var = override_var(name);
     if let Some(path) = std::env::var_os(&var).filter(|p| !p.is_empty()) {

@@ -102,6 +102,12 @@ pub trait Rule: Send + Sync {
     /// (or `None` when disabled); rules must skip disabled ids. Rules read what they need
     /// from the workspace (files, config, the import graph), each view built on first use.
     fn check(&self, ws: &Workspace<'_>, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>>;
+
+    /// Rule-id prefixes that `findings` (this run's) say were left unchecked, wholly or in part.
+    /// An exemption or baseline entry under one is not judged by what this run measured.
+    fn unjudged(&self, _findings: &[Finding]) -> Vec<String> {
+        Vec::new()
+    }
 }
 
 /// What a rule sees besides the graph.

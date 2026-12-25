@@ -14,7 +14,7 @@ tangle metrics               # coupling metrics per module, directory and packag
 tangle graph                 # dump the dependency graph as JSON
 tangle rules                 # list rules
 tangle tools list            # outside tools: pinned version and cache state
-tangle tools fetch           # fetch the tools tangle.toml enables (--all for every one)
+tangle tools fetch           # fetch the tools this repository uses (--all for every one)
 tangle tools verify          # hash every cached tool against the catalog; exit 1 on a mismatch
 tangle sync                  # write the owned tools' configs for editors (--check: exit 1 on drift)
 tangle format                # write what Biome, ruff format and rustfmt would change
@@ -101,7 +101,7 @@ kind. Takes `--config`.
 ## `tangle rules`
 
 List the built-in rules: id, default severity and a one-line summary. Declarative checks,
-linter findings and the two rules about linters (`external-config`, `external-coverage`) are
+linter findings and the rules about linters (`external-config`, `external-coverage`, `kustomize/build`) are
 not listed, because they come from a project's config and files.
 
 ## `tangle tools`
@@ -113,7 +113,7 @@ cache.
 |---|---|
 | `tangle tools list` | Every catalog tool, its pinned version, and what the cache holds. |
 | `tangle tools fetch [NAMES]` | Fetch tools into the cache. Default: the ones the config enables, detected or configured. `--all` for every catalog tool; `--force` to replace a cached copy even when it verifies. |
-| `tangle tools verify [NAMES]` | Check cached tools byte for byte against the catalog. Exits `1` when one is missing or does not match. `--all` for every catalog tool. |
+| `tangle tools verify [NAMES]` | Check cached tools byte for byte against the catalog. Default: the same set as `fetch`. Exits `1` when one is missing or does not match. `--all` for every catalog tool. |
 
 `fetch` and `verify` take `--path DIR` (the project root, default `.`) and `--config FILE`.
 

@@ -24,16 +24,6 @@ entries = ["scripts/**", ".minerva/**"]
 [external.rustfmt.style]
 max_width = 120
 
-[external.actionlint]
-
-[external.zizmor]
-
-[external.shellcheck]
-
-[external.osv-scanner]
-
-[external.trufflehog]
-
 # release.yml and scripts/package.py copy LICENSE into every package, after the version is
 # already tagged. A renamed or deleted LICENSE fails here first, on the pull request.
 [[checks]]
@@ -48,6 +38,11 @@ path = "crates/tangle-external/catalog/checkov-*.txt"
 reason = "permanent: random sha256 hash lines match a detector pattern (.minerva/knowledge/2026-12-03-decision-outside-tools-are-pinned-by-tangle-and-strict-by-tangle.md)"
 
 [[exemptions]]
+rule = "checkov/CKV_GHA_7"
+path = ".github/workflows/release.yml"
+reason = "permanent: the dispatch input only names an existing tag to finish releasing, and the build checks that tag out (.minerva/knowledge/2026-12-05-decision-releases-are-cut-by-semantic-release-on-merge-to-main.md)"
+
+[[exemptions]]
 rule = "unused-dependency"
 path = "tools/release/package.json"
 reason = "permanent: release.yml runs semantic-release from this package and the root .releaserc.json names its plugins, outside what the rule reads (.minerva/knowledge/2026-12-05-decision-releases-are-cut-by-semantic-release-on-merge-to-main.md)"
@@ -60,7 +55,7 @@ id = "docs-mention-every-rule"
 kind = "coverage"
 message = "every rule id is mentioned in the documentation site"
 items = { files = "crates/**/*.rs", regex = 'RuleInfo = RuleInfo \{\s*id: "([^"]+)"' }
-in = { files = "docs/src/**/*.md", regex = '`([a-z][a-z0-9-]*)`' }
+in = { files = "docs/src/**/*.md", regex = '`([a-z][a-z0-9/-]*)`' }
 
 [[checks]]
 id = "docs-mention-every-tool"

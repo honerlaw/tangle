@@ -74,7 +74,8 @@ The outside linters' directives (`# shellcheck disable=`, `# hadolint ignore=`,
 ## Switching a whole tool off
 
 A detected linter is switched off the same way: `enabled = false` with a `reason` that cites
-a record. See [Native linters](linters/native.md#switching-a-detected-tool-off).
+a record. See [Native linters](linters/native.md#switching-a-detected-tool-off) and
+[Outside linters](linters/outside.md#switching-one-off).
 
 ## In editors
 

@@ -89,7 +89,7 @@ tangle metrics               # coupling metrics per module, directory and packag
 tangle graph                 # dump the dependency graph as JSON
 tangle rules                 # list rules
 tangle tools list            # outside tools: pinned version and cache state
-tangle tools fetch           # fetch the tools tangle.toml enables (--all for every one)
+tangle tools fetch           # fetch the tools this repository uses (--all for every one)
 tangle tools verify          # hash every cached tool against the catalog; exit 1 on a mismatch
 tangle sync                  # write Ruff's, ty's and Biome's configs for editors (--check: exit 1 on drift)
 tangle format                # write what Biome, ruff format and rustfmt would change
@@ -520,8 +520,8 @@ A reason that cites no record is a `suppression-uncited` finding, and the tool s
 tool switched off with a cited reason counts as covering its files. Once any tool is enabled,
 detected or configured, `external-coverage` reports a source file no enabled tool covers: a
 `.rs` file outside every Cargo workspace root, or a `.ts` file outside every tsc project when
-Biome is switched off. Terraform files, Dockerfiles, workflows and shell scripts are judged
-only when `tangle.toml` has an `[external]` section, as before 3.0.
+Biome is switched off. Terraform files, Dockerfiles, workflows, shell scripts and
+kustomizations are judged too ([Outside linters](#outside-linters)).
 
 ```toml
 [external.ruff]
@@ -732,9 +732,78 @@ runs:
 Code that destructured an object to get past both rules
 (`const { DATABASE_URL: url } = process.env`) can read `env["KEY"]` again.
 
+### Upgrading to 4.0
+
+4.0 detects the outside linters: a repository with no section for one now runs it on the files
+it lints ([Detection](#outside-linters)).
+
+1. Run `tangle check`. Workflows, shell scripts, Dockerfiles, Terraform, kustomizations and
+   lockfiles that no section covered now report findings, and `trufflehog` looks for secrets in
+   every repository. Fix them, `tangle baseline` the rest, or switch a tool off with
+   `enabled = false` and a `reason` that cites a record.
+2. **`osv-scanner` sends the package names and versions in your lockfiles to osv.dev.** Switch it
+   off before the first run if they must not leave your network.
+3. Each detected tool is fetched on first use, and `checkov` needs `uv` on `PATH`. In CI, cache
+   tangle's cache directory and install `uv`. `tangle tools fetch` and `tangle tools verify`
+   without names now cover the detected tools too.
+4. A repository with a kustomization, or `.sql` files under a `migrations` directory, gets an
+   `external-coverage` finding asking for `kubernetes-version` in `[external.kubeconform]` or
+   `assume-in-transaction` in `[external.squawk]`. Add it, or switch the tool off.
+5. `external-coverage` now judges Dockerfiles, Terraform, workflows, shell scripts and
+   kustomizations with no `[external]` section, orphan manifests included.
+6. A kustomization that does not build is a `kustomize/build` finding, and the Kubernetes linters
+   wait until it is fixed or excluded.
+7. An empty section that only turned a tool on (`[external.actionlint]`) can go. It may also stay:
+   with it, input the tool cannot evaluate ends the run instead of being a finding.
+
 ### Outside linters
 
-An `[external.<tool>]` section for an outside tool runs the version this tangle release
+These are detected too, from the files they lint:
+
+| Found | Runs |
+|---|---|
+| A file under `.github/workflows/` ending `.yml` or `.yaml` | `actionlint`, `zizmor`, `checkov` |
+| An `action.yml` or `action.yaml` with a top-level `runs:` | `zizmor`, and `shellcheck` when it is a composite action with `run:` steps |
+| A shell script, by extension or shebang | `shellcheck` |
+| A Dockerfile | `hadolint`, `checkov` |
+| A `.tf` file | `tflint`, `checkov` |
+| A kustomization | `kustomize`, which renders it, then `kube-linter` and `checkov` on the render |
+| A lockfile `osv-scanner` reads | `osv-scanner` |
+| Any file | `trufflehog` |
+
+Two tools need a fact only the repository knows, so detection cannot turn them on. Where they
+have something to lint, an `external-coverage` finding asks for the fact once:
+
+| Found | Needs |
+|---|---|
+| A kustomization | `kubernetes-version` in `[external.kubeconform]` |
+| A `.sql` file under a `migrations` directory | `assume-in-transaction` in `[external.squawk]` |
+
+A section supplies facts and replaces what detection chose. A tool is switched off only with a
+reason that cites a record:
+
+```toml
+[external.osv-scanner]
+enabled = false
+reason = "dependency names stay in this network (.minerva/knowledge/2026-12-25-decision-no-osv-queries.md)"
+```
+
+A detected tool that fails on what it was given (a file it cannot parse, a report it did not
+print) is one `<tool>/not-evaluated` finding, such as `hadolint/not-evaluated`, and the other
+linters still run. A tool that cannot be fetched, verified or started ends the run, detected or
+not.
+
+A detected kustomization that does not build (a Helm chart, a template, a remote base that is
+gone) is one `kustomize/build` finding. The linters that read the cluster (`kube-linter`,
+`kubeconform` and checkov's Kubernetes checks) are then skipped for that run, and every other
+linter still runs. Fix it, `exclude` it, or exempt it with a cited reason; only excluding it
+or fixing it brings the Kubernetes linters back. With an `[external.kustomize]` section, a
+kustomization that does not build ends the run.
+
+While either finding stands, that linter's baseline entries and exemptions are not called stale
+or unused, and `tangle baseline` without `--lower` writes nothing and exits 2.
+
+An outside tool runs at the version this tangle release
 pins, from tangle's cache (`$TANGLE_CACHE`, else `$XDG_CACHE_HOME/tangle`, else
 `~/.cache/tangle`), fetched on first use. The catalog (`crates/tangle-external/catalog/`,
 generated by `scripts/pin-tools.py`) records, per tool and platform, the release
@@ -794,10 +863,10 @@ pg-version = "18"                   # the server's major version, when squawk's 
   `constraint-missing-not-valid`, `prefer-robust-stmts`, …): a wrong value hides real
   findings or reports false ones. A `paths` entry that selects no `.sql` file is an error,
   and `-- squawk-ignore` comments are held to the citation rule.
-- **Nothing read is an error.** A tool configured with nothing to lint, a checkov run that
+- **Nothing read is an error.** For a tool with a section, nothing to lint, a checkov run that
   left a workflow, Dockerfile or rendered root without a single check result, or a tool
   that printed no report all stop the run.
-- **`external-coverage`.** With any `[external]` section configured, every Terraform file,
+- **`external-coverage`.** Every Terraform file,
   Dockerfile, workflow or action, shell script (by extension or shebang) and kustomization
   must reach an enabled tool, and every YAML file beside a kustomization must be reached by
   one: an orphan manifest is a finding.

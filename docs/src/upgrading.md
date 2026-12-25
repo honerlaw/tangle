@@ -74,6 +74,6 @@ tangle writes.
 ## Upgrading the pin
 
 Upgrade tangle like any other npm or PyPI dev dependency ([Install](install.md)). A repository
-that installed it by GitHub release URL first replaces the URL with the package name
+that installed it by GitHub release URL first moves to the registry, which takes a specific command
 ([Installs by release URL](install.md#installs-by-release-url)). Under Qlty, change the version in
 `.qlty/qlty.toml` ([Qlty plugin](qlty.md)).

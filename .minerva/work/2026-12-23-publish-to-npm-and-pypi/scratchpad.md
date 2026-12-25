@@ -21,3 +21,16 @@
 - [FIXED] #4 low  .github/workflows/ci.yml:51 — stale comment
 - [FIXED] #5 low  bootstrap-npm.sh:29 — misleading "already published from CI"
 - [FIXED] #6 low  README.md Constraints — provenance commit on a tag dispatch
+- 2026-12-25: `npm install -D <pkg>` and `pnpm add -D <pkg>` keep an existing URL dependency and exit 0; `@latest` replaces it (npm 11.19, pnpm 10.30, tested). `uv add --dev <pkg>` keeps a URL line too; delete it first.
+- 2026-12-25: actionlint as pinned by tangle rejects GitHub's documented `concurrency.queue`, so the npm job uses one plain group for all tags.
+
+## Review triage 2026-12-25
+- [FIXED] #1 med  docs/src/install.md, upgrading.md, README.md — the documented move off a release URL silently kept the URL
+- [FIXED] #2 low  .github/workflows/release.yml — per-tag npm concurrency let two tags interleave and move `latest` back; now one group
+- [FIXED] #3 low  bootstrap-npm.sh — a re-run could add duplicate trusted publishers; it now looks first
+
+## Decisions 2026-12-25
+- [user-directed] in-flight collision: the user invoked propose-ship-auto on this session's own unit, whose resumption had just been proposed; resumed at completion verification
+- [reviewed — clean] completion verification: Verifier accepted; 1 criterion met, 8 implemented and only observable after merge, 1 (CI checks) confirmed by local runs and pending CI (tier: reviewer floor)
+- [solo] review triage: 3 FIX / 0 SUGGEST / 0 IGNORE (tier: default-solo row — each has a written failure scenario and a local fix)
+- [solo] promote partition: 2 PROMOTE (one decision, one constraint) / 2 MERGE / rest DISCARD / 0 TODO (tier: default-solo row — no entry had two defensible buckets)

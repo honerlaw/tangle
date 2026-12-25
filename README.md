@@ -66,8 +66,10 @@ Prebuilt platforms: Linux x86_64 and arm64 (static), macOS x86_64 and arm64. Eac
 binaries are also on its [GitHub release](https://github.com/honerlaw/tangle/releases) as
 `tangle-<target>.tar.gz` (what the [Qlty plugin](#qlty-plugin) downloads) with a `SHA256SUMS`.
 Releases up to v3.1.1 were hosted only there, with their npm packages and wheels as assets; those
-assets stay, so a lockfile that pins their URLs keeps installing; to upgrade, replace the URL with the
-package name. Releases are cut automatically from `main` (see [Releases](#releases)).
+assets stay, so a lockfile that pins their URLs keeps installing. To upgrade from one, run
+`npm install --save-dev @onerlaw/tangle@latest` (without `@latest`, npm and pnpm keep the URL), or
+delete the `onerlaw-tangle @ https://…` lines from `pyproject.toml` before
+`uv add --dev onerlaw-tangle`. Releases are cut automatically from `main` (see [Releases](#releases)).
 
 ## Usage
 
@@ -1058,7 +1060,8 @@ already exists, so a new platform's package needs a first publish by hand.
 - If the final Qlty check fails because of an asset added by hand, delete it and re-run.
 - Merges in quick succession: a later run waits (a third replaces the second's pending
   run), a run that finds `main` moved on releases nothing, and the next run releases every
-  commit since the last tag. A tag dispatch runs in its own concurrency group.
+  commit since the last tag. A tag dispatch runs in its own concurrency group, but npm publishes
+  one tag at a time: with three at once, the waiting tag's `npm` job is cancelled; re-run it.
 
 **Constraints.** The release job pushes its bump commit with `GITHUB_TOKEN`, so `main` stays
 unprotected, or a ruleset gives GitHub Actions a bypass. npm provenance and PyPI attestations

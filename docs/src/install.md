@@ -53,8 +53,15 @@ them.
 
 Releases up to v3.1.1 were hosted only on GitHub, with their npm packages and wheels as release
 assets. Those assets stay, so a lockfile that pins their URLs keeps installing. Later releases
-carry no such assets: to upgrade, replace the URL in `package.json` or `pyproject.toml` with the
-package name, as above. Dependabot and Renovate can then propose new versions.
+carry no such assets, so upgrading means moving to the registry once:
+
+- **npm and pnpm**: `npm install --save-dev @onerlaw/tangle@latest` or
+  `pnpm add --save-dev @onerlaw/tangle@latest`. Without `@latest`, both keep the URL already in
+  `package.json` and report success.
+- **uv**: delete the `onerlaw-tangle @ https://…` lines from `pyproject.toml`, then run
+  `uv add --dev onerlaw-tangle`. With the lines still there, uv keeps installing from them.
+
+Dependabot and Renovate can then propose new versions.
 [Upgrading](upgrading.md) lists what each major and minor release asks of a repository.
 
 ## What tangle needs at run time

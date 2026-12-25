@@ -172,8 +172,10 @@ jobs:
     permissions:
       contents: read
       id-token: write # npm trusted publishing, which also generates provenance
+    # One group for every tag: the script reads `latest` before it publishes, so two tags at once
+    # could move it back. A third tag cancels the waiting one's job: re-run it.
     concurrency:
-      group: release-npm-${{ needs.release.outputs.tag }}
+      group: release-npm
       cancel-in-progress: false
     env:
       RELEASE_TAG: ${{ needs.release.outputs.tag }}

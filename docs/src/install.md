@@ -58,8 +58,9 @@ carry no such assets, so upgrading means moving to the registry once:
 - **npm and pnpm**: `npm install --save-dev @onerlaw/tangle@latest` or
   `pnpm add --save-dev @onerlaw/tangle@latest`. Without `@latest`, both keep the URL already in
   `package.json` and report success.
-- **uv**: delete the `onerlaw-tangle @ https://…` lines from `pyproject.toml`, then run
-  `uv add --dev onerlaw-tangle`. With the lines still there, uv keeps installing from them.
+- **uv**: delete the `onerlaw-tangle @ https://…` lines from `pyproject.toml`, and any
+  `onerlaw-tangle` entry under `[tool.uv.sources]`, then run `uv add --dev onerlaw-tangle`. With
+  either still there, uv keeps installing from the URL.
 
 Dependabot and Renovate can then propose new versions.
 [Upgrading](upgrading.md) lists what each major and minor release asks of a repository.

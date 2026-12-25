@@ -51,13 +51,19 @@ user=$(npm whoami) || { echo "not logged in to npm: run 'npm login' first" >&2; 
 echo "== publishing ${version} as ${user}"
 "${root}/scripts/publish-npm.sh" "${version}" "${work}"
 
-echo "== trusted publishers"
+echo "== trusted publishers. When npm asks for 2FA, choose to skip it for the next 5 minutes."
 names=(tangle-linux-x64 tangle-linux-arm64 tangle-darwin-x64 tangle-darwin-arm64 tangle)
 failed=()
 for name in "${names[@]}"; do
-  # npm's documentation gives both one and ten as the limit per package, so a re-run looks first
-  # rather than count on a refusal. A listing that fails says nothing, so it registers.
-  if listed=$(npm trust list "@onerlaw/${name}" 2>/dev/null) && [[ ${listed} == *release.yml* ]]; then
+  # npm's documentation gives both one and ten as the limit per package, so look before adding
+  # one. The first call is not captured: npm asks for 2FA only when stdout is a terminal. When the
+  # second still cannot tell, nothing is registered, because that could add a duplicate.
+  npm trust list "@onerlaw/${name}" || true
+  if ! listed=$(npm trust list "@onerlaw/${name}"); then
+    failed+=("${name}")
+    continue
+  fi
+  if [[ ${listed} == *release.yml* ]]; then
     echo "@onerlaw/${name}: already tied to release.yml"
     continue
   fi
@@ -72,7 +78,8 @@ done
 if (( ${#failed[@]} > 0 )); then
   echo "not registered by this run: ${failed[*]}" >&2
   echo "Fine for each one the list above ties to release.yml and that is under 2 days old. Otherwise" >&2
-  echo "remove any expired one (npm trust revoke @onerlaw/<name> --id=<id>) and run this again." >&2
+  echo "remove any expired one (npm trust revoke @onerlaw/<name> --id=<id>) and run this again," >&2
+  echo "choosing to skip 2FA for 5 minutes when npm asks." >&2
   exit 1
 fi
 echo "== done. Merge the pull request within 2 days, or these trusted publishers expire. To renew an"

@@ -68,8 +68,8 @@ binaries are also on its [GitHub release](https://github.com/honerlaw/tangle/rel
 Releases up to v3.1.1 were hosted only there, with their npm packages and wheels as assets; those
 assets stay, so a lockfile that pins their URLs keeps installing. To upgrade from one, run
 `npm install --save-dev @onerlaw/tangle@latest` (without `@latest`, npm and pnpm keep the URL), or
-delete the `onerlaw-tangle @ https://…` lines from `pyproject.toml` before
-`uv add --dev onerlaw-tangle`. Releases are cut automatically from `main` (see [Releases](#releases)).
+delete the `onerlaw-tangle @ https://…` lines (and any `[tool.uv.sources]` entry) from
+`pyproject.toml` before `uv add --dev onerlaw-tangle`. Releases are cut automatically from `main` (see [Releases](#releases)).
 
 ## Usage
 

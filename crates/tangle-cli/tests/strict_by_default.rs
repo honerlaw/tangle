@@ -221,6 +221,82 @@ const PY: &str = "import used\n";
 /// `used`.
 const RUN_FROM_OUTSIDE: &[(&str, &[(&str, &str)])] = &[
     (
+        "poetry",
+        &[
+            ("pyproject.toml", "[tool.poetry.scripts]\np = \"pkg.cli:main\"\n"),
+            ("pkg/cli.py", PY),
+        ],
+    ),
+    (
+        "setup-py",
+        &[
+            (
+                "setup.py",
+                "setup(entry_points={'console_scripts': ['p=pkg.cli:main']})\n",
+            ),
+            ("pkg/cli.py", PY),
+        ],
+    ),
+    (
+        "make-python",
+        &[("Makefile", "all:\n\t$(PYTHON) -m jobs\n"), ("jobs.py", PY)],
+    ),
+    (
+        "celery",
+        &[
+            ("compose.yaml", "services:\n  a:\n    command: celery -A work worker\n"),
+            ("work.py", PY),
+        ],
+    ),
+    (
+        "css-plugin",
+        &[
+            ("app/a.css", "@plugin '../hero.ts';\n"),
+            ("hero.ts", "import './used';\n"),
+        ],
+    ),
+    (
+        "config-braces",
+        &[
+            ("tsup.config.ts", "export default { entry: ['src/{a,b}.ts'] };\n"),
+            ("src/a.ts", "import '../used';\n"),
+        ],
+    ),
+    (
+        "config-call",
+        &[
+            (
+                "vite.config.ts",
+                "export default { lib: { entry: resolve(__dirname, 'src/lib') } };\n",
+            ),
+            ("src/lib.ts", "import '../used';\n"),
+        ],
+    ),
+    (
+        "rollup-input",
+        &[
+            ("rollup.config.js", "export default { input: 'src/*.ts' };\n"),
+            ("src/a.ts", "import '../used';\n"),
+        ],
+    ),
+    (
+        "django-static",
+        &[
+            (
+                "shop/templates/a.html",
+                "<script src=\"{% static 'js/app.js' %}\"></script>\n",
+            ),
+            ("shop/static/js/app.js", "import '../../../used';\n"),
+        ],
+    ),
+    (
+        "worker-extensionless",
+        &[
+            ("index.ts", "new Worker(new URL('./worker', import.meta.url));\n"),
+            ("worker.ts", "import './used';\n"),
+        ],
+    ),
+    (
         "html-relative",
         &[
             ("index.html", "<script src=\"js/app.js\"></script>\n"),
@@ -468,11 +544,12 @@ fn a_route_module_react_router_names_is_loaded_and_may_export_what_it_needs() {
             ("package.json", r#"{"devDependencies": {"@react-router/dev": "7"}}"#),
             (
                 "app/routes.ts",
-                "import { route } from './make';\nexport default [route('about', './about.tsx'), route('x', 'pages/x.tsx')];\n",
+                "import { route } from './make';\nexport default [route('about', './about.tsx'), route('x', 'pages/x.tsx'), relative('./rel').route('y', 'y.tsx')];\n",
             ),
             ("app/make.ts", "export const route = (...a: string[]) => a;\n"),
             ("app/about.tsx", module),
             ("app/pages/x.tsx", module),
+            ("app/rel/y.tsx", module),
             ("app/other.tsx", module),
         ],
     );
@@ -532,11 +609,48 @@ fn a_fresh_next_project_is_told_to_remove_nothing_it_needs() {
 }
 
 #[test]
+fn a_tool_configs_globs_reach_only_what_its_tool_runs() {
+    let dir = project(
+        "config-globs",
+        &[
+            ("tsup.config.ts", "export default { entry: ['src/*.ts'] };\n"),
+            (
+                "i18next-parser.config.js",
+                "export default { input: ['lib/**/*.ts'] };\n",
+            ),
+            ("src/a.ts", "export {};\n"),
+            ("src/deep/dead.ts", "export const a = 1;\n"),
+            ("lib/dead.ts", "export const a = 1;\n"),
+        ],
+    );
+    assert_eq!(unused_files(&dir), ["lib/dead.ts", "src/deep/dead.ts"]);
+}
+
+#[test]
+fn a_config_key_outside_plugins_credits_no_dependency() {
+    let dir = project(
+        "config-keys",
+        &[
+            (
+                "package.json",
+                r#"{"devDependencies": {"open": "1", "autoprefixer": "1"}}"#,
+            ),
+            (
+                "vite.config.ts",
+                "export default { server: { open: true }, css: { plugins: { autoprefixer: {} } } };\n",
+            ),
+        ],
+    );
+    let (_, found, all) = check(&dir, "unused-dependency");
+    assert!(found.len() == 1 && all.contains("`open`"), "{all}");
+}
+
+#[test]
 fn a_yaml_key_an_image_or_another_commands_flag_runs_no_python_module() {
     let compose = "services:\n  db:\n    image: postgres:latest\n    build: .\n";
-    let workflow = "on: push\njobs:\n  test:\n    steps:\n      - name: x\n        run: git commit -m work && docker run redis:alpine\n";
+    let workflow = "on: push\njobs:\n  test:\n    steps:\n      - name: x\n        run: git commit -m work && docker run redis:alpine && yarn lint:fix\n";
     let modules = [
-        "db", "image", "jobs", "name", "postgres", "redis", "run", "test", "work",
+        "db", "image", "jobs", "lint", "name", "postgres", "redis", "run", "test", "work",
     ];
     let dir = project(
         "yaml-keys",
@@ -597,7 +711,10 @@ fn a_rust_test_fixture_or_an_included_file_is_no_orphan() {
                 "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
             ),
             ("src/lib.rs", "include!(\"table.rs\");\n"),
-            ("src/table.rs", "include!(\"inner.rs\");\npub mod below;\n"),
+            (
+                "src/table.rs",
+                "include!(\"inner.rs\");\n#[cfg(unix)] pub mod below; // x\n",
+            ),
             ("src/inner.rs", "const A: u8 = 1;\n"),
             ("src/below.rs", "pub const B: u8 = 1;\n"),
             ("tests/ui/bad.rs", "fn main() {}\n"),

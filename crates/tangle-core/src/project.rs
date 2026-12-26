@@ -2,7 +2,7 @@
 
 use crate::config::{Config, UncitedSwitch};
 use anyhow::{Context, Result};
-use globset::{Glob, GlobSet, GlobSetBuilder};
+use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
 use std::path::{Path, PathBuf};
 
 /// A project being analyzed.
@@ -187,6 +187,17 @@ pub fn normalize(path: &Path) -> PathBuf {
         }
     }
     out
+}
+
+/// A set of globs whose `*` stays inside one directory; one that does not compile matches nothing.
+#[must_use]
+pub fn globs(patterns: impl IntoIterator<Item = String>) -> GlobSet {
+    let mut set = GlobSetBuilder::new();
+    let one = |p: &String| GlobBuilder::new(p).literal_separator(true).build().ok();
+    for glob in patterns.into_iter().filter_map(|p| one(&p)) {
+        set.add(glob);
+    }
+    set.build().unwrap_or_default()
 }
 
 pub fn build_globset(patterns: &[String]) -> Result<GlobSet> {

@@ -9,6 +9,7 @@
 //! are deferred; everything else runs at import time.
 
 mod extract;
+mod runs;
 
 use anyhow::Result;
 use serde::Deserialize;
@@ -41,16 +42,6 @@ fn is_source(path: &Path) -> bool {
             .any(|c| c.as_os_str().to_str().is_some_and(|s| SKIP_DIRS.contains(&s)))
 }
 
-/// Every string in a TOML value that names a `.py` file.
-fn python_files<'a>(value: &'a toml::Value, out: &mut Vec<&'a str>) {
-    match value {
-        toml::Value::String(s) if Path::new(s).extension().is_some_and(|e| e == "py") => out.push(s),
-        toml::Value::Array(items) => items.iter().for_each(|v| python_files(v, out)),
-        toml::Value::Table(t) => t.values().for_each(|v| python_files(v, out)),
-        _ => {}
-    }
-}
-
 /// Directories of virtual environments inside the project.
 fn virtualenvs(project: &Project) -> Vec<PathBuf> {
     project
@@ -59,22 +50,6 @@ fn virtualenvs(project: &Project) -> Vec<PathBuf> {
         .filter(|f| f.file_name().is_some_and(|n| n == "pyvenv.cfg"))
         .filter_map(|f| f.parent().map(Path::to_path_buf))
         .collect()
-}
-
-/// The module word `i` of a command runs: `app` in `uvicorn app:main`, after `python -m`, or in
-/// `from app import x`. A YAML key (`jobs:`), an image (`image: redis:alpine`) and another
-/// command's `-m` are none.
-fn module_word(words: &[String], i: usize) -> Option<&str> {
-    let before = |n: usize| i.checked_sub(n).map_or("", |j| words[j].as_str());
-    let word = words[i].as_str();
-    if let Some((module, attribute)) = word.split_once(':') {
-        let image = matches!(before(1), "image:" | "FROM" | "pull" | "push" | "run" | "-t" | "--tag");
-        return (!image && module.split('.').all(is_identifier) && attribute.split('.').all(is_identifier))
-            .then_some(module);
-    }
-    let python = || (2..=4).any(|n| before(n).contains("python"));
-    let imported = || before(1) == "from" && words.get(i + 1).is_some_and(|w| w == "import");
-    ((before(1) == "-m" && python()) || imported()).then_some(word)
 }
 
 fn is_identifier(s: &str) -> bool {
@@ -265,7 +240,7 @@ impl PySession {
                     let word = word.trim_start_matches('/');
                     at(word).or_else(|| word.split_once('/').and_then(|(_, rest)| at(rest)))
                 } else {
-                    module_word(&words, i).and_then(named)
+                    runs::module_word(&words, i).and_then(named)
                 };
                 out.extend(found);
             }
@@ -296,7 +271,7 @@ impl LanguageSession for PySession {
     }
 
     /// `__main__.py` (`python -m pkg`), `conftest.py` (pytest loads it), and the modules
-    /// `pyproject.toml` names as console scripts or entry points (`pkg.cli:main`), and those a Dockerfile, a workflow or a shell script runs.
+    /// `pyproject.toml`, `setup.py` or `setup.cfg` names as console scripts or entry points (`pkg.cli:main`), and those a Dockerfile, a workflow or a shell script runs.
     fn entries(&self, project: &Project, conventions: &Conventions) -> Outside {
         let mut out: Vec<LocalId> = (0..self.modules.len())
             .filter(|&m| {
@@ -305,32 +280,20 @@ impl LanguageSession for PySession {
             })
             .collect();
         for f in project.files() {
-            if f.file_name().is_none_or(|n| n != "pyproject.toml") {
+            let name = f.file_name().and_then(|n| n.to_str()).unwrap_or("");
+            if !matches!(name, "pyproject.toml" | "setup.py" | "setup.cfg") {
                 continue;
             }
             let Ok(text) = project.read(f) else { continue };
-            let Ok(doc) = text.parse::<toml::Table>() else { continue };
-            // A file a tool's table names (vulture's `paths = ["src", "whitelist.py"]`).
-            let dir = f.parent().unwrap_or(Path::new(""));
-            let mut named = Vec::new();
-            doc.get("tool").into_iter().for_each(|t| python_files(t, &mut named));
-            out.extend(named.iter().filter_map(|n| {
-                let path = tangle_core::project::normalize(&dir.join(n));
-                self.modules.iter().position(|m| m.path == path)
-            }));
-            let Some(proj) = doc.get("project").and_then(toml::Value::as_table) else {
-                continue;
-            };
-            let mut tables: Vec<&toml::Table> = ["scripts", "gui-scripts"]
-                .iter()
-                .filter_map(|k| proj.get(*k).and_then(toml::Value::as_table))
-                .collect();
-            if let Some(groups) = proj.get("entry-points").and_then(toml::Value::as_table) {
-                tables.extend(groups.values().filter_map(toml::Value::as_table));
+            for module in runs::targets(name, &text) {
+                out.extend(self.by_name.get(&module).into_iter().flatten());
             }
-            for target in tables.iter().flat_map(|t| t.values()).filter_map(toml::Value::as_str) {
-                let module = target.split(':').next().unwrap_or_default().trim();
-                out.extend(self.by_name.get(module).into_iter().flatten());
+            if name == "pyproject.toml" {
+                let dir = f.parent().unwrap_or(Path::new(""));
+                out.extend(runs::tool_files(&text).iter().filter_map(|n| {
+                    let path = tangle_core::project::normalize(&dir.join(n));
+                    self.modules.iter().position(|m| m.path == path)
+                }));
             }
         }
         out.extend(self.commanded(project, conventions));

@@ -25,7 +25,8 @@ An entry is a file something outside the import graph runs. tangle finds most of
 - declaration files (`.d.ts`);
 - Python `__main__.py`, `conftest.py`, a module with a top-level
   `if __name__ == "__main__":`, and the targets of `pyproject.toml`'s `[project.scripts]`,
-  `gui-scripts` and `entry-points`;
+  `gui-scripts` and `entry-points`, of Poetry's `scripts` and
+  `plugins`, and of `setup.py` and `setup.cfg` entry points;
 - every module of a Rust crate's `mod` tree;
 - by convention, from the path and the `package.json` files at or above it:
   - tool configs: `<tool>.config.{ts,js,…}` at the root or beside a `package.json` or
@@ -41,14 +42,15 @@ An entry is a file something outside the import graph runs. tangle finds most of
 - a file that starts with `#!`, and a TypeScript file there for the compiler: one with
   `declare global` or `declare module "x"`, or with nothing but types and no import or export;
 - files another file names by path:
-  - `new URL("./worker.ts", …)`;
-  - a string in a tool config, or a word of a command in one, and under a key such as `entry`, `input` or
-    `schema` a glob or a path without an extension; a `.py` path in a `[tool.*]` table of
+  - `new URL("./worker.ts", …)`, and `new Worker(new URL("./worker", …))` without the extension;
+  - a string in a tool config, or a word of a command in one, and under `entry`, `entries`,
+    `entryPoints` or `schema` (`input` too in a Vite, Rollup or Rolldown config) a glob or a path
+    without an extension, where `*` stays inside one directory; a `.py` path in a `[tool.*]` table of
     `pyproject.toml`;
   - `main` in a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`;
   - a Dockerfile, compose file, Procfile, Makefile, justfile, shell script, GitHub workflow or
-    action, lefthook config or `.husky/` hook. Python modules count too (`python -m pkg.worker`,
-    `uvicorn pkg.main:app`). A path is tried from that file's directory, then the root, then the one
+    action, lefthook config or `.husky/` hook. Python modules count too
+    (`python -m pkg.worker`, `uvicorn pkg.main:app`, `gunicorn pkg.wsgi`, `celery -A pkg.tasks`). A path is tried from that file's directory, then the root, then the one
     package that has it; a path two packages have names neither;
   - an import, or a `<script src>`, in an `.html`, `.vue`, `.svelte`, `.astro` or `.mdx` file: a `src` is relative to the
     page, and `/x.js` is tried in each directory above the page and in its `public/`.
@@ -60,7 +62,7 @@ an entry. A pattern into build output (`./dist/x/*.js`) is not expanded, so list
 Files under `.minerva/` are never reported and never entries, and what they import counts as no use.
 
 List in `entries` what none of this finds: a script someone runs by hand from a `src/scripts/`
-directory, lint fixtures, a file whose path is built at run time
+directory, lint fixtures, what `import.meta.glob` loads, a file whose path is built at run time
 (`join(__dirname, "x.ts")`, `importlib.import_module("x")`). Python modules imported from a directory
 put on `sys.path` at run time need it in `[languages.python] roots` ([Languages](../languages.md)). A test file with a name of your own (`*.unit.ts`) belongs in the
 top-level `tests` list.
@@ -114,7 +116,7 @@ used when any of these holds:
 - **A JSON config names it as a string** (`"dep"` or `"dep/…"`): a JSON config file in the
   package directory (lockfiles excluded), or a non-dependency field of its `package.json`.
 - **A tool config names it as a string** (`environment: "jsdom"` in `vitest.config.ts`), or as
-  a key (`plugins: { tailwindcss: {} }`); `package.json` configures it in a field of its name
+  a key of its `plugins` or `presets` (`plugins: { tailwindcss: {} }`); `package.json` configures it in a field of its name
   (`"lint-staged": { … }`); or its own config file is beside `package.json` (`eslint.config.js`,
   `.prettierrc`, and `tsconfig.json` for `typescript`).
 - **A `.vue`, `.svelte`, `.astro`, `.mdx` or `.html` file, or a stylesheet, imports it.**
@@ -130,7 +132,10 @@ used when any of these holds:
 Limits to know:
 
 - Commands outside `package.json` credit nothing: a dependency only a workflow, a git hook, a
-  Makefile or a source file that spawns it (`node_modules/.bin/squawk`) runs is reported.
+  Makefile or a source file that spawns it (`node_modules/.bin/squawk`) runs is reported. So is a
+  code generator's plugin that only its YAML config names (`buf.gen.yaml`).
+- A dependency an app needs only because it bundles a workspace package that imports it is
+  reported on the app. Exempt it with a citation.
 - Under pnpm, a dependency's peers are read at the version the package's own importer entry
   lists, so a peer the package does not declare is not followed further.
 - With no lockfile, or a yarn one, peers of registry packages are not known, and a dependency

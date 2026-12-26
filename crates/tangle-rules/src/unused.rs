@@ -185,20 +185,22 @@ impl Rule for Unused {
 /// module inside it is imported, so it is reached with them.
 fn reach(graph: &Graph, entry: &[bool]) -> Vec<bool> {
     let adj = adjacency(graph);
-    let inits: Vec<(ModuleId, PathBuf)> = graph
+    let inits: HashMap<&Path, ModuleId> = graph
         .modules
         .iter()
         .filter(|m| m.language == "python" && m.path.file_name().is_some_and(|n| n == "__init__.py"))
-        .map(|m| (m.id, m.path.parent().map(Path::to_path_buf).unwrap_or_default()))
+        .map(|m| (m.path.parent().unwrap_or(Path::new("")), m.id))
         .collect();
     let mut seen = entry.to_vec();
     let mut queue: VecDeque<ModuleId> = (0..seen.len()).filter(|&m| seen[m]).collect();
-    while !queue.is_empty() {
-        flood(&adj, &mut seen, &mut queue);
-        for (init, dir) in &inits {
-            if !seen[*init] && python_package_reached(graph, &seen, dir) {
-                seen[*init] = true;
-                queue.push_back(*init);
+    while let Some(m) = queue.pop_front() {
+        let module = &graph.modules[m];
+        let packages = module.path.ancestors().skip(1).filter(|_| module.language == "python");
+        let run = packages.filter_map(|d| inits.get(d).copied());
+        for to in adj[m].iter().copied().chain(run) {
+            if !seen[to] {
+                seen[to] = true;
+                queue.push_back(to);
             }
         }
     }
@@ -219,24 +221,6 @@ fn adjacency(graph: &Graph) -> Vec<Vec<ModuleId>> {
         adj[base].push(variant);
     }
     adj
-}
-
-fn flood(adj: &[Vec<ModuleId>], seen: &mut [bool], queue: &mut VecDeque<ModuleId>) {
-    while let Some(m) = queue.pop_front() {
-        for &to in &adj[m] {
-            if !seen[to] {
-                seen[to] = true;
-                queue.push_back(to);
-            }
-        }
-    }
-}
-
-fn python_package_reached(graph: &Graph, seen: &[bool], dir: &Path) -> bool {
-    graph
-        .modules
-        .iter()
-        .any(|m| seen[m.id] && m.language == "python" && m.path.starts_with(dir))
 }
 
 fn unused_files(ws: &Workspace<'_>, graph: &Graph, reached: &[bool], severity: Severity) -> Vec<Finding> {
@@ -344,7 +328,10 @@ fn included(ws: &Workspace<'_>, modules: &BTreeSet<&Path>) -> BTreeSet<PathBuf> 
 
 /// `x` in a line `mod x;`, whatever its visibility.
 fn declared_module(line: &str) -> Option<&str> {
-    let (before, name) = line.trim().strip_suffix(';')?.rsplit_once("mod ")?;
+    let line = line.split("//").next()?.trim();
+    let (before, name) = line.strip_suffix(';')?.rsplit_once("mod ")?;
+    // After an attribute on the line (`#[cfg(unix)] mod x;`).
+    let before = before.rsplit(']').next()?.trim();
     (before.is_empty() || before.starts_with("pub")).then_some(name.trim())
 }
 

@@ -21,3 +21,6 @@
 - tangle's own tangle.toml lost its rule sections: it runs at the defaults, 62 more findings baselined.
 - `mdbook` is not installed: the docs build was not run locally, the pull request builds it.
 - Review round 1: Verifier `revise` (criteria 2 and 6) → replan; code review 9 confirmed defects, all FIX, all fixed with tests or a timing: 27,000 files 44.7 s → 1.6 s, 400 packages 9.9 s → 0.35 s. `outside.rs` split into `outside.rs`, `tool_config.rs`, `lookup.rs`. Remeasured: seekless 1,159, tryanllm 0, lorestrom 94.
+- [reviewed — folded] new-plan acceptance: Skeptic `revise`, four concerns, all folded (`input` only for bundlers, `*` inside one directory, extensionless `new Worker`, keys only under plugins/presets) (tier: reviewer — floor)
+- [verified — revise] completion round 2: criteria 1-5 and 7 met; 6 lacked a docs line for a bundled workspace package's dependency (`fractional-indexing` in lorestrom) and `buf.gen.yaml` plugins; added
+- Review round 2: 10 confirmed defects, all FIX, all fixed with tests; a chain of 1,500 Python packages 49.7 s → 1.2 s. Numbers unchanged (1,159 / 0 / 94)

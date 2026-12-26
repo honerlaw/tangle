@@ -19,17 +19,18 @@ per tool. The 2026-12-13 decision ruled plugins out, which was right while the r
 - **Files that name a file** are read as text: tool-config strings, wrangler `main`, command files
   (`core/commands.rs`), and the imports of `.html .vue .svelte .astro .mdx`, resolved by the language
   session. A path is tried from the naming file, then the root, then the one package that has it.
-- **Result:** 130, 0 and 78 (every one of the 78 in a lint-fixture directory). A sample of 40 of the
-  130 held no framework, config or deploy false alarm.
+- **Result:** 129, 0 and 78 (every one of the 78 in a lint-fixture directory). A sample of 40 of the
+  129 held no framework, config or deploy false alarm.
 - **The price is hidden dead code:** a config, script, route or `index` nobody uses is not reported, nor
   is what it alone imports.
 
 ## Implications
 - Err toward a syntactic shape, never "any word that matches a file". Splitting command words at `:`
   first made every YAML key a Python module, so a dead `jobs.py` or `db.py` went unreported in any
-  repository with a workflow. A false entry is silent; a false finding is not.
-- Left to `entries`: globs in tool configs (a coverage `include` would mark everything used), paths
-  built at run time, scripts run by hand from `src/scripts/`.
+  repository with a workflow; a translation extractor's `input: ['src/**']` is a scan list, not
+  entries. A false entry is silent; a false finding is not.
+- A glob counts only under a key that means entries (`entry`, `schema`; `input` for bundlers). Left to
+  `entries`: paths built at run time, `import.meta.glob`, scripts run by hand from `src/scripts/`.
 - Commands outside `package.json` still credit no npm dependency, so tangle's own release tooling
   exemption stands.
 - Expect to add rows as frameworks appear; each needs a used file and an unused one beside it as tests.

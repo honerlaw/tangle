@@ -1,6 +1,7 @@
 //! The files JavaScript frameworks load by where they lie, not through an import.
 
-use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
+use crate::project::globs;
+use globset::GlobSet;
 use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -83,20 +84,6 @@ const FRAMEWORKS: &[Framework] = &[
         files: &["**/*.stories"],
     },
 ];
-
-/// A set of built-in globs whose `*` stays inside one directory.
-pub fn globs(patterns: impl IntoIterator<Item = String>) -> GlobSet {
-    let mut set = GlobSetBuilder::new();
-    for p in patterns {
-        set.add(
-            GlobBuilder::new(&p)
-                .literal_separator(true)
-                .build()
-                .expect("a built-in glob compiles"),
-        );
-    }
-    set.build().expect("the built-in globs compile")
-}
 
 /// Each framework's globs.
 static FILES: LazyLock<Vec<GlobSet>> = LazyLock::new(|| {

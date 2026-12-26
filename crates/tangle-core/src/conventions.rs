@@ -6,8 +6,8 @@
 //! installed or not. What a file *names* (a worker URL, a Dockerfile's command) is resolved by the
 //! language plugins; [`crate::commands`] finds the words.
 
-use crate::frameworks::{self, globs};
-use crate::project::{Project, normalize};
+use crate::frameworks;
+use crate::project::{Project, globs, normalize};
 use globset::GlobSet;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -22,7 +22,7 @@ const SCRIPT: [&str; 8] = ["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"]
 
 /// Django's modules, below a directory with a `manage.py`: found by name, not imported.
 const DJANGO: &[&str] = &[
-    "**/{settings,urls,wsgi,asgi,apps,admin,models,signals}.py",
+    "**/{settings,urls,wsgi,asgi,apps,admin,models,signals,tasks,middleware}.py",
     "**/{settings,migrations,management/commands,templatetags,models}/**",
 ];
 
@@ -74,17 +74,18 @@ impl Conventions {
             let used = dir.ancestors().filter_map(|d| own.get(d)).flatten().copied().collect();
             out.npm.insert(dir.clone(), used);
         }
-        for f in project.files() {
-            let routes = f
-                .ancestors()
-                .nth(1)
-                .filter(|d| d.file_name().is_some_and(|n| n == "app"));
-            let package = routes.and_then(Path::parent).and_then(|p| out.npm.get(p));
-            if script_stem(f) == Some("routes") && package.is_some_and(frameworks::has_route_config) {
-                let text = project.read(f).unwrap_or_default();
-                out.routed
-                    .extend(named_modules(&text).map(|p| normalize(&routes.unwrap_or(f).join(p))));
-            }
+        // Every path is relative to `app/`, or to what `relative('./x')` gives.
+        for f in project.files().iter().filter(|f| script_stem(f) == Some("routes")) {
+            let app = f.ancestors().find(|d| {
+                let package = d.parent().and_then(|p| out.npm.get(p));
+                d.file_name().is_some_and(|n| n == "app") && package.is_some_and(frameworks::has_route_config)
+            });
+            let Some(app) = app else { continue };
+            let text = project.read(f).unwrap_or_default();
+            let relative = text.split("relative(").skip(1).filter_map(|r| r.split(QUOTES).nth(1));
+            let bases: Vec<PathBuf> = [""].into_iter().chain(relative).map(|b| app.join(b)).collect();
+            let named = named_modules(&text).flat_map(|p| bases.iter().map(move |b| normalize(&b.join(p))));
+            out.routed.extend(named);
         }
         out
     }
@@ -190,9 +191,11 @@ fn script_stem(rel: &Path) -> Option<&str> {
     SCRIPT.contains(&ext).then(|| rel.file_stem()?.to_str()).flatten()
 }
 
+const QUOTES: [char; 3] = ['"', '\'', '`'];
+
 /// The string literals of `text` that are paths to modules.
 fn named_modules(text: &str) -> impl Iterator<Item = &str> {
-    text.split(['"', '\'', '`'])
+    text.split(QUOTES)
         .filter(|s| !s.contains(char::is_whitespace) && script_stem(Path::new(s)).is_some())
 }
 

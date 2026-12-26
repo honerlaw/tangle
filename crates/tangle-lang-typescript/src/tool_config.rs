@@ -7,17 +7,20 @@ use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::LazyLock;
 use tangle_core::conventions::Conventions;
-use tangle_core::project::normalize;
+use tangle_core::project::{globs, normalize};
 use tangle_core::{LocalId, Outside};
 
 static LITERAL: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#""([^"\n]{1,300})"|'([^'\n]{1,300})'|`([^`\n$]{1,300})`"#).expect("regex"));
-/// The value of a key that names a tool's entries: a string, a list or an object of them.
+/// The value of a key that names a tool's entries: a string, a list or an object of them, or a call
+/// (`resolve(__dirname, 'src/lib')`).
 static ENTRY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"\b(?:entry|entries|entryPoints|input|schema)\s*:\s*(\[[^\]]*\]|\{[^}]*\}|["'`][^"'`\n]*["'`])"#)
-        .expect("regex")
+    Regex::new(
+        r#"\b(entry|entries|entryPoints|input|schema)\s*:\s*(\[[^\]]*\]|\{[^}]*\}|["'`][^"'`\n]*["'`]|[\w.]+\([^)]*\))"#,
+    )
+    .expect("regex")
 });
-static KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"([A-Za-z][\w-]*)\s*:").expect("regex"));
+static PLUGINS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\b(?:plugins|presets)\s*:\s*\{").expect("regex"));
 
 /// A tool config's string literals: a path to a module makes it an entry, and any other may name a
 /// package (a preset, an alias).
@@ -38,9 +41,8 @@ pub fn literals(
         .collect();
     out.entries.extend(configured_entries(session, file, text));
     // `plugins: { tailwindcss: {} }` names a package as a key.
-    let keys = KEY.captures_iter(text).filter_map(|c| c.get(1));
-    out.packages
-        .extend(keys.map(|k| (file.to_path_buf(), k.as_str().to_string())));
+    let keys = plugin_keys(text).into_iter().filter(|k| is_bare(k));
+    out.packages.extend(keys.map(|k| (file.to_path_buf(), k.to_string())));
     let dir = file.parent().unwrap_or(Path::new(""));
     for s in found {
         let path = s.trim_start_matches("<rootDir>/");
@@ -60,31 +62,61 @@ pub fn literals(
 }
 
 /// What a tool config names as its entries (`entry: ['src/*.ts']`, `schema: './src/db'`), where a
-/// glob or a path without an extension counts too.
+/// glob or a path without an extension counts too. `input` is an entry only to a bundler: other
+/// tools scan it (a translation extractor's `input: ['src/**/*.ts']` runs nothing).
 fn configured_entries(session: &TsSession, file: &Path, text: &str) -> Vec<LocalId> {
     let dir = file.parent().unwrap_or(Path::new(""));
-    let values = ENTRY.captures_iter(text).filter_map(|c| c.get(1));
-    let paths: Vec<&str> = values
+    let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    let bundler = ["vite", "vitest", "rollup", "rolldown"]
+        .iter()
+        .any(|b| name.starts_with(&format!("{b}.")));
+    let paths: Vec<&str> = ENTRY
+        .captures_iter(text)
+        .filter(|c| bundler || &c[1] != "input")
+        .filter_map(|c| c.get(2))
         .flat_map(|v| LITERAL.captures_iter(v.as_str()))
         .filter_map(|c| c.get(1).or(c.get(2)).or(c.get(3)))
         .map(|m| m.as_str())
         .collect();
-    let (globs, plain): (Vec<&str>, Vec<&str>) = paths
+    let (patterns, plain): (Vec<&str>, Vec<&str>) = paths
         .into_iter()
         .filter(|p| !p.starts_with('!'))
-        .partition(|p| p.contains('*'));
-    let globs: Vec<String> = globs
-        .iter()
-        .map(|g| normalize(&dir.join(g)).to_string_lossy().replace('\\', "/"))
-        .collect();
+        .partition(|p| p.contains(['*', '{']));
     let mut out: Vec<LocalId> = plain.iter().filter_map(|p| session.at(dir, p)).collect();
-    if let Ok(set) = tangle_core::project::build_globset(&globs) {
-        let matched = session
-            .modules
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| set.is_match(&m.path));
-        out.extend(matched.map(|(i, _)| i));
+    if !patterns.is_empty() {
+        let set = globs(
+            patterns
+                .iter()
+                .map(|g| normalize(&dir.join(g)).to_string_lossy().replace('\\', "/")),
+        );
+        let matched = session.modules.iter().enumerate();
+        out.extend(matched.filter(|(_, m)| set.is_match(&m.path)).map(|(i, _)| i));
+    }
+    out
+}
+
+/// The keys of each `plugins: { … }` or `presets: { … }`: packages, as `PostCSS` has them.
+fn plugin_keys(text: &str) -> BTreeSet<&str> {
+    let mut out = BTreeSet::new();
+    for m in PLUGINS.find_iter(text) {
+        let mut depth = 1usize;
+        let mut key = m.end();
+        for (i, c) in text[m.end()..].char_indices().map(|(i, c)| (m.end() + i, c)) {
+            match c {
+                '{' | '[' | '(' => depth += 1,
+                '}' | ']' | ')' => depth -= 1,
+                ':' if depth == 1 => {
+                    out.insert(text[key..i].trim().trim_matches(['"', '\'']));
+                }
+                _ => {}
+            }
+            if depth == 0 {
+                break;
+            }
+            if depth == 1 && matches!(c, ',' | '\n') {
+                key = i + 1;
+            }
+        }
     }
     out
 }

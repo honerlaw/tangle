@@ -20,6 +20,9 @@ static IMPORT: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"\b(?:from|import)\s*\(?\s*["']([^"'\n]+)["']"#).expect("regex"));
 static SCRIPT_SRC: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?i)<script\b[^>]*?\ssrc\s*=\s*["']([^"']+)["']"#).expect("regex"));
+static TEMPLATED_SRC: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r#"(?i)<script\b[^>]*?\ssrc\s*=\s*["']\s*\{[{%][^>]*?["']([^"'\s>]+\.[mc]?[jt]sx?)["']"#).expect("regex")
+});
 /// `"main": "src/index.ts"` or `main = "src/index.ts"` in a wrangler config.
 static MAIN: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r#"(?m)^[\s{]*"?main"?\s*[:=]\s*["']([^"'\n]+)["']"#).expect("regex"));
@@ -37,7 +40,7 @@ pub fn used(session: &TsSession, project: &Project, conventions: &Conventions) -
         let ext = f.extension().and_then(|e| e.to_str()).unwrap_or("");
         if STYLES.contains(&ext) {
             let text = project.read(f).unwrap_or_default();
-            out.packages.extend(styled(&text).map(|p| (f.clone(), p.to_string())));
+            stylesheet(session, f, &text, &mut out);
             continue;
         }
         let importer = IMPORTERS.contains(&ext);
@@ -57,6 +60,12 @@ pub fn used(session: &TsSession, project: &Project, conventions: &Conventions) -
             out.entries.extend(main.filter_map(|m| session.at(dir, m.as_str())));
         }
     }
+    commanded(session, &near, project, conventions, &mut out);
+    out
+}
+
+/// The modules command files (a Dockerfile, a workflow, a shell script) name by path.
+fn commanded(session: &TsSession, near: &Near, project: &Project, conventions: &Conventions, out: &mut Outside) {
     for (file, words) in mentions(project) {
         for w in words.iter().filter(|w| names_module(w)) {
             // `/app/dist/server.js` is the image's path: the directory it copied to is not ours.
@@ -65,11 +74,22 @@ pub fn used(session: &TsSession, project: &Project, conventions: &Conventions) -
             let found = [Some(w), below]
                 .into_iter()
                 .flatten()
-                .find_map(|w| session.named(&near, conventions, &file, w));
+                .find_map(|w| session.named(near, conventions, &file, w));
             out.entries.extend(found);
         }
     }
-    out
+}
+
+/// The packages a stylesheet loads, and the local plugins (`@plugin "../hero.ts"`).
+fn stylesheet(session: &TsSession, file: &Path, text: &str, out: &mut Outside) {
+    let dir = file.parent().unwrap_or(Path::new(""));
+    for spec in styled(text) {
+        if spec.starts_with('.') {
+            out.entries.extend(session.at(dir, spec));
+        } else if is_bare(spec) && !spec.contains(':') {
+            out.packages.push((file.to_path_buf(), package_name(spec).to_string()));
+        }
+    }
 }
 
 /// The specifiers of a file tangle does not parse, resolved as an import from there would be.
@@ -83,6 +103,11 @@ fn imports(session: &TsSession, near: &Near, file: &Path, text: &str, out: &mut 
             .filter(|s| !s.starts_with('/') && !s.contains("://"))
             .filter_map(|s| session.at(dir, s)),
     );
+    // `{% static 'js/app.js' %}`, `{{ url_for('static', filename='js/app.js') }}`: below a
+    // `static/` beside or above the templates.
+    let templated = TEMPLATED_SRC.captures_iter(text).filter_map(|c| c.get(1));
+    out.entries
+        .extend(templated.filter_map(|m| dir.ancestors().find_map(|d| session.at(&d.join("static"), m.as_str()))));
     let rooted = SCRIPT_SRC.captures_iter(text).filter(|c| c[1].starts_with('/'));
     let specifiers: BTreeSet<&str> = IMPORT
         .captures_iter(text)
@@ -108,13 +133,9 @@ fn imports(session: &TsSession, near: &Near, file: &Path, text: &str, out: &mut 
     }
 }
 
-/// The packages a stylesheet loads: `@import "tailwindcss"`, `@plugin "x"`, `@use "~x/y"`.
+/// What a stylesheet loads: `@import "tailwindcss"`, `@plugin "../hero.ts"`, `@use "~x/y"`.
 fn styled(text: &str) -> impl Iterator<Item = &str> {
     let loaded = STYLE_IMPORT.captures_iter(text).filter_map(|c| c.get(1));
     let directive = text.contains("@tailwind ").then_some("tailwindcss");
-    loaded
-        .map(|m| m.as_str().trim_start_matches('~'))
-        .filter(|s| is_bare(s) && !s.contains(':'))
-        .map(package_name)
-        .chain(directive)
+    loaded.map(|m| m.as_str().trim_start_matches('~')).chain(directive)
 }

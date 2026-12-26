@@ -781,6 +781,16 @@ impl Extractor<'_> {
         }
     }
 
+    /// Whether `node` is what a `new Worker(…)` runs, and `path` names no directory.
+    fn is_worker(&self, node: Node<'_>, path: &str) -> bool {
+        let outer = node.parent().and_then(|args| args.parent());
+        let class = outer.and_then(|n| n.child_by_field_name("constructor"));
+        class.is_some_and(|c| matches!(self.text(c).as_str(), "Worker" | "SharedWorker"))
+            && !path.ends_with('/')
+            && !path.ends_with("..")
+            && path != "."
+    }
+
     /// The path in `new URL('./x', import.meta.url)`: a worker, or another file loaded by URL.
     fn module_url(&self, node: Node<'_>) -> Option<String> {
         let args = node.child_by_field_name("arguments")?;
@@ -790,8 +800,9 @@ impl Extractor<'_> {
         (self.text(node.child_by_field_name("constructor")?) == "URL")
             .then(|| self.string(path))
             .flatten()
-            // A file, not a directory (`new URL('..', …)`): that loads no `index`.
-            .filter(|p| p.starts_with('.') && Path::new(p).extension().is_some())
+            // A file, not a directory (`new URL('..', …)`): that loads no `index`. A bundler finds
+            // `new Worker(new URL('./worker', …))` without its extension.
+            .filter(|p| p.starts_with('.') && (Path::new(p).extension().is_some() || self.is_worker(node, p)))
     }
 
     /// `import('x')` (deferred, or type-only inside a type) and `require('x')`.

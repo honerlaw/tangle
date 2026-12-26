@@ -221,6 +221,23 @@ const PY: &str = "import used\n";
 /// `used`.
 const RUN_FROM_OUTSIDE: &[(&str, &[(&str, &str)])] = &[
     (
+        "gunicorn-lines",
+        &[
+            (
+                "entrypoint.sh",
+                "exec gunicorn \\\n  --bind 0.0.0.0:80 \\\n  --workers 4 \\\n  --worker-class uvicorn.workers.UvicornWorker \\\n  --timeout 120 \\\n  --access-logfile - \\\n  --error-logfile - \\\n  app.main:app\n",
+            ),
+            ("app/main.py", PY),
+        ],
+    ),
+    (
+        "celery-attribute",
+        &[
+            ("Procfile", "worker: celery -A app.worker.celery_app worker\n"),
+            ("app/worker.py", PY),
+        ],
+    ),
+    (
         "poetry",
         &[
             ("pyproject.toml", "[tool.poetry.scripts]\np = \"pkg.cli:main\"\n"),
@@ -619,6 +636,7 @@ fn a_tool_configs_globs_reach_only_what_its_tool_runs() {
                 "export default { input: ['lib/**/*.ts'] };\n",
             ),
             ("src/a.ts", "export {};\n"),
+            ("lib/theme.scss", "@use \"./dead\";\n"),
             ("src/deep/dead.ts", "export const a = 1;\n"),
             ("lib/dead.ts", "export const a = 1;\n"),
         ],
@@ -633,11 +651,13 @@ fn a_config_key_outside_plugins_credits_no_dependency() {
         &[
             (
                 "package.json",
-                r#"{"devDependencies": {"open": "1", "autoprefixer": "1"}}"#,
+                r#"{"devDependencies": {"open": "1", "autoprefixer": "1", "cssnano": "1", "jest-environment-jsdom": "1", "sass": "1"}}"#,
             ),
+            ("a.scss", ".a { color: red; }\n"),
+            ("jest.config.js", "module.exports = { testEnvironment: 'jsdom' };\n"),
             (
                 "vite.config.ts",
-                "export default { server: { open: true }, css: { plugins: { autoprefixer: {} } } };\n",
+                "export default { server: { open: true }, css: { plugins: { autoprefixer: {}, ...(prod ? { cssnano: {} } : {}) } } };\n",
             ),
         ],
     );

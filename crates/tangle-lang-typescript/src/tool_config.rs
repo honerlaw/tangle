@@ -44,6 +44,9 @@ pub fn literals(
     let keys = plugin_keys(text).into_iter().filter(|k| is_bare(k));
     out.packages.extend(keys.map(|k| (file.to_path_buf(), k.to_string())));
     let dir = file.parent().unwrap_or(Path::new(""));
+    let jest = file
+        .file_name()
+        .is_some_and(|n| n.to_string_lossy().starts_with("jest."));
     for s in found {
         let path = s.trim_start_matches("<rootDir>/");
         let module = if names_module(path) {
@@ -55,7 +58,13 @@ pub fn literals(
         };
         match module {
             Some(id) => out.entries.push(id),
-            None if is_bare(s) => out.packages.push((file.to_path_buf(), package_name(s).to_string())),
+            None if is_bare(s) => {
+                out.packages.push((file.to_path_buf(), package_name(s).to_string()));
+                // Jest's short name: `testEnvironment: "jsdom"`.
+                if jest {
+                    out.packages.push((file.to_path_buf(), format!("jest-environment-{s}")));
+                }
+            }
             None => {}
         }
     }
@@ -101,11 +110,12 @@ fn plugin_keys(text: &str) -> BTreeSet<&str> {
     for m in PLUGINS.find_iter(text) {
         let mut depth = 1usize;
         let mut key = m.end();
+        // At any depth: `...(production ? { cssnano: {} } : {})`.
         for (i, c) in text[m.end()..].char_indices().map(|(i, c)| (m.end() + i, c)) {
             match c {
                 '{' | '[' | '(' => depth += 1,
                 '}' | ']' | ')' => depth -= 1,
-                ':' if depth == 1 => {
+                ':' => {
                     out.insert(text[key..i].trim().trim_matches(['"', '\'']));
                 }
                 _ => {}
@@ -113,7 +123,7 @@ fn plugin_keys(text: &str) -> BTreeSet<&str> {
             if depth == 0 {
                 break;
             }
-            if depth == 1 && matches!(c, ',' | '\n') {
+            if matches!(c, ',' | '\n' | '{' | '(') {
                 key = i + 1;
             }
         }

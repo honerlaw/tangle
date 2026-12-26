@@ -63,7 +63,8 @@ Files under `.minerva/` are never reported and never entries, and what they impo
 
 List in `entries` what none of this finds: a script someone runs by hand from a `src/scripts/`
 directory, lint fixtures, what `import.meta.glob` loads, a file whose path is built at run time
-(`join(__dirname, "x.ts")`, `importlib.import_module("x")`). Python modules imported from a directory
+(`join(__dirname, "x.ts")`, `importlib.import_module("x")`), a Python app only another
+module names in a string (`uvicorn.run("app.main:app")`). Python modules imported from a directory
 put on `sys.path` at run time need it in `[languages.python] roots` ([Languages](../languages.md)). A test file with a name of your own (`*.unit.ts`) belongs in the
 top-level `tests` list.
 
@@ -119,7 +120,8 @@ used when any of these holds:
   a key of its `plugins` or `presets` (`plugins: { tailwindcss: {} }`); `package.json` configures it in a field of its name
   (`"lint-staged": { … }`); or its own config file is beside `package.json` (`eslint.config.js`,
   `.prettierrc`, and `tsconfig.json` for `typescript`).
-- **A `.vue`, `.svelte`, `.astro`, `.mdx` or `.html` file, or a stylesheet, imports it.**
+- **A `.vue`, `.svelte`, `.astro`, `.mdx` or `.html` file, or a stylesheet, imports it.** Sass and Less files use their
+  compiler.
 - **It is an `@types/x` whose `x` is in use** by any of these, imported undeclared, or listed in a
   tsconfig `types`. `@types/node` counts when a Node built-in is imported or a tool config in
   JavaScript or TypeScript is beside `package.json`, and

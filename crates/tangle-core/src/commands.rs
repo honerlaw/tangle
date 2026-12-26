@@ -38,7 +38,8 @@ pub fn mentions(project: &Project) -> Vec<(PathBuf, Vec<String>)> {
                 .lines()
                 .filter(|l| !l.trim_start().starts_with('#'))
                 .flat_map(|l| l.split(|c: char| c.is_whitespace() || "\"'`,;&|()[]{}=".contains(c)))
-                .filter(|w| !w.is_empty())
+                // A lone `\` only continues the line.
+                .filter(|w| !w.is_empty() && *w != "\\")
                 .map(str::to_string)
                 .collect();
             Some((f.clone(), words))

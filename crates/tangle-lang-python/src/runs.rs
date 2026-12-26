@@ -25,7 +25,9 @@ const INTERPRETERS: &[&str] = &["coverage", "debugpy", "pypy", "python", "uv", "
 /// Programs whose `-m` is something else, however near an interpreter is.
 const OTHERS: &[&str] = &["docker", "gh", "git", "make", "pytest"];
 /// How far back a word's program is looked for, past its options.
-const REACH: usize = 16;
+const REACH: usize = 48;
+/// Programs whose `a:b` argument is a script of the package's.
+const SCRIPTS: &[&str] = &["bun", "npm", "pnpm", "run", "yarn"];
 
 /// The module word `i` of a command runs: `app` in `uvicorn app:main` and `celery -A app`, after
 /// `python -m`, or in `from app import x`. A YAML key (`jobs:`), an image (`redis:alpine`), a
@@ -36,7 +38,8 @@ pub fn module_word(words: &[String], i: usize) -> Option<&str> {
     let earlier = || words[i.saturating_sub(REACH)..i].iter().rev().map(|w| program(w));
     let runner = || earlier().find(|w| RUNNERS.contains(&w.as_str()));
     if let Some((module, attribute)) = word.split_once(':') {
-        return (is_dotted(module) && is_dotted(attribute) && runner().is_some()).then_some(module);
+        return (is_dotted(module) && is_dotted(attribute) && !SCRIPTS.contains(&previous) && runner().is_some())
+            .then_some(module);
     }
     if !is_dotted(word) {
         return None;
@@ -161,6 +164,7 @@ mod tests {
             "pnpm test:unit",
             "docker pull redis:alpine",
             "jobs:",
+            "uvicorn x yarn lint:fix",
             "uv run git commit -m work",
             "uv run pytest -m slow",
             "python x.py work",

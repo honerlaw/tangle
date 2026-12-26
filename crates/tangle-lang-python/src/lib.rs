@@ -240,7 +240,8 @@ impl PySession {
                     let word = word.trim_start_matches('/');
                     at(word).or_else(|| word.split_once('/').and_then(|(_, rest)| at(rest)))
                 } else {
-                    runs::module_word(&words, i).and_then(named)
+                    // `celery -A app.worker.celery_app` may name an attribute of the module.
+                    runs::module_word(&words, i).and_then(|m| named(m).or_else(|| named(m.rsplit_once('.')?.0)))
                 };
                 out.extend(found);
             }

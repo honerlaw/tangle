@@ -1,7 +1,7 @@
 # Proposal: strict-by-default
 
 **Date**: 2026-12-25
-**Status**: Draft
+**Status**: Shipped (2026-12-25)
 
 ## Goal
 In 5.0 a repository with no `tangle.toml` gets every built-in rule that needs no repository fact,
@@ -65,6 +65,8 @@ answer installed or not. Promote writes the amending entry.
 - Python: `setup.py`, `noxfile.py`, `sitecustomize.py`, Alembic's `env.py` and versions, Django's
   conventional modules when a `manage.py` exists.
 - Rust: a `.rs` file under the `tests` globs, or one an `include!` names, is not an orphan.
+- (As built, the rest of B is as `replan.md` amends it: which command words are Python modules, which
+  config keys take globs, stylesheets, React Router's `routes.ts`, and what credits a dependency.)
 - Files other files name: `new URL('./x', import.meta.url)` in any module (a worker loaded by URL); a
   path in a tool config's string literals (`entry`, `setupFiles`, `schema`), in
   `wrangler.{toml,json,jsonc}` `main`, or in a Dockerfile, compose file, Procfile, Makefile, shell

@@ -29,7 +29,7 @@ static MAIN: LazyLock<Regex> =
 
 const STYLES: [&str; 6] = ["css", "scss", "sass", "less", "pcss", "postcss"];
 static STYLE_IMPORT: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r#"@(?:import|plugin|use|forward|reference|config)\s+(?:url\(\s*)?["']([^"'\n]+)["']"#).expect("regex")
+    Regex::new(r#"@(import|plugin|use|forward|reference|config)\s+(?:url\(\s*)?["']([^"'\n]+)["']"#).expect("regex")
 });
 /// What everything outside the import graph uses.
 pub fn used(session: &TsSession, project: &Project, conventions: &Conventions) -> Outside {
@@ -80,15 +80,28 @@ fn commanded(session: &TsSession, near: &Near, project: &Project, conventions: &
     }
 }
 
-/// The packages a stylesheet loads, and the local plugins (`@plugin "../hero.ts"`).
+/// What a stylesheet loads: packages (`@import "tailwindcss"`, `@use "~x/y"`), and the scripts of
+/// `@plugin "../hero.ts"` and `@config`. A relative `@use "./theme"` is a stylesheet, not `theme.ts`.
 fn stylesheet(session: &TsSession, file: &Path, text: &str, out: &mut Outside) {
     let dir = file.parent().unwrap_or(Path::new(""));
-    for spec in styled(text) {
-        if spec.starts_with('.') {
+    for c in STYLE_IMPORT.captures_iter(text) {
+        let spec = c[2].trim_start_matches('~');
+        if spec.starts_with('.') && matches!(&c[1], "plugin" | "config") {
             out.entries.extend(session.at(dir, spec));
         } else if is_bare(spec) && !spec.contains(':') {
             out.packages.push((file.to_path_buf(), package_name(spec).to_string()));
         }
+    }
+    // The bundler loads the language's compiler by itself.
+    let compilers: &[&str] = match file.extension().and_then(|e| e.to_str()) {
+        Some("scss" | "sass") => &["sass", "sass-embedded", "node-sass"],
+        Some("less") => &["less"],
+        _ => &[],
+    };
+    out.packages
+        .extend(compilers.iter().map(|c| (file.to_path_buf(), (*c).to_string())));
+    if text.contains("@tailwind ") {
+        out.packages.push((file.to_path_buf(), "tailwindcss".to_string()));
     }
 }
 
@@ -131,11 +144,4 @@ fn imports(session: &TsSession, near: &Near, file: &Path, text: &str, out: &mut 
             Resolution::Unresolved(_) | Resolution::Ignore => {}
         }
     }
-}
-
-/// What a stylesheet loads: `@import "tailwindcss"`, `@plugin "../hero.ts"`, `@use "~x/y"`.
-fn styled(text: &str) -> impl Iterator<Item = &str> {
-    let loaded = STYLE_IMPORT.captures_iter(text).filter_map(|c| c.get(1));
-    let directive = text.contains("@tailwind ").then_some("tailwindcss");
-    loaded.map(|m| m.as_str().trim_start_matches('~')).chain(directive)
 }

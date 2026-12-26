@@ -414,7 +414,8 @@ entries = ["tools/lint-fixtures/**", "evals/*.ts"]
 
   List in `entries` what none of this finds: a script someone runs by hand from a `src/scripts/`
   directory, lint fixtures, what `import.meta.glob` loads, a file whose path is built at run time
-  (`join(__dirname, "x.ts")`, `importlib.import_module("x")`). Python modules imported from a directory
+  (`join(__dirname, "x.ts")`, `importlib.import_module("x")`), a Python app only another
+  module names in a string (`uvicorn.run("app.main:app")`). Python modules imported from a directory
   put on `sys.path` at run time need it in `[languages.python] roots` ([Languages](#how-languages-are-analyzed)). A test file with a name of your own (`*.unit.ts`) belongs in the
   top-level `tests` list.
 
@@ -449,7 +450,8 @@ entries = ["tools/lint-fixtures/**", "evals/*.ts"]
     `plugins` or `presets`, no
     field of its name in `package.json` configures (`"lint-staged": { … }`), has no config file of
     its own beside `package.json` (`eslint.config.js`, `.prettierrc`, `tsconfig.json` for
-    `typescript`), and no `.vue`, `.svelte`, `.astro`, `.mdx` or `.html` file or stylesheet imports. Commands outside `package.json` credit nothing: a
+    `typescript`), and no `.vue`, `.svelte`, `.astro`, `.mdx` or `.html` file or stylesheet imports
+    (Sass and Less files use their compiler). Commands outside `package.json` credit nothing: a
     dependency only a workflow, a git hook, a Makefile or a source file
     that spawns it runs is reported, as is a plugin only a code generator's YAML config names
     (`buf.gen.yaml`), and one an app needs only because it bundles a workspace package that

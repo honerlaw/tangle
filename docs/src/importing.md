@@ -28,7 +28,7 @@ running it again changes nothing. It needs no network.
 | `ruff.toml`, `.ruff.toml`, `[tool.ruff]` | `[external.ruff]`, exemptions |
 | `[tool.black]`, `[tool.isort]` | `[external.ruff]`: Ruff formats and sorts imports in their place |
 | `biome.json`, `biome.jsonc` | `[external.biome]`, exemptions |
-| `.prettierrc` (JSON, YAML or TOML), `prettier` in `package.json` | `[external.biome]`: Biome formats JavaScript and TypeScript in its place |
+| `.prettierrc` (JSON, YAML or TOML), `prettier` in `package.json` or `package.yaml` | `[external.biome]`: Biome formats JavaScript and TypeScript in its place |
 | The root `.editorconfig` | `[external.biome]`, when Prettier is in use, or a Biome config sets `useEditorconfig` |
 | `ty.toml`, `[tool.ty]` | exemptions |
 | `rustfmt.toml`, `clippy.toml`, and their dotted names | `[external.rustfmt.style]`, `[external.clippy.rule-options]` |
@@ -37,9 +37,13 @@ running it again changes nothing. It needs no network.
 Prettier's own defaults are written too where Biome's differ (spaces rather than tabs, and what
 versions 1 and 2 do with trailing commas and arrow functions). Neither they nor `.editorconfig` are
 where a Biome config already formats the directory Prettier is set up in, or where Prettier's config
-is one tangle does not read, as that may say otherwise. `.editorconfig` can say one thing for `.ts`
-files and another for `.js`: the import takes what it says for the extension most of your scripts
-have.
+is one tangle does not read, as that may say otherwise. The version is the newest your manifest
+allows, and pnpm's `catalog:` is followed.
+
+An `.editorconfig` can say different things for different files, and tangle has one style. The import
+takes what it says for most of your scripts, and lists the settings of the other sections as not
+carried. Only the one at the root is read. A line Prettier 3 or Biome cannot parse, such as a comment
+after a section's name, makes them ignore the whole file, and the import does the same.
 
 ESLint's config and the `tsconfig.json` files stay where they are, and stay committed: tangle
 reads them in place.

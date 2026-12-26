@@ -48,14 +48,14 @@ fn option(name: &str, value: &Value) -> What {
 }
 
 /// What Prettier does unasked where Biome differs, given its major version.
-pub fn defaults(major: Option<u64>) -> Vec<Found> {
+pub fn defaults(major: u64) -> Vec<Found> {
     let mut out = vec![("useTabs", style("indent-style", json!("space")))];
     match major {
-        Some(1) => {
+        1 => {
             out.push(("trailingComma", style("trailing-commas", json!("none"))));
             out.push(("arrowParens", style("arrow-parentheses", json!("asNeeded"))));
         }
-        Some(2) => out.push(("trailingComma", style("trailing-commas", json!("es5")))),
+        2 => out.push(("trailingComma", style("trailing-commas", json!("es5")))),
         _ => {}
     }
     out.into_iter()

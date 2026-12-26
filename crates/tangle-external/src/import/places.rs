@@ -21,6 +21,7 @@ pub const BLACK: Places = &[("pyproject.toml", &["tool", "black"])];
 pub const ISORT: Places = &[("pyproject.toml", &["tool", "isort"])];
 pub const PRETTIER: Places = &[
     ("package.json", &["prettier"]),
+    ("package.yaml", &["prettier"]),
     (".prettierrc", &[]),
     (".prettierrc.json", &[]),
     (".prettierrc.yaml", &[]),

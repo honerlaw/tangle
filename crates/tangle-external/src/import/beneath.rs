@@ -10,7 +10,8 @@ use super::ctx::Repo;
 use super::editorconfig::{self, Reader};
 use super::found::{Found, What, not_carried};
 use super::kinds::{Chain, KINDS, Sources};
-use super::{biome, load, named, prettier};
+use super::{biome, load, named, prettier, version};
+use crate::biome::EXTENSIONS;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -24,7 +25,8 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
         c.kind.name == "biome" && biome::formats(&docs) && biome::uses_editorconfig(&docs)
     });
     if let Some(n) = takes {
-        out.chains[n].layers.extend(editorconfig(repo, Reader::Biome));
+        let layer = editorconfig(repo, &out.chains[n].dir, Reader::Biome);
+        out.chains[n].layers.extend(layer);
     }
     let Some((home, source, major)) = home(repo, &out.chains) else {
         return;
@@ -39,7 +41,7 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
     });
     let read = |n: &usize| out.chains[*n].layers[0].found.iter().all(|f| !f.key.is_empty());
     let known = own.is_none_or(|n| n.as_ref().is_some_and(read));
-    let mut beneath = editorconfig(repo, Reader::Prettier);
+    let mut beneath = editorconfig(repo, &home, Reader::Prettier { major });
     let mut defaults = Layer {
         found: prettier::defaults(major),
         ..Layer::of(&source)
@@ -60,7 +62,9 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
         Some(n) => out.chains[n].layers.extend(beneath),
         None => out.chains.extend(beneath.and_then(|l| alone(String::new(), l))),
     }
-    out.chains.extend(alone(home, defaults));
+    if !named::is_unread_prettier(&source) {
+        out.chains.extend(alone(home, defaults));
+    }
 }
 
 /// A chain of what no config of Prettier's says.
@@ -74,15 +78,21 @@ fn alone(dir: String, layer: Layer) -> Option<Chain> {
 }
 
 /// Where Prettier is used, the file that shows it, and the major version asked for.
-fn home(repo: &Repo<'_>, chains: &[Chain]) -> Option<(String, PathBuf, Option<u64>)> {
-    let depends = prettier_dependency(repo);
-    let major = depends.as_ref().and_then(|(_, major)| *major);
+fn home(repo: &Repo<'_>, chains: &[Chain]) -> Option<(String, PathBuf, u64)> {
+    let depends = version::dependency(repo);
+    let major = depends.as_ref().map_or(version::NEWEST, |(_, major)| *major);
+    let unread = repo.files.iter().filter(|f| named::is_unread_prettier(f));
+    let unread = unread.map(|f| (parent(f), f.to_path_buf()));
     let configured = chains.iter().filter(|c| c.kind.name == "prettier");
     let configs = configured.map(|c| (c.dir.clone(), c.layers[0].source.clone()));
-    let manifest = depends.map(|(m, _)| (crate::tools::slash(m.parent().unwrap_or(Path::new(""))), m));
-    let all = manifest.into_iter().chain(configs);
+    let manifest = depends.map(|(m, _)| (parent(&m), m));
+    let all = manifest.into_iter().chain(configs).chain(unread);
     let (dir, source) = all.min_by_key(|(dir, _)| Path::new(dir).components().count())?;
     Some((dir, source, major))
+}
+
+fn parent(file: &Path) -> String {
+    crate::tools::slash(file.parent().unwrap_or(Path::new("")))
 }
 
 /// What `find` gives for `dir` or the nearest directory above it.
@@ -128,43 +138,24 @@ fn documents(repo: &Repo<'_>, chain: &Chain) -> Vec<Value> {
     read.collect()
 }
 
-fn editorconfig(repo: &Repo<'_>, reader: Reader) -> Option<Layer> {
+fn editorconfig(repo: &Repo<'_>, dir: &str, reader: Reader) -> Option<Layer> {
     let rel = Path::new(".editorconfig");
     let text = repo.files.contains(rel).then(|| load::read(repo.root, rel).ok())??;
-    let found: Vec<Found> = editorconfig::read(&text, script(repo), reader);
+    let found: Vec<Found> = editorconfig::read(&text, &scripts(repo, dir), reader);
     Some(Layer {
         found,
         ..Layer::of(rel)
     })
 }
 
-/// The extension most scripts here have, a tool's own config aside.
-fn script(repo: &Repo<'_>) -> &'static str {
-    const LEAST_LIKELY_FIRST: [&str; 8] = ["cts", "mts", "cjs", "mjs", "jsx", "js", "tsx", "ts"];
-    let config = |f: &Path| f.to_string_lossy().contains(".config.") || named::is_unread_prettier(f);
-    let count = |e: &str| {
-        let of = |f: &&&Path| f.extension().is_some_and(|x| x == e) && !config(f);
-        repo.files.iter().filter(of).count()
+/// The scripts under `dir`, a tool's own config aside.
+fn scripts<'a>(repo: &'a Repo<'_>, dir: &str) -> Vec<&'a Path> {
+    let script = |f: &Path| {
+        f.extension()
+            .and_then(|e| e.to_str())
+            .is_some_and(|e| EXTENSIONS.contains(&e))
     };
-    // The last of equals wins.
-    LEAST_LIKELY_FIRST.into_iter().max_by_key(|e| count(e)).unwrap_or("ts")
-}
-
-/// The `package.json` nearest the root that depends on Prettier, and the major version it asks for.
-fn prettier_dependency(repo: &Repo<'_>) -> Option<(PathBuf, Option<u64>)> {
-    let named = |f: &&&Path| f.file_name().is_some_and(|n| n == "package.json");
-    let mut manifests: Vec<&&Path> = repo.files.iter().filter(named).collect();
-    manifests.sort_by_key(|f| f.components().count());
-    manifests.into_iter().find_map(|rel| {
-        let doc = load::file(repo.root, rel).ok()?;
-        let wanted = ["dependencies", "devDependencies"]
-            .iter()
-            .find_map(|s| doc[*s]["prettier"].as_str())?;
-        let digits: String = wanted
-            .chars()
-            .skip_while(|c| !c.is_ascii_digit())
-            .take_while(char::is_ascii_digit)
-            .collect();
-        Some((rel.to_path_buf(), digits.parse().ok()))
-    })
+    let config = |f: &Path| f.to_string_lossy().contains(".config.") || named::is_unread_prettier(f);
+    let all = repo.files.iter().copied();
+    all.filter(|f| f.starts_with(dir) && script(f) && !config(f)).collect()
 }

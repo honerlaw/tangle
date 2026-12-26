@@ -32,8 +32,10 @@ mod python;
 mod ruff;
 mod rust;
 mod scope;
+mod sections;
 mod sources;
 mod ty;
+mod version;
 mod walk;
 mod weigh;
 

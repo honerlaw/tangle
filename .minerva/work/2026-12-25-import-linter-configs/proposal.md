@@ -60,7 +60,7 @@ nothing is written; it applies to every per-path rule-off of that run.
 - Named with one line, not read: `.prettierignore`, Prettier program configs, `.flake8`, `.isort.cfg`, pylint,
   those sections of setup.cfg and tox.ini, and configs of the other outside linters. ESLint's config and
   tsconfigs are reported as staying: tangle reads them where they are, so they stay committed.
-- `.editorconfig` gives only `indent_style`, `indent_size`/`tab_width`, `max_line_length`, `end_of_line` from
+- `.editorconfig` gives only `indent_style`, `indent_size`/`tab_width`, `max_line_length`, `end_of_line` (and, for Prettier, `quote_type`) from
   `[*]` and sections naming JS/TS files. Only those get rows, and it is never listed as replaced.
 - Prettier's defaults are written where they differ from Biome's: spaces, and `trailingComma` `es5` when the
   repository's Prettier is version 2. `.editorconfig` sits between them and Prettier's own keys.

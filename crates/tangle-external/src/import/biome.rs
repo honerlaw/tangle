@@ -41,18 +41,19 @@ pub fn uses_editorconfig(docs: &[Value]) -> bool {
 pub fn includes(docs: &[Value]) -> Vec<Vec<String>> {
     let at = ["/files/includes", "/formatter/includes"];
     let listed = at.iter().filter_map(|at| first(docs, at)).map(strings);
-    let overrides = docs.iter().filter_map(|d| d["overrides"].as_array()).flatten();
-    let off = overrides.filter(|o| !formats(std::slice::from_ref(o))).filter_map(|o| {
+    // A later override wins over an earlier one, and a config's over its bases'.
+    let overrides = docs.iter().rev().filter_map(|d| d["overrides"].as_array()).flatten();
+    let switched = overrides.filter_map(|o| {
+        let own = std::slice::from_ref(o);
+        let set = first(own, "/javascript/formatter/enabled").or_else(|| first(own, "/formatter/enabled"));
+        let to = if set?.as_bool()? { "" } else { "!" };
         let named = strings(&o["includes"]);
         // One that names files by exception is left to vote.
         let plain = named.iter().all(|p| !p.starts_with('!'));
-        plain.then(|| {
-            std::iter::once("**".to_string())
-                .chain(named.iter().map(|p| format!("!{p}")))
-                .collect()
-        })
+        plain.then(|| named.iter().map(|p| format!("{to}{p}")).collect::<Vec<_>>())
     });
-    listed.chain(off).collect()
+    let switched = std::iter::once("**".to_string()).chain(switched.flatten()).collect();
+    listed.chain([switched]).collect()
 }
 
 pub fn read(ctx: &Ctx<'_>, doc: &Value) -> Vec<Found> {

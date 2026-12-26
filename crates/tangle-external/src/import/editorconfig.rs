@@ -2,6 +2,7 @@
 //! told to: its settings for the repository's scripts, as each of the two takes them.
 
 use super::found::{Found, What, already, not_carried};
+use super::prettier;
 use super::sections::{self, Section};
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
@@ -54,7 +55,12 @@ pub fn read(text: &str, scripts: &[&Path], reader: Reader, config: &[Found]) -> 
     }
     let effective = settings.iter().filter_map(|(key, (section, _))| {
         let what = effect(&settings, key, reader)?;
-        Some(Found::new(&[section.clone(), key.clone()], what))
+        // To Biome a section that names files beats its own config, which `[*]` is beneath.
+        let beats = reader == Reader::Biome && section != "*";
+        Some(Found {
+            rank: if beats { u8::MAX } else { 0 },
+            ..Found::new(&[section.clone(), key.clone()], what)
+        })
     });
     effective.chain(out).collect()
 }
@@ -93,9 +99,19 @@ fn most_common<'a>(sections: &[Section], scripts: &[&'a Path], reader: Reader, c
 
 /// What the config above it says already stands, whichever section says otherwise.
 pub fn under(found: &mut [Found], config: &[Found]) {
-    for f in found.iter_mut().filter(|f| matches!(f.what, What::NotCarried(_))) {
-        let option = f.key.last().and_then(|k| option(k, PRETTIER));
-        if option.is_some_and(|o| says(config, o)) {
+    for f in found {
+        let said = f
+            .key
+            .last()
+            .and_then(|k| option(k, PRETTIER))
+            .is_some_and(|o| says(config, o));
+        // Between two facts the layers decide; line endings left to each file are none.
+        let stands = match f.what {
+            What::NotCarried(_) => said,
+            What::Fact { .. } => prettier::says_endings(f) && config.iter().any(prettier::says_endings),
+            _ => false,
+        };
+        if stands {
             f.what = What::Kept("Prettier's config says it for every file".into());
         }
     }
@@ -104,19 +120,22 @@ pub fn under(found: &mut [Found], config: &[Found]) {
 /// Whether a config sets one of the formatter's options.
 fn says(config: &[Found], option: &str) -> bool {
     let sets = |f: &Found| matches!(&f.what, What::Fact { at, .. } if at.last().is_some_and(|k| k == option));
-    config.iter().any(sets)
+    config
+        .iter()
+        .any(|f| sets(f) || (option == "line-ending" && prettier::says_endings(f)))
 }
 
-/// Whether Prettier takes a file's style from the nested `.editorconfig` and not the root one:
-/// it is a root of its own, or sets what the other does.
-pub fn replaces(nested: &str, root: &str) -> bool {
-    let options = |text: &str| -> BTreeSet<&'static str> {
-        let sections = sections::lenient(text);
-        let keys = sections.iter().flat_map(|s| &s.pairs);
+/// Whether Prettier takes the style of `scripts`, given from the nested `.editorconfig`, from it
+/// and not the root one: it is a root of its own, or sets for them what the other does.
+pub fn replaces(nested: &str, root: &str, scripts: &[&Path]) -> bool {
+    let options = |sections: &[Section], all: bool| -> BTreeSet<&'static str> {
+        let theirs = sections.iter().filter(|s| all || scripts.iter().any(|f| s.names(f)));
+        let keys = theirs.flat_map(|s| &s.pairs);
         keys.filter_map(|(k, _)| option(k, PRETTIER)).collect()
     };
     let is_root = |l: &str| l.to_lowercase().split_whitespace().collect::<String>() == "root=true";
-    nested.lines().any(is_root) || !options(nested).is_disjoint(&options(root))
+    let own = options(&sections::lenient(nested), false);
+    nested.lines().any(is_root) || !own.is_disjoint(&options(&sections::lenient(root), true))
 }
 
 /// A value as Prettier takes it: quotes around a word are none, and around a number make it no

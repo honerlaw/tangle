@@ -447,7 +447,8 @@ entries = ["tools/lint-fixtures/**", "evals/*.ts"]
     field of its name in `package.json` configures (`"lint-staged": { … }`), has no config file of
     its own beside `package.json` (`eslint.config.js`, `.prettierrc`, `tsconfig.json` for
     `typescript`), and no `.vue`, `.svelte`, `.astro`, `.mdx` or `.html` file or stylesheet imports. Commands outside `package.json` credit nothing: a
-    dependency only a workflow, a git hook or a Makefile runs is reported;
+    dependency only a workflow, a git hook, a Makefile or a source file
+    that spawns it runs is reported;
   - is not an `@types/x` whose `x` is in use, is imported undeclared, or is listed in a
     tsconfig `types` (`@types/node`: when a Node built-in is imported or a tool config in
     JavaScript or TypeScript is beside `package.json`; the root's, when any

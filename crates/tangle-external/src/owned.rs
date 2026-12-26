@@ -151,7 +151,7 @@ pub fn empty_dir(name: &str) -> Result<PathBuf> {
 }
 
 /// `{a,b}` alternatives, flattened (no nesting, as tangle's configs never need it).
-fn expand_braces(glob: &str) -> Option<Vec<String>> {
+pub(crate) fn expand_braces(glob: &str) -> Option<Vec<String>> {
     let Some(open) = glob.find('{') else {
         return Some(vec![glob.to_string()]);
     };

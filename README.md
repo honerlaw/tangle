@@ -91,6 +91,7 @@ tangle rules                 # list rules
 tangle tools list            # outside tools: pinned version and cache state
 tangle tools fetch           # fetch the tools this repository uses (--all for every one)
 tangle tools verify          # hash every cached tool against the catalog; exit 1 on a mismatch
+tangle import                # move existing linter configs into tangle.toml (--dry-run: print only)
 tangle sync                  # write Ruff's, ty's and Biome's configs for editors (--check: exit 1 on drift)
 tangle format                # write what Biome, ruff format and rustfmt would change
 tangle format src/app.ts lib/   # only these files, and the files under lib/
@@ -686,8 +687,16 @@ disallowed-methods = ["std::process::exit"]
   tools' excludes, and each cited exemption as the tool's own per-path suppression, so an
   editor shows what `tangle check` reports. An exemption whose glob the tool cannot express is
   left out and reported. Point the editor extension at the binary `tangle tools list` shows.
-  Commit the synced files. `external-config` catches a synced file that has drifted;
-  `tangle sync --check` also catches one that is missing.
+  Commit the synced files, or git-ignore them and run `tangle sync` in each clone.
+  `external-config` catches a synced file that has drifted; `tangle sync --check` also catches
+  one that is missing, so leave it out of CI when they are git-ignored.
+- **Importing.** `tangle import` reads the configs a repository already has (Ruff, Black, isort,
+  Biome, Prettier and `.editorconfig`, ty, rustfmt, clippy, actionlint, squawk) and writes what
+  tangle takes into `tangle.toml`: formatter style and rule options, and with
+  `--reason "… (<record>)"` each rule turned off for some paths as an `[[exemptions]]` entry. Values
+  already there win. Levels, thresholds, one tool's excludes and rules off everywhere are listed as
+  not carried, each with what to do. It changes no other file: delete the old configs, then
+  `tangle sync`. `--dry-run` only prints.
 - **ty's environment.** ty resolves imports from `VIRTUAL_ENV`, else the nearest `.venv` from
   the project up to the root. A project that declares dependencies and has neither is a run
   error naming `uv sync`.
@@ -750,7 +759,7 @@ style.
    (`ruff format --check` always runs).
 3. Delete `ruff.toml`, `.ruff.toml`, `[tool.ruff]`, `[tool.ty]`, `ty.toml` and
    `biome.json(c)`, drop `ruff`, `ty` and `@biomejs/biome` from the repository's
-   dependencies, and run `tangle sync`.
+   dependencies, and run `tangle sync`. Since 5.1, `tangle import` does the moving.
 4. Run `tangle check`, fix what the stricter rules find, and `tangle baseline` the rest.
 
 ### Upgrading to 2.0

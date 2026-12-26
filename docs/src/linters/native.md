@@ -195,7 +195,8 @@ read.
 
 `external-config` reports:
 
-- a config file `tangle sync` did not write, or one that differs from what it writes;
+- a config file `tangle sync` did not write, or one that differs from what it writes
+  ([`tangle import`](../importing.md) moves its settings into `tangle.toml`);
 - a repository dependency on `ruff`, `ty` or `@biomejs/biome` locked at another version than
   tangle's;
 - an `exclude` glob or an exemption that a tool's synced config cannot express, so an editor

@@ -37,6 +37,7 @@ pub mod catalog;
 pub mod detect;
 pub mod directives;
 pub mod format;
+pub mod import;
 pub mod install;
 pub mod kustomize;
 pub mod outside;

@@ -16,6 +16,7 @@ tangle rules                 # list rules
 tangle tools list            # outside tools: pinned version and cache state
 tangle tools fetch           # fetch the tools this repository uses (--all for every one)
 tangle tools verify          # hash every cached tool against the catalog; exit 1 on a mismatch
+tangle import                # move existing linter configs into tangle.toml (--dry-run: print only)
 tangle sync                  # write the owned tools' configs for editors (--check: exit 1 on drift)
 tangle format                # write what Biome, ruff format and rustfmt would change
 tangle format src/app.ts lib/   # only these files, and the files under lib/
@@ -116,6 +117,20 @@ cache.
 | `tangle tools verify [NAMES]` | Check cached tools byte for byte against the catalog. Default: the same set as `fetch`. Exits `1` when one is missing or does not match. `--all` for every catalog tool. |
 
 `fetch` and `verify` take `--path DIR` (the project root, default `.`) and `--config FILE`.
+
+## `tangle import [PATH]`
+
+Write the settings of the linter and formatter configs the repository has into `tangle.toml`, and
+report what became of each one. See [Importing linter configs](importing.md).
+
+| Flag | Meaning |
+|---|---|
+| `--reason TEXT` | Write each rule a config turns off for some paths as an exemption with this reason, which must cite a record. |
+| `--dry-run` | Print what would be written, and write nothing. |
+| `--config FILE` | Config file to write. Default `<path>/tangle.toml`, made if there is none. |
+
+Exits `0` whatever could not be imported, and `2` when nothing could be written, such as for a
+`--reason` that cites no record.
 
 ## `tangle sync [PATH]`
 

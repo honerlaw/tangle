@@ -1142,6 +1142,7 @@ dependencies = [
  "anyhow",
  "flate2",
  "globset",
+ "json-strip-comments",
  "memchr",
  "rayon",
  "regex",

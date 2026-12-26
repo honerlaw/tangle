@@ -1,0 +1,438 @@
+//! End to end: with no `tangle.toml`, every rule runs at a strict default; what a tool, a
+//! framework or a command runs is not dead code; and a severity below error needs a citation.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+fn project(name: &str, files: &[(&str, &str)]) -> PathBuf {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("strict-{name}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    write(&dir, files);
+    dir
+}
+
+fn write(dir: &Path, files: &[(&str, &str)]) {
+    for (path, text) in files {
+        let p = dir.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+}
+
+/// The exit code, `(rule, file)` of every finding, and everything printed.
+fn check(dir: &Path, only: &str) -> (i32, Vec<(String, String)>, String) {
+    let out = Command::new(env!("CARGO_BIN_EXE_tangle"))
+        .args(["check", "--only", only, "--no-baseline", "--format", "json"])
+        .arg(dir)
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout).into_owned();
+    let all = format!("{text}{}", String::from_utf8_lossy(&out.stderr));
+    let json: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
+    let mut found: Vec<(String, String)> = json["findings"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .map(|f| {
+            let file = f["location"]["file"].as_str().unwrap_or_default();
+            (f["rule_id"].as_str().unwrap().to_string(), file.to_string())
+        })
+        .collect();
+    found.sort();
+    (out.status.code().unwrap(), found, all)
+}
+
+const OWN: &str = "shape,unused";
+
+fn rules(found: &[(String, String)]) -> Vec<&str> {
+    let mut r: Vec<&str> = found.iter().map(|(r, _)| r.as_str()).collect();
+    r.dedup();
+    r
+}
+
+fn unused_files(dir: &Path) -> Vec<String> {
+    let (_, found, all) = check(dir, "unused-file");
+    assert!(all.contains("\"findings\""), "{all}");
+    found.into_iter().map(|(_, f)| f).collect()
+}
+
+/// Statements that add up to one function of about 120 tokens, twice over.
+fn copied(name: &str) -> String {
+    let body: String = (0..12).fold(String::new(), |s, i| {
+        s + &format!("  const v{i} = input[{i}] * factor + offset - input[{}];\n", i + 1)
+    });
+    format!("export function {name}(input: number[], factor: number, offset: number) {{\n{body}  return v11;\n}}\n")
+}
+
+#[test]
+fn every_rule_runs_with_no_config() {
+    let branches: String = (0..16).fold(String::new(), |s, i| s + &format!("  if (n === {i}) return {i};\n"));
+    let long: String = (0..201).fold(String::new(), |s, i| s + &format!("const k{i} = {i};\n"));
+    let one = copied("one");
+    let two = copied("two");
+    let dir = project(
+        "all-eight",
+        &[
+            ("package.json", r#"{"name": "p", "dependencies": {"left-pad": "1"}}"#),
+            (
+                "index.ts",
+                "import { a } from './pair';\nimport './branchy';\nimport './long';\nimport { one } from './one';\nimport { two } from './two';\nimport x from 'undeclared';\na(one, two, x);\n",
+            ),
+            (
+                "pair.ts",
+                "export function a(..._: unknown[]) {}\nexport function b() {}\n",
+            ),
+            (
+                "branchy.ts",
+                &format!("function pick(n: number) {{\n{branches}  return 0;\n}}\npick(1);\n"),
+            ),
+            ("long.ts", &long),
+            ("one.ts", &one),
+            ("two.ts", &two),
+            ("dead.ts", "export const dead = 1;\n"),
+        ],
+    );
+    let (code, found, all) = check(&dir, OWN);
+    assert_eq!(code, 1, "{all}");
+    let mut got = rules(&found);
+    got.dedup();
+    assert_eq!(
+        got,
+        [
+            "cognitive-complexity",
+            "copied-code",
+            "file-length",
+            "one-export",
+            "undeclared-dependency",
+            "unused-dependency",
+            "unused-export",
+            "unused-file"
+        ],
+        "{all}"
+    );
+}
+
+#[test]
+fn a_repository_with_nothing_to_judge_is_clean() {
+    for (name, files) in [
+        ("empty", vec![("README.md", "# hi\n")]),
+        ("config-only", vec![("vitest.config.ts", "export default {};\n")]),
+        (
+            "index-only",
+            vec![("src/index.ts", "export const a = 1;\nexport const b = () => 1;\n")],
+        ),
+        ("tests-only", vec![("a.test.ts", "export const a = 1;\n")]),
+        (
+            "records-only",
+            vec![(
+                ".minerva/work/x/probe.ts",
+                "import 'left-pad';\nexport function a() {}\nexport function b() {}\n",
+            )],
+        ),
+    ] {
+        let dir = project(name, &files);
+        let (code, found, all) = check(&dir, OWN);
+        assert_eq!((code, found), (0, vec![]), "{name}: {all}");
+    }
+}
+
+#[test]
+fn an_exclude_that_leaves_nothing_is_an_error() {
+    let source = ("a.ts", "export const a = 1;\n");
+    for rule in ["one-export", "copied-code", "cognitive-complexity"] {
+        let config = format!("[rules.{rule}]\nexclude = [\"**\"]\n");
+        let dir = project(&format!("exclude-{rule}"), &[("tangle.toml", &config), source]);
+        let (code, _, all) = check(&dir, rule);
+        assert_eq!(code, 2, "{rule}: {all}");
+        assert!(all.contains("exclude leaves no file to check"), "{all}");
+    }
+    let dir = project(
+        "no-limits",
+        &[("tangle.toml", "[rules.file-length]\nlimits = []\n"), source],
+    );
+    let (code, _, all) = check(&dir, "file-length");
+    assert_eq!(code, 2, "{all}");
+}
+
+#[test]
+fn a_key_a_section_leaves_out_keeps_its_default() {
+    let pair = "export function a() {}\nexport function b() {}\n";
+    // `max` alone keeps index files out; writing `exclude` replaces that default.
+    let dir = project(
+        "per-key",
+        &[
+            ("tangle.toml", "[rules.one-export]\nmax = 1\n"),
+            ("src/index.ts", pair),
+            ("src/x.ts", pair),
+        ],
+    );
+    let one = |f: &str| ("one-export".to_string(), f.to_string());
+    assert_eq!(check(&dir, "one-export").1, [one("src/x.ts")]);
+    write(
+        &dir,
+        &[("tangle.toml", "[rules.one-export]\nexclude = [\"src/x.ts\"]\n")],
+    );
+    assert_eq!(check(&dir, "one-export").1, [one("src/index.ts")]);
+
+    // copied-code leaves tests out until `exclude` is written.
+    let (a, b) = (copied("one"), copied("two"));
+    let dir = project(
+        "per-key-copies",
+        &[
+            ("a.test.ts", &a),
+            ("b.test.ts", &b),
+            ("tangle.toml", "[rules.copied-code]\nmin-tokens = 90\n"),
+        ],
+    );
+    let (code, found, all) = check(&dir, "copied-code");
+    assert_eq!((code, found.len()), (0, 0), "{all}");
+    write(&dir, &[("tangle.toml", "[rules.copied-code]\nexclude = []\n")]);
+    assert_eq!(check(&dir, "copied-code").0, 1);
+
+    // The default length counts code, not comments, and leaves declaration files alone.
+    let comments: String = (0..300).fold(String::new(), |s, _| s + "// note\n");
+    let types: String = (0..300).fold(String::new(), |s, i| s + &format!("type T{i} = {i};\n"));
+    let dir = project("per-key-length", &[("a.ts", &comments), ("b.d.ts", &types)]);
+    assert_eq!(check(&dir, "file-length").0, 0);
+    write(&dir, &[("a.ts", &types)]);
+    assert_eq!(check(&dir, "file-length").0, 1);
+}
+
+#[test]
+fn a_route_may_export_what_its_framework_asks_for() {
+    let two = "export function GET() {}\nexport function POST() {}\n";
+    let dir = project(
+        "route",
+        &[
+            ("package.json", r#"{"name": "p", "dependencies": {"next": "16"}}"#),
+            ("app/api/x/route.ts", two),
+            ("lib/route.ts", two),
+        ],
+    );
+    let found = check(&dir, "one-export").1;
+    assert_eq!(found, [("one-export".to_string(), "lib/route.ts".to_string())]);
+}
+
+const JS: &str = "import './used';\n";
+const PY: &str = "import used\n";
+
+/// Each case: files where something outside the import graph runs one of them, which imports
+/// `used`.
+const RUN_FROM_OUTSIDE: &[(&str, &[(&str, &str)])] = &[
+    ("tool-config", &[("package.json", "{}"), ("vite.config.ts", JS)]),
+    ("rc-file", &[(".prettierrc.mjs", JS)]),
+    ("shebang", &[("tool.ts", "#!/usr/bin/env node\nimport './used';\n")]),
+    (
+        "scripts-dir",
+        &[("package.json", "{}"), ("scripts/a.ts", "import '../used';\n")],
+    ),
+    ("dot-dir", &[(".claude/run.ts", "import '../used';\n")]),
+    ("package-entry", &[("package.json", "{}"), ("cli.ts", JS)]),
+    (
+        "framework",
+        &[
+            ("package.json", r#"{"dependencies": {"next": "16"}}"#),
+            ("app/page.tsx", "import '../used';\n"),
+        ],
+    ),
+    (
+        "worker-url",
+        &[
+            ("index.ts", "new Worker(new URL('./worker.ts', import.meta.url));\n"),
+            ("worker.ts", JS),
+        ],
+    ),
+    (
+        "config-string",
+        &[
+            ("vitest.config.ts", "export default { setupFiles: ['./setup.ts'] };\n"),
+            ("setup.ts", JS),
+        ],
+    ),
+    (
+        "config-command",
+        &[
+            (
+                "playwright.config.ts",
+                "export default { webServer: { command: 'node serve.js' } };\n",
+            ),
+            ("serve.js", JS),
+        ],
+    ),
+    (
+        "wrangler",
+        &[
+            (
+                "worker/wrangler.jsonc",
+                "{\n  // the entry\n  \"main\": \"src/start.ts\",\n}\n",
+            ),
+            ("worker/src/start.ts", "import '../../used';\n"),
+        ],
+    ),
+    (
+        "dockerfile-build-output",
+        &[
+            ("api/package.json", r#"{"name": "api"}"#),
+            ("api/Dockerfile", "FROM node\nCMD [\"node\", \"dist/server.js\"]\n"),
+            ("api/src/server.ts", "import '../../used';\n"),
+        ],
+    ),
+    (
+        "workflow",
+        &[
+            (
+                ".github/workflows/ci.yml",
+                "jobs:\n  a:\n    steps:\n      - run: node tools/gen.ts\n",
+            ),
+            ("tools/gen.ts", "import '../used';\n"),
+        ],
+    ),
+    (
+        "html",
+        &[
+            ("index.html", "<script type=\"module\" src=\"/start.ts\"></script>\n"),
+            ("start.ts", JS),
+        ],
+    ),
+    (
+        "vue",
+        &[("app.vue", "<script setup>\nimport { a } from './used'\n</script>\n")],
+    ),
+    (
+        "ambient",
+        &[(
+            "globals.ts",
+            "declare global { interface Window { a: import('./used').A } }\nexport {};\n",
+        )],
+    ),
+    ("setup-py", &[("setup.py", PY)]),
+    (
+        "dockerfile-module",
+        &[
+            ("Dockerfile", "FROM python\nCMD [\"uvicorn\", \"serve:app\"]\n"),
+            ("serve.py", PY),
+        ],
+    ),
+    ("procfile", &[("Procfile", "worker: python -m jobs\n"), ("jobs.py", PY)]),
+    ("shell", &[("run.sh", "python work.py --all\n"), ("work.py", PY)]),
+    ("alembic", &[("db/script.py.mako", ""), ("db/env.py", PY)]),
+    ("django", &[("manage.py", "print(1)\n"), ("shop/models.py", PY)]),
+];
+
+/// `dead` lies beside `used` in every case, and nothing runs it.
+#[test]
+fn what_runs_a_file_from_outside_the_graph_makes_it_used() {
+    for (name, files) in RUN_FROM_OUTSIDE {
+        let python = files
+            .iter()
+            .any(|(f, _)| Path::new(f).extension().is_some_and(|e| e == "py"));
+        let ext = if python { "py" } else { "ts" };
+        let (used, dead) = (format!("used.{ext}"), format!("dead.{ext}"));
+        let body = if python {
+            "A = 1\n"
+        } else {
+            "export type A = 1;\nexport const a = 1;\n"
+        };
+        let dir = project(&format!("runs-{name}"), files);
+        write(&dir, &[(&used, body), (&dead, body)]);
+        // `manage.py` itself is run by hand, and Django's marker for the modules beside it.
+        let found: Vec<String> = unused_files(&dir).into_iter().filter(|f| f != "manage.py").collect();
+        assert_eq!(found, [dead], "{name}");
+    }
+}
+
+#[test]
+fn a_path_two_packages_have_names_neither() {
+    let dir = project(
+        "ambiguous",
+        &[
+            ("a/package.json", r#"{"name": "a"}"#),
+            ("b/package.json", r#"{"name": "b"}"#),
+            ("a/src/run.ts", "export {};\n"),
+            ("b/src/run.ts", "export {};\n"),
+            ("deploy/Dockerfile", "CMD [\"node\", \"src/run.ts\"]\n"),
+        ],
+    );
+    assert_eq!(unused_files(&dir), ["a/src/run.ts", "b/src/run.ts"]);
+    std::fs::remove_dir_all(dir.join("b")).unwrap();
+    assert_eq!(unused_files(&dir), Vec::<String>::new());
+}
+
+#[test]
+fn a_dependency_a_config_or_a_component_names_is_used() {
+    let dir = project(
+        "credited",
+        &[
+            (
+                "package.json",
+                r#"{"name": "p", "devDependencies": {"jsdom": "1", "pinia": "1", "lint-staged": "1", "left-pad": "1"}, "lint-staged": {"*.ts": "x"}}"#,
+            ),
+            ("vitest.config.ts", "export default { environment: 'jsdom' };\n"),
+            (
+                "app.vue",
+                "<script setup>\nimport { defineStore } from 'pinia'\n</script>\n",
+            ),
+        ],
+    );
+    let (_, found, all) = check(&dir, "unused-dependency");
+    assert_eq!(found.len(), 1, "{all}");
+    assert!(all.contains("`left-pad`"), "{all}");
+}
+
+#[test]
+fn a_rust_test_fixture_or_an_included_file_is_no_orphan() {
+    let dir = project(
+        "rust-orphans",
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
+            ),
+            ("src/lib.rs", "include!(\"table.rs\");\n"),
+            ("src/table.rs", "const A: u8 = 1;\n"),
+            ("tests/ui/bad.rs", "fn main() {}\n"),
+            ("src/dead.rs", "fn dead() {}\n"),
+        ],
+    );
+    assert_eq!(unused_files(&dir), ["src/dead.rs"]);
+}
+
+#[test]
+fn a_lowered_severity_needs_a_cited_reason() {
+    let pair = ("a.ts", "export function a() {}\nexport function b() {}\n");
+    let record = (".minerva/knowledge/why.md", "# why\n");
+    let only = "one-export";
+    for severity in ["off", "warning", "note"] {
+        let bare = format!("[rules.one-export]\nseverity = \"{severity}\"\n");
+        let dir = project(&format!("switch-{severity}"), &[("tangle.toml", &bare), pair, record]);
+        let (code, found, all) = check(&dir, only);
+        assert_eq!(
+            (code, rules(&found)),
+            (1, vec!["one-export", "suppression-uncited"]),
+            "{all}"
+        );
+        // It is about the config, so a run of another rule says it too.
+        assert_eq!(rules(&check(&dir, "file-length").1), ["suppression-uncited"]);
+
+        let cited = format!("{bare}reason = \"the generated client exports a pair (.minerva/knowledge/why.md)\"\n");
+        write(&dir, &[("tangle.toml", &cited)]);
+        let (code, found, all) = check(&dir, only);
+        let expected = if severity == "off" { vec![] } else { vec!["one-export"] };
+        assert_eq!((code, rules(&found)), (0, expected), "{all}");
+    }
+    let dir = project(
+        "switch-reason-alone",
+        &[
+            (
+                "tangle.toml",
+                "[rules.one-export]\nreason = \"why not (.minerva/knowledge/why.md)\"\n",
+            ),
+            pair,
+            record,
+        ],
+    );
+    let (code, _, all) = check(&dir, only);
+    assert_eq!(code, 2, "{all}");
+    assert!(all.contains("`reason` goes with a `severity`"), "{all}");
+}

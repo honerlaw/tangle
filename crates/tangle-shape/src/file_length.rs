@@ -1,20 +1,22 @@
-//! `file-length`: files stay under a line limit set per glob.
+//! `file-length`: files stay under a line limit: 200 lines of code for every source file, or the
+//! limits a repository sets per glob.
 //!
 //! Each limit is `{ paths, exclude, max, count }`. `count = "all"` counts every line, as
 //! Python's `str.splitlines()` does (any file type); `count = "code"` skips blank and
 //! comment-only lines, as ESLint's `max-lines` with `skipBlankLines` and `skipComments` does
 //! (TypeScript, JavaScript, Python and Rust). A file takes the first limit that selects it.
 
-use crate::lang::{Lang, code_lines, physical_lines};
-use crate::select::{FileSet, opted_in};
+use crate::lang::{Lang, code_lines, is_declaration, physical_lines};
+use crate::select::FileSet;
 use rayon::prelude::*;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use tangle_core::conventions::is_record;
 use tangle_core::{Finding, Rule, RuleContext, RuleInfo, Severity, Site, Span, Workspace, fingerprint};
 
 pub const FILE_LENGTH: RuleInfo = RuleInfo {
     id: "file-length",
-    summary: "A file is longer than the limit its glob sets",
+    summary: "A file is longer than its limit (200 lines of code unless `limits` says otherwise)",
     default_severity: Severity::Error,
     options: &["limits"],
 };
@@ -22,9 +24,12 @@ pub const FILE_LENGTH: RuleInfo = RuleInfo {
 #[derive(Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Options {
+    /// Default: [`DEFAULT_MAX`] lines of code for every file tangle parses.
     #[serde(default)]
-    limits: Vec<Limit>,
+    limits: Option<Vec<Limit>>,
 }
+
+const DEFAULT_MAX: usize = 200;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -53,19 +58,29 @@ impl Rule for FileLength {
     }
 
     fn check(&self, ws: &Workspace<'_>, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
-        let Some(severity) = opted_in(ctx, &FILE_LENGTH) else {
+        let Some(severity) = ctx.severity(&FILE_LENGTH) else {
             return Ok(Vec::new());
         };
         let o: Options = ctx.options(FILE_LENGTH.id)?;
-        if o.limits.is_empty() {
-            anyhow::bail!("[rules.file-length] needs at least one entry in `limits`");
+        let written = o.limits.is_some();
+        let limits = o.limits.unwrap_or_else(|| {
+            vec![Limit {
+                paths: Vec::new(),
+                exclude: Vec::new(),
+                max: DEFAULT_MAX,
+                count: Count::Code,
+            }]
+        });
+        if limits.is_empty() {
+            anyhow::bail!("[rules.file-length] `limits` is empty: leave it out for the default limit");
         }
+        let judged = |f: &Path| !is_record(f) && (written || (Lang::for_path(f).is_some() && !is_declaration(f)));
         // Each file takes the first limit that selects it.
         let mut jobs: Vec<(&PathBuf, &Limit)> = Vec::new();
         let mut taken = std::collections::BTreeSet::new();
-        for limit in &o.limits {
+        for limit in &limits {
             let set = FileSet::new(&format!("[rules.{}]", FILE_LENGTH.id), &limit.paths, &limit.exclude)?;
-            for f in set.select(ws.files(), |_| true)? {
+            for f in set.select(ws.files(), judged)? {
                 if taken.insert(f) {
                     jobs.push((f, limit));
                 }

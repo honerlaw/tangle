@@ -14,7 +14,11 @@ use anyhow::Result;
 use serde::Deserialize;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use tangle_core::{FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Project, Resolution};
+use tangle_core::commands::mentions;
+use tangle_core::{
+    Conventions, FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Outside, Project,
+    Resolution,
+};
 
 pub struct PythonLanguage;
 
@@ -197,6 +201,56 @@ impl PySession {
         session
     }
 
+    /// What command files run: `app/worker.py`, `-m pkg.worker`, `uvicorn pkg.main:app`,
+    /// `-c "from pkg.build import build"`.
+    fn commanded(&self, project: &Project, conventions: &Conventions) -> Vec<LocalId> {
+        let by_path: HashMap<&Path, LocalId> = self
+            .modules
+            .iter()
+            .enumerate()
+            .map(|(i, m)| (m.path.as_path(), i))
+            .collect();
+        let mut out = Vec::new();
+        for (file, words) in mentions(project) {
+            let dir = file.parent().unwrap_or(Path::new(""));
+            // A file from this one's directory, else the root, else the one package that has it.
+            let at = |path: &str| {
+                let path = path.trim_start_matches("./");
+                let own = [dir, Path::new("")]
+                    .into_iter()
+                    .find_map(|d| by_path.get(d.join(path).as_path()));
+                own.copied().or_else(|| {
+                    let found: BTreeSet<LocalId> = conventions
+                        .packages()
+                        .filter_map(|p| by_path.get(p.join(path).as_path()).copied())
+                        .collect();
+                    (found.len() == 1).then(|| found.first().copied()).flatten()
+                })
+            };
+            // A module of that name below this directory, else the only one.
+            let named = |name: &str| {
+                let all = self.by_name.get(name)?;
+                let near = all.iter().find(|m| self.modules[**m].path.starts_with(dir));
+                near.or(all.first().filter(|_| all.len() == 1)).copied()
+            };
+            for (i, word) in words.iter().enumerate() {
+                let found = if Path::new(word).extension().is_some_and(|e| e == "py") {
+                    // `/app/worker.py` is the image's path: the directory it copied to is not ours.
+                    let word = word.trim_start_matches('/');
+                    at(word).or_else(|| word.split_once('/').and_then(|(_, rest)| at(rest)))
+                } else if let Some((module, _)) = word.split_once(':') {
+                    named(module)
+                } else if i > 0 && matches!(words[i - 1].as_str(), "-m" | "from") {
+                    named(word)
+                } else {
+                    None
+                };
+                out.extend(found);
+            }
+        }
+        out
+    }
+
     /// The module named `name`, preferring one under the importer's own root.
     fn lookup(&self, name: &str, root: usize) -> Option<LocalId> {
         let candidates = self.by_name.get(name)?;
@@ -220,8 +274,8 @@ impl LanguageSession for PySession {
     }
 
     /// `__main__.py` (`python -m pkg`), `conftest.py` (pytest loads it), and the modules
-    /// `pyproject.toml` names as console scripts or entry points (`pkg.cli:main`).
-    fn entries(&self, project: &Project) -> Vec<LocalId> {
+    /// `pyproject.toml` names as console scripts or entry points (`pkg.cli:main`), and those a Dockerfile, a workflow or a shell script runs.
+    fn entries(&self, project: &Project, conventions: &Conventions) -> Outside {
         let mut out: Vec<LocalId> = (0..self.modules.len())
             .filter(|&m| {
                 let name = self.modules[m].path.file_name().and_then(|n| n.to_str());
@@ -249,7 +303,11 @@ impl LanguageSession for PySession {
                 out.extend(self.by_name.get(module).into_iter().flatten());
             }
         }
-        out
+        out.extend(self.commanded(project, conventions));
+        Outside {
+            entries: out,
+            packages: Vec::new(),
+        }
     }
 
     fn resolve(&self, from: LocalId, import: &Import) -> Resolution {

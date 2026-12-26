@@ -5,6 +5,7 @@
 //! for. A tool that cannot have evaluated anything, or exits outside its documented codes, is
 //! a run error, never a pass.
 
+use crate::catalog::Unavailable;
 use crate::install::{self, Installed};
 use anyhow::{Context, Result, anyhow, bail};
 use regex::Regex;
@@ -317,8 +318,8 @@ struct EslintOptions {
 }
 
 /// `"packages/web"`, or `{ dir = "packages/web", paths = ["src"], warnings = true }`: lint only
-/// `paths` under the root (as `expo lint` lints `src`, `app` and `components`), and count
-/// warnings as `--max-warnings 0` does.
+/// `paths` under the root (as `expo lint` lints `src`, `app` and `components`). Warnings count, as with
+/// `--max-warnings 0`, unless `warnings = false`.
 #[derive(Deserialize)]
 #[serde(untagged)]
 enum EslintRoot {
@@ -332,7 +333,7 @@ struct EslintRootTable {
     dir: String,
     #[serde(default)]
     paths: Vec<String>,
-    #[serde(default)]
+    #[serde(default = "yes")]
     warnings: bool,
 }
 
@@ -347,7 +348,7 @@ fn eslint(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
         .iter()
         .map(|entry| {
             let (r, paths, warnings) = match entry {
-                EslintRoot::Dir(d) => (d.as_str(), Vec::new(), false),
+                EslintRoot::Dir(d) => (d.as_str(), Vec::new(), true),
                 EslintRoot::Table(t) => (t.dir.as_str(), t.paths.clone(), t.warnings),
             };
             let cwd = dir(root, "eslint", r)?;
@@ -356,7 +357,9 @@ fn eslint(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
                     bail!("[external.eslint] root {r:?}: path {p:?} does not exist");
                 }
             }
-            let found = install::node(root, &cwd, "eslint", "eslint")?;
+            // Not installed is the machine's state, not the repository's: it ends the run.
+            let found = install::node(root, &cwd, "eslint", "eslint")
+                .map_err(|e| e.context(Unavailable(format!("eslint cannot run in {r}"))))?;
             // No `--concurrency`: the pool already runs a job per core, and ESLint's own worker
             // threads on top of it oversubscribe the machine (seekless: 52 s alone with
             // `auto`, 58 s without, but 130 s with `auto` beside the other jobs).
@@ -387,6 +390,17 @@ fn eslint(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
                         under.to_string_lossy().replace('\\', "/")
                     ));
                 }
+            }
+            // A detected root leaves a nested one to its own config.
+            if ctx.detected {
+                let nested = o.roots.iter().filter_map(|other| match other {
+                    EslintRoot::Dir(d) if d != r => dir(root, "eslint", d).ok(),
+                    _ => None,
+                });
+                args.extend(nested.filter_map(|d| {
+                    let under = d.strip_prefix(&cwd).ok()?;
+                    Some(format!("--ignore-pattern={}/", slash(under)))
+                }));
             }
             if paths.is_empty() {
                 args.push(".".into());

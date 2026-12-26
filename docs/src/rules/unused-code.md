@@ -6,18 +6,13 @@ the committed lockfile. The rules themselves never read `node_modules`. Import r
 a tsconfig base that lives in an installed package is read when it is there, so the graph can
 differ before and after an install.
 
-Each rule stays off until its `[rules.<id>]` section exists.
+The four rules run without configuration.
 
 ```toml
 [rules.unused-file]
-# Files run from outside the import graph. Given on either rule, they apply to both.
-entries = ["apps/web/src/app/**", "vitest.config.ts", "scripts/**"]
-
-[rules.unused-export]
-
-[rules.unused-dependency]
-
-[rules.undeclared-dependency]
+# Files run from outside the import graph that tangle does not find itself (below). Given on
+# either rule, they apply to both.
+entries = ["tools/lint-fixtures/**", "evals/*.ts"]
 ```
 
 ## Entries
@@ -31,14 +26,43 @@ An entry is a file something outside the import graph runs. tangle finds most of
 - Python `__main__.py`, `conftest.py`, a module with a top-level
   `if __name__ == "__main__":`, and the targets of `pyproject.toml`'s `[project.scripts]`,
   `gui-scripts` and `entry-points`;
-- every module of a Rust crate's `mod` tree.
+- every module of a Rust crate's `mod` tree;
+- by convention, from the path and the `package.json` files at or above it:
+  - tool configs: `<tool>.config.{ts,js,…}` at the root or beside a `package.json` or
+    `pyproject.toml`, and `.<tool>rc.{js,ts,…}` anywhere;
+  - files under a directory whose name starts with a dot (`.storybook/`, `.github/`), and under
+    `scripts/` or `bin/` at the root or in a package;
+  - `index`, `main` and `cli` (TypeScript or JavaScript) at the root, in a package, or in its `src/`;
+  - the files a declared framework loads: Next.js, Expo Router, Remix and React Router, SvelteKit,
+    Nuxt, Astro, Gatsby, TanStack Router and Start, Docusaurus, Remotion, Storybook;
+  - Python `setup.py`, `noxfile.py`, `sitecustomize.py`, Alembic's `env.py` and `versions/` beside a
+    `script.py.mako`, and Django's modules (`settings`, `urls`, `admin`, `models`, migrations,
+    management commands and the like) below a `manage.py`;
+- a file that starts with `#!`, and a TypeScript file there for the compiler: one with
+  `declare global` or `declare module "x"`, or with nothing but types and no import or export;
+- files another file names by path:
+  - `new URL("./worker.ts", …)`;
+  - a string in a tool config, or a word of a command in one;
+  - `main` in a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`;
+  - a Dockerfile, compose file, Procfile, Makefile, justfile, shell script, GitHub workflow or
+    action, lefthook config or `.husky/` hook. Python modules count too (`python -m pkg.worker`,
+    `uvicorn pkg.main:app`). A path is tried from that file's directory, then the root, then the one
+    package that has it; a path two packages have names neither;
+  - an import, or a `<script src>`, in an `.html`, `.vue`, `.svelte`, `.astro` or `.mdx` file.
 
 A `package.json` subpath pattern (`"./x/*": "./src/x/*.ts"`) makes every source file it matches
 an entry. A pattern into build output (`./dist/x/*.js`) is not expanded, so list its files in
 `entries`.
 
-Framework conventions (file-based routes, tool config files) are not known: list them in
-`entries`.
+Files under `.minerva/` are never reported and never entries, and what they import counts as no use.
+
+List in `entries` what none of this finds: a script someone runs by hand from a `src/scripts/`
+directory, lint fixtures, a file whose path is built at run time (`join(__dirname, "x.ts")`,
+`importlib.import_module("x")`). A test file with a name of your own (`*.unit.ts`) belongs in the
+top-level `tests` list.
+
+The conventions hide some dead code: a config, script or route nobody uses any more, and an unused
+`index`, `main` or `cli` with what it exports, is not reported.
 
 ## Unused files
 
@@ -47,7 +71,8 @@ Framework conventions (file-based routes, tool config files) are not known: list
 - a TypeScript, JavaScript or Python module that no entry reaches over imports of any kind
   (type-only included, and `import './x'`);
 - a `.rs` file inside a package (a `Cargo.toml` with `[package]`, not a virtual workspace)
-  that is in no `mod` tree and is not the build script.
+  that is in no `mod` tree, is not the build script, matches no `tests` glob and is named by no
+  `include!`.
 
 What counts as reached:
 
@@ -84,6 +109,9 @@ used when any of these holds:
   that do not declare it.
 - **A JSON config names it as a string** (`"dep"` or `"dep/…"`): a JSON config file in the
   package directory (lockfiles excluded), or a non-dependency field of its `package.json`.
+- **A tool config names it as a string** (`environment: "jsdom"` in `vitest.config.ts`), or
+  `package.json` configures it in a field of its name (`"lint-staged": { … }`).
+- **A `.vue`, `.svelte`, `.astro`, `.mdx` or `.html` file imports it.**
 - **It is an `@types/x` whose `x` is in use**: the package imports `x` (declared or not) or
   lists it in a tsconfig `types`. `@types/node` counts when a Node built-in is imported, and
   the root's `@types/x` when any package imports `x`.
@@ -94,6 +122,8 @@ used when any of these holds:
 
 Limits to know:
 
+- Commands outside `package.json` credit nothing: a dependency only a workflow, a git hook or a
+  Makefile runs is reported.
 - Under pnpm, a dependency's peers are read at the version the package's own importer entry
   lists, so a peer the package does not declare is not followed further.
 - With no lockfile, or a yarn one, peers of registry packages are not known, and a dependency
@@ -109,7 +139,8 @@ Limits to know:
 `undeclared-dependency` finds a bare import of a package that neither the importing file's
 package nor the workspace root declares.
 
-- Node built-ins, relative imports and `#` imports are skipped.
+- Node built-ins, relative imports and `#` imports are skipped, as are names npm cannot hold: a
+  runtime's or framework's own modules (`astro:content`, `$app/navigation`) and `~` or `@/` aliases.
 - A type-only import of `x` is satisfied by a declared `@types/x`.
 - One finding per package and dependency, at its first import.
 

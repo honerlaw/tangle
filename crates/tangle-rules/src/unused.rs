@@ -4,8 +4,10 @@
 //! A file is used when some entry reaches it over imports of any kind. Entries are what runs
 //! a file from outside the graph: tests, package entry points and the files `scripts` name,
 //! every module of a Rust crate's `mod` tree, Python `__main__.py`, `conftest.py`,
-//! `[project.scripts]` targets and scripts with a `__main__` guard, declaration files, and the
-//! globs configured as `entries`. Dependencies are read from manifests and the committed
+//! `[project.scripts]` targets and scripts with a `__main__` guard, declaration files, what a
+//! tool or a framework runs by convention (`tangle_core::conventions`), what a Dockerfile, a
+//! workflow or an unparsed importer (`.html`, `.vue`) names, and the globs configured as
+//! `entries`. Work records under `.minerva/` are neither reported nor a use of anything. Dependencies are read from manifests and the committed
 //! lockfile (for peer dependencies): `node_modules` is never read, so a project gives the same
 //! answer installed or not.
 
@@ -14,6 +16,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use tangle_core::conventions::is_record;
 use tangle_core::project::build_globset;
 use tangle_core::{
     EdgeKind, Finding, Graph, ModuleId, Rule, RuleContext, RuleInfo, Severity, Site, Span, Workspace, fingerprint,
@@ -136,11 +139,10 @@ impl Rule for Unused {
     }
 
     fn check(&self, ws: &Workspace<'_>, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
-        let on = |info: &RuleInfo| ctx.config.rules.get(info.id).and_then(|_| ctx.severity(info));
-        let file = on(&UNUSED_FILE);
-        let export = on(&UNUSED_EXPORT);
-        let unused_dep = on(&UNUSED_DEPENDENCY);
-        let undeclared = on(&UNDECLARED_DEPENDENCY);
+        let file = ctx.severity(&UNUSED_FILE);
+        let export = ctx.severity(&UNUSED_EXPORT);
+        let unused_dep = ctx.severity(&UNUSED_DEPENDENCY);
+        let undeclared = ctx.severity(&UNDECLARED_DEPENDENCY);
         if file.is_none() && export.is_none() && unused_dep.is_none() && undeclared.is_none() {
             return Ok(Vec::new());
         }
@@ -155,7 +157,7 @@ impl Rule for Unused {
         let entry: Vec<bool> = graph
             .modules
             .iter()
-            .map(|m| m.entry || m.test || configured.is_match(&m.path))
+            .map(|m| !is_record(&m.path) && (m.entry || m.test || configured.is_match(&m.path)))
             .collect();
         let reached = reach(graph, &entry);
 
@@ -241,7 +243,7 @@ fn unused_files(ws: &Workspace<'_>, graph: &Graph, reached: &[bool], severity: S
     let mut out: Vec<Finding> = graph
         .modules
         .iter()
-        .filter(|m| !reached[m.id] && m.language != "rust")
+        .filter(|m| !reached[m.id] && m.language != "rust" && !is_record(&m.path))
         .map(|m| {
             finding(
                 &UNUSED_FILE,
@@ -279,11 +281,21 @@ fn rust_orphans(ws: &Workspace<'_>, graph: &Graph, severity: Severity) -> Vec<Fi
             Some((dir, dir.join(build)))
         })
         .collect();
-    ws.files()
+    let mut orphans: Vec<&PathBuf> = ws
+        .files()
         .iter()
         .filter(|f| f.extension().is_some_and(|e| e == "rs") && !modules.contains(f.as_path()))
         .filter(|f| packages.iter().any(|(dir, _)| f.starts_with(dir)))
         .filter(|f| !packages.iter().any(|(_, build)| build == *f))
+        // A test's fixture (`tests/ui/*.rs`) is compiled by the test that reads it.
+        .filter(|f| !ws.project().is_test(f) && !is_record(f))
+        .collect();
+    if !orphans.is_empty() {
+        let included = included(ws, &modules);
+        orphans.retain(|f| !included.contains(*f));
+    }
+    orphans
+        .into_iter()
         .map(|f| {
             finding(
                 &UNUSED_FILE,
@@ -300,6 +312,21 @@ fn rust_orphans(ws: &Workspace<'_>, graph: &Graph, severity: Severity) -> Vec<Fi
             )
         })
         .collect()
+}
+
+/// The files Rust modules paste in with `include!("x.rs")`.
+fn included(ws: &Workspace<'_>, modules: &BTreeSet<&Path>) -> BTreeSet<PathBuf> {
+    let mut out = BTreeSet::new();
+    for m in modules.iter().filter(|m| m.extension().is_some_and(|e| e == "rs")) {
+        let Ok(text) = ws.project().read(m) else { continue };
+        let dir = m.parent().unwrap_or(Path::new(""));
+        for rest in text.split("include!(").skip(1) {
+            if let Some(path) = rest.trim_start().strip_prefix('"').and_then(|r| r.split('"').next()) {
+                out.insert(tangle_core::project::normalize(&dir.join(path)));
+            }
+        }
+    }
+    out
 }
 
 /// The module a React Native platform variant stands in for (`x.web.tsx` → `x.tsx`).
@@ -369,7 +396,7 @@ fn unused_exports(graph: &Graph, entry: &[bool], reached: &[bool], severity: Sev
     let mut out = Vec::new();
     for m in &graph.modules {
         // An entry's exports are its public API; an unreached file is reported whole.
-        if entry[m.id] || !reached[m.id] {
+        if entry[m.id] || !reached[m.id] || is_record(&m.path) {
             continue;
         }
         // A platform variant's exports are imported through its base module's.
@@ -535,6 +562,9 @@ impl Npm {
         for x in graph.external_imports.iter().filter(|x| ts(x.from)) {
             self.credit(&mut used, &graph.modules[x.from].path, &x.package);
         }
+        for (file, package) in &graph.outside_packages {
+            self.credit(&mut used, file, package);
+        }
         // JSX compiles to imports of the JSX runtime: `react`'s unless a tsconfig names another.
         for m in graph.modules.iter().filter(|m| reached[m.id]) {
             if m.path.extension().is_some_and(|e| e == "tsx" || e == "jsx") {
@@ -632,6 +662,8 @@ impl Npm {
             let m = &graph.modules[x.from];
             if m.language != "typescript"
                 || !x.resolved
+                || is_record(&m.path)
+                || !is_package_name(&x.package)
                 || is_builtin(&x.specifier, &x.package)
                 || x.specifier.starts_with(['.', '/', '#'])
             {
@@ -726,11 +758,15 @@ impl Manifest {
         }
     }
 
-    /// A config string names `dep` or a path inside it.
+    /// A config string names `dep` or a path inside it, or `package.json` configures it in a field
+    /// of its name (`"lint-staged": { … }`).
     fn configured(&self, dep: &str) -> bool {
-        self.config_strings
-            .iter()
-            .any(|s| s == dep || s.strip_prefix(dep).is_some_and(|r| r.starts_with('/')))
+        let field = !matches!(dep, "name" | "version" | "scripts") && !SECTIONS.contains(&dep);
+        (field && self.value.get(dep).is_some())
+            || self
+                .config_strings
+                .iter()
+                .any(|s| s == dep || s.strip_prefix(dep).is_some_and(|r| r.starts_with('/')))
     }
 
     fn unused_finding(&self, dep: &str, section: &str, severity: Severity) -> Finding {
@@ -934,6 +970,12 @@ fn types_package(name: &str) -> String {
 
 fn is_builtin(specifier: &str, package: &str) -> bool {
     specifier.starts_with("node:") || NODE_BUILTINS.contains(&package)
+}
+
+/// Whether npm could hold `name`: not a framework's or a runtime's own module (`$app`,
+/// `astro:content`, `cloudflare:workers`) or an alias (`~`, `@/x`).
+fn is_package_name(name: &str) -> bool {
+    !name.contains(':') && !name.starts_with(['$', '~']) && !name.starts_with("@/")
 }
 
 fn in_node_modules(f: &Path) -> bool {

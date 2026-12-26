@@ -37,7 +37,7 @@ parts of a run execute repository code or reach the network.
 
 - [Install](install.md) tangle by version and checksum.
 - Run `tangle check` and read the [command line](cli.md) reference.
-- Turn rules on and set their limits in [`tangle.toml`](configuration.md).
+- Every rule is on, at a strict default. Set other limits in [`tangle.toml`](configuration.md).
 - Adopting tangle on an existing codebase: write a [baseline](baselines.md), then shrink it.
 
 Languages: Rust, TypeScript/JavaScript and Python, in one graph per run. See

@@ -61,6 +61,12 @@ impl Lang {
     }
 }
 
+/// A TypeScript declaration file: types only, no code of its own.
+pub fn is_declaration(rel: &Path) -> bool {
+    let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or("");
+    [".d.ts", ".d.mts", ".d.cts"].iter().any(|s| name.ends_with(s))
+}
+
 /// Whether a node is a comment (every grammar names its comment kinds `*comment*`).
 pub fn is_comment(node: Node<'_>) -> bool {
     node.kind().contains("comment")

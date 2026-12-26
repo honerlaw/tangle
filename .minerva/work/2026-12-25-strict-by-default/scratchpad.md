@@ -15,3 +15,8 @@
 - [rechecked — clean] whole-proposal: C1-C7 addressed; two low notes folded (price list; an eslint section keeps its roots)
 
 ## Work notes
+- Measured with an empty config (4.0.0 all rules on → now): unused-file seekless 813 → 130, tryanllm 148 → 0, lorestrom 380 → 78 (all in tooling/lint-fixtures); totals 1,920 → 1,161, 155 → 0, 412 → 95. A seeded sample of 40 of seekless's 130: hand-run `src/scripts`, `*.unit.ts` tests, lint fixtures, paths built at run time, dead code; no framework, config or deploy false alarm.
+- Two import cycles appeared (config ↔ exempt, lang-typescript lib ↔ outside) and were broken by moving the reason check to `core::reason` and the session to `session.rs`; `normalize` had two copies, now one in core.
+- Found by measuring, beyond the proposal's list: a package.json field named after a dependency (`lint-staged`) credits it; a types-only global script is an entry; commands inside tool-config strings; `python -c "from x import y"` in a Dockerfile; SvelteKit/Nuxt aliases (their generated tsconfig is not in a checkout).
+- tangle's own tangle.toml lost its rule sections: it runs at the defaults, 62 more findings baselined.
+- `mdbook` is not installed: the docs build was not run locally, the pull request builds it.

@@ -112,9 +112,21 @@ impl Config {
 pub struct RuleConfig {
     /// Overrides the rule's default severity; `off` disables it.
     pub severity: Option<SeveritySetting>,
+    /// Why the severity is below error: required then, citing a record. An uncited one is
+    /// dropped when the project opens ([`Config::hold_switches`]).
+    pub reason: Option<String>,
     /// Rule-specific settings, validated by the rule (`RuleContext::options`).
     #[serde(flatten)]
     pub options: toml::Table,
+}
+
+/// A `[rules.<id>]` severity below error whose reason cites no record: it does not apply.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UncitedSwitch {
+    pub rule: String,
+    pub severity: &'static str,
+    /// What is wrong with the reason.
+    pub why: String,
 }
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq, Eq)]
@@ -170,7 +182,10 @@ impl Config {
                 .filter(|k| !options.contains(k))
                 .collect();
             if !bad.is_empty() {
-                let accepted: Vec<&str> = std::iter::once("severity").chain(options.iter().copied()).collect();
+                let accepted: Vec<&str> = ["severity", "reason"]
+                    .into_iter()
+                    .chain(options.iter().copied())
+                    .collect();
                 anyhow::bail!(
                     "unknown key(s) in [rules.{id}]: {} (accepted: {})",
                     bad.join(", "),
@@ -179,6 +194,37 @@ impl Config {
             }
         }
         Ok(())
+    }
+
+    /// Hold every severity below error to the citation rule: one whose `reason` cites no record
+    /// is dropped, so the rule runs at its default. Returns each with why it does not qualify.
+    ///
+    /// # Errors
+    ///
+    /// When a `reason` comes without a lowered severity.
+    pub fn hold_switches(&mut self, root: &Path) -> Result<Vec<UncitedSwitch>> {
+        let records = self.record_prefixes();
+        let mut uncited = Vec::new();
+        for (id, rule) in &mut self.rules {
+            let lowered = match rule.severity {
+                Some(SeveritySetting::Off) => "off",
+                Some(SeveritySetting::Note) => "note",
+                Some(SeveritySetting::Warning) => "warning",
+                Some(SeveritySetting::Error) | None if rule.reason.is_some() => {
+                    anyhow::bail!("[rules.{id}] `reason` goes with a `severity` of \"off\", \"note\" or \"warning\"")
+                }
+                Some(SeveritySetting::Error) | None => continue,
+            };
+            if let Some(why) = crate::reason::problem(rule.reason.as_deref(), root, &records) {
+                rule.severity = None;
+                uncited.push(UncitedSwitch {
+                    rule: id.clone(),
+                    severity: lowered,
+                    why,
+                });
+            }
+        }
+        Ok(uncited)
     }
 
     /// The effective severity for a rule, or `None` when it is turned off.

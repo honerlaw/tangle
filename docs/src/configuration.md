@@ -1,8 +1,9 @@
 # Configuration
 
 tangle reads an optional `tangle.toml` at the project root, or the file `--config` names.
-Without one, the import-graph rules run at their defaults and the native linters run on the
-languages tangle detects.
+Without one, every built-in rule runs at a strict default (`layers`, `banned-edges` and
+`independence` wait for a declaration, `unresolved-import` for `--strict`), and the linters run on
+what tangle detects.
 
 An unknown top-level key, an unknown rule id, an unknown key in a `[rules.<id>]` section (even
 for a rule turned `off`) and an invalid glob are all errors.
@@ -14,7 +15,7 @@ for a rule turned `off`) and an invalid glob are all errors.
 | `exclude` | list of globs | Files left out of the whole run. Relative to the root. | below |
 | `tests` | list of globs | Which files are tests. Tests are still analyzed, but importing a module from a test does not count toward its fan-in. | [Import-graph rules](rules/import-graph.md#coupling) |
 | `records` | list of path prefixes | Where a permanent exemption's cited record must live. Default `[".minerva/"]`. | [Exemptions](exemptions.md) |
-| `[rules.<id>]` | table | A built-in rule's severity and settings. | [Rules overview](rules/overview.md) |
+| `[rules.<id>]` | table | A built-in rule's settings, or a cited lower severity. | [Rules overview](rules/overview.md) |
 | `[languages.<name>]` | table | Per-language settings, such as Python's source roots. | [Languages](languages.md) |
 | `[[checks]]` | list of tables | Declarative checks. | [Declarative checks](rules/declarative-checks.md) |
 | `[external.<tool>]` | table | A native or outside linter's facts. | [Native linters](linters/native.md), [Outside linters](linters/outside.md) |
@@ -42,15 +43,21 @@ it; `tests = []` counts every importer toward fan-in. The same list tells the
 ## `[rules.<id>]`
 
 Every rule of the graph, unused and shape families takes a section, and every such section
-takes `severity`. The meta rules and the `external-*` rules take no section: naming one is an
+takes `severity` and `reason`. The meta rules and the `external-*` rules take no section: naming one is an
 unknown-rule error.
 
 ```toml
 [rules.cycle-type-only]
-severity = "warning"                         # error | warning | note | off
+severity = "warning"   # error | warning | note | off
+reason = "the generated client imports types both ways (.minerva/knowledge/2026-01-05-decision-client-types.md)"
 ```
 
-Each rule's own keys are on its page:
+Every rule runs at `error` without configuration. A severity below it needs a `reason` that cites
+a record, as an [exemption](exemptions.md) does. One that cites none is a `suppression-uncited` finding,
+and the rule still runs at `error`. A `reason` without a lowered severity is a config error.
+Thresholds, `paths` and `exclude` need no reason.
+
+Each rule's own keys are on its page. A section replaces a rule's defaults key by key:
 
 | Section | Keys | Page |
 |---|---|---|
@@ -69,8 +76,6 @@ Each rule's own keys are on its page:
 | `[rules.unused-dependency]` | none | [Unused code](rules/unused-code.md) |
 | `[rules.undeclared-dependency]` | none | [Unused code](rules/unused-code.md) |
 
-The shape and unused rules stay off until their section exists, even an empty one.
-
 ## `[languages.<name>]`
 
 ```toml
@@ -86,7 +91,7 @@ Each entry is one declarative check with an `id`, a `kind` and a `message`. See
 ## `[external.<tool>]`
 
 One section per linter. tangle detects which linters to run, so a section supplies facts and may
-replace what detection chose. `eslint`, `kubeconform` and `squawk` run only with a section.
+replace what detection chose. `kubeconform` and `squawk` run only with a section.
 
 ```toml
 [external.rustfmt.style]
@@ -126,6 +131,6 @@ See [Baselines](baselines.md).
 
 ## A complete example
 
-tangle's own `tangle.toml` is a working example: it turns on `cognitive-complexity` and the unused-code rules,
+tangle's own `tangle.toml` is a working example: it runs every rule at its default,
 sets one formatter fact and cites a record for each exemption.
 [Read it in the repository](https://github.com/honerlaw/tangle/blob/main/tangle.toml).

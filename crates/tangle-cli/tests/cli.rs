@@ -74,12 +74,19 @@ fn strict_reports_unresolved_imports() {
     assert!(text.contains("error[unresolved-import]"), "{text}");
 }
 
+/// cycle-runtime at `severity`, for a reason citing a file of [`rust_fixture`].
+fn switched(severity: &str) -> String {
+    format!(
+        "records = [\"core-lib/\"]\n[rules.cycle-runtime]\nseverity = \"{severity}\"\nreason = \"this fixture holds a deliberate cycle (core-lib/Cargo.toml)\"\n"
+    )
+}
+
 #[test]
 fn config_can_disable_a_rule() {
     let dir = std::env::temp_dir().join(format!("tangle-config-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let cfg = dir.join("tangle.toml");
-    std::fs::write(&cfg, "[rules.cycle-runtime]\nseverity = \"off\"\n").unwrap();
+    std::fs::write(&cfg, switched("off")).unwrap();
     let out = tangle_check()
         .arg(rust_fixture())
         .arg("--config")
@@ -125,7 +132,7 @@ fn unknown_rule_id_in_config_is_an_error() {
 fn warning_severity_does_not_fail() {
     let dir = temp_dir("warn");
     let cfg = dir.join("tangle.toml");
-    std::fs::write(&cfg, "[rules.cycle-runtime]\nseverity = \"warning\"\n").unwrap();
+    std::fs::write(&cfg, switched("warning")).unwrap();
     let out = tangle_check()
         .arg(rust_fixture())
         .arg("--config")
@@ -219,6 +226,8 @@ fn baseline_accepts_existing_findings_and_fails_on_regressions() {
             ("b.ts", "import { a } from './a';\nexport const b = () => a;\n"),
             ("c.ts", "export const c = 1;\n"),
             ("d.ts", "export const d = 1;\n"),
+            // Every module is an entry, so only the cycles are findings.
+            ("package.json", r#"{"exports": {"./*": "./*.ts"}}"#),
         ],
     );
     assert_eq!(check(&dir).0, Some(1));
@@ -314,7 +323,11 @@ fn layer_and_ban_config_is_enforced() {
             ),
         ],
     );
-    let out = tangle_check().args(["--format", "json"]).arg(&dir).output().unwrap();
+    let out = tangle()
+        .args(["check", "--only", "graph", "--format", "json"])
+        .arg(&dir)
+        .output()
+        .unwrap();
     let json: serde_json::Value = serde_json::from_slice(&out.stdout).unwrap();
     let mut rules: Vec<&str> = json["findings"]
         .as_array()

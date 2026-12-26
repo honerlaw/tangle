@@ -112,15 +112,15 @@ Exit codes: `0` no error-level findings, `1` error-level findings, `2` tool erro
 | `banned-edges` | error | An import, or a chain of imports, matching a declared ban (only when bans are declared) |
 | `independence` | error | A chain of imports between two members of a declared independence group |
 | `unresolved-import` | error (`--strict` only) | Imports tangle could not resolve |
-| `one-export` | off until configured | A file exporting more functions than `max` (TypeScript: exported functions; Python: public top-level `def`s) |
-| `file-length` | off until configured | A file longer than the limit its glob sets |
-| `copied-code` | off until configured | Copied tokens between two files, or inside one, per file pair |
-| `cognitive-complexity` | off until configured | A function whose cognitive complexity exceeds `max` (15) |
-| `unused-file` | off until configured | A source file no entry reaches through imports |
-| `unused-export` | off until configured | A TypeScript/JavaScript export that no import in the project uses |
-| `unused-dependency` | off until configured | An npm dependency its `package.json` declares but nothing imports, runs or configures |
-| `undeclared-dependency` | off until configured | An npm package imported without being declared by its package or the workspace root |
-| `suppression-uncited` | error | An exemption without `permanent:`, a reason of three or more words, or an existing record it cites |
+| `one-export` | error | A file exporting more functions than `max` (1; TypeScript: exported functions; Python: public top-level `def`s) |
+| `file-length` | error | A file longer than its limit (200 lines of code) |
+| `copied-code` | error | 100 or more copied tokens between two files, or inside one, per file pair |
+| `cognitive-complexity` | error | A function whose cognitive complexity exceeds `max` (15) |
+| `unused-file` | error | A source file no entry reaches through imports |
+| `unused-export` | error | A TypeScript/JavaScript export that no import in the project uses |
+| `unused-dependency` | error | An npm dependency its `package.json` declares but nothing imports, runs or configures |
+| `undeclared-dependency` | error | An npm package imported without being declared by its package or the workspace root |
+| `suppression-uncited` | error | An exemption, a severity below `error`, or a tool switched off, without a reason that cites an existing record |
 | `suppression-unused` | error | An exemption that exempts no finding |
 | `baseline` | error | A baseline entry above what is measured, or a `[baseline.ceiling]` that differs from its entries' total |
 
@@ -152,8 +152,14 @@ Optional `tangle.toml` at the project root:
 exclude = ["crates/*/tests/fixtures/**"]   # globs relative to the root
 
 [rules.cycle-type-only]
-severity = "warning"                         # error | warning | note | off
+severity = "warning"   # error | warning | note | off
+reason = "the generated client imports types both ways (.minerva/knowledge/2026-01-05-decision-client-types.md)"
 ```
+
+Every rule runs at `error` without configuration. A severity below it needs a `reason` that cites
+a record, as an [exemption](#exemptions) does. One that cites none is a `suppression-uncited` finding,
+and the rule still runs at `error`. A `reason` without a lowered severity is a config error.
+Thresholds, `paths` and `exclude` need no reason.
 
 Thresholds, layers and bans:
 
@@ -248,14 +254,29 @@ ignored); elsewhere it walks the tree and skips what `.gitignore` excludes.
 
 ### File shape
 
-The shape rules encode one repository's conventions, so each stays off until its
-`[rules.<id>]` section exists. Every `paths` entry (a glob, or a plain directory
-meaning everything under it) must select a file, or the run is an error.
+The shape rules run without configuration, at these defaults. A `[rules.<id>]` section replaces
+them key by key: a key it leaves out keeps its default.
+
+| Rule | Limit | Files | Left out by default |
+|---|---|---|---|
+| `one-export` | `max = 1` | TypeScript, JavaScript, Python | `**/index.*` |
+| `file-length` | 200 lines of code | TypeScript, JavaScript, Python, Rust | declaration files (`.d.ts`) |
+| `copied-code` | `min-tokens = 100` | TypeScript, JavaScript, Python, Rust | the `tests` globs |
+| `cognitive-complexity` | `max = 15` | TypeScript, JavaScript, Python, Rust | nothing |
+
+- A written `exclude` replaces the last column. So does a written `limits` for `file-length`, which
+  then judges only the files its entries select; `limits = []` is an error.
+- Files under a `.minerva/` directory are never judged: they are records, kept as they ran.
+- A `paths` entry you write (a glob, or a plain directory meaning everything under it) must select
+  a file, or the run is an error. So must what a written `exclude` leaves. A repository with no
+  file to judge is clean.
+
+A section for a repository that wants other limits:
 
 ```toml
 [rules.one-export]
 paths = ["packages/*/src/**/*.{ts,tsx}", "services/api/src/**/*.py"]
-exclude = ["**/app/**", "**/index.ts", "**/index.tsx"]   # tests, __init__.py, *.d.ts are always skipped
+exclude = ["**/app/**", "**/index.ts", "**/index.tsx"]   # replaces the default
 max = 1
 
 [rules.file-length]
@@ -273,9 +294,9 @@ min-tokens = 100
 min-files = 5000          # a scan that read fewer files is an error, not a pass
 
 [rules.cognitive-complexity]
-paths = ["packages", "services"]   # default: every TypeScript, JavaScript, Python and Rust file
+paths = ["packages", "services"]
 exclude = ["**/tests/**"]
-max = 15                           # the default, sonarjs's and SonarQube's
+max = 10                           # the default is 15, sonarjs's and SonarQube's
 ```
 
 - **`one-export`** keeps two predicates, one per language, and never unifies them.
@@ -288,7 +309,10 @@ max = 15                           # the default, sonarjs's and SonarQube's
   matrix in `crates/tangle-shape/tests/fixtures/one-export-ts/` holds it to the rule's
   own counts. For Python it counts column-0 `def` and `async def` lines with a public
   name (`^(async )?def ([a-zA-Z][a-zA-Z0-9_]*)\(`). Private helpers may stay in either
-  language.
+  language. Always skipped: tests, `__init__.py` and
+  `*.d.ts` files, tool configs (`vite.config.ts`, `.eslintrc.cjs`), the files a JavaScript framework
+  names ([Entries](#unused-code): a Next.js `route.ts` must export `GET` and `POST`), `noxfile.py`, and
+  Alembic's `env.py` and migrations.
 - **`file-length`** counts `all` lines the way Python's `str.splitlines()` does, any file
   type, or `code` lines the way ESLint's `max-lines` does with `skipBlankLines` and
   `skipComments` (TypeScript, JavaScript, Python, Rust).
@@ -336,19 +360,14 @@ max = 15                           # the default, sonarjs's and SonarQube's
 
 ### Unused code
 
-The `unused` rules replace knip's files, exports, dependencies and unlisted checks. Each stays
-off until its `[rules.<id>]` section exists.
+The `unused` rules replace knip's files, exports, dependencies and unlisted checks. They run
+without configuration.
 
 ```toml
 [rules.unused-file]
-# Files run from outside the import graph. Given on either rule, they apply to both.
-entries = ["apps/web/src/app/**", "vitest.config.ts", "scripts/**"]
-
-[rules.unused-export]
-
-[rules.unused-dependency]
-
-[rules.undeclared-dependency]
+# Files run from outside the import graph that tangle does not find itself (below). Given on
+# either rule, they apply to both.
+entries = ["tools/lint-fixtures/**", "evals/*.ts"]
 ```
 
 - **Entries** are what runs a file from outside the graph. tangle finds most of them itself:
@@ -362,14 +381,43 @@ entries = ["apps/web/src/app/**", "vitest.config.ts", "scripts/**"]
   - Python `__main__.py`, `conftest.py`, a module with a top-level
     `if __name__ == "__main__":`, and the targets of `pyproject.toml`'s
     `[project.scripts]`, `gui-scripts` and `entry-points`;
-  - every module of a Rust crate's `mod` tree.
+  - every module of a Rust crate's `mod` tree;
+  - by convention, from the path and the `package.json` files at or above it:
+    - tool configs: `<tool>.config.{ts,js,…}` at the root or beside a `package.json` or
+      `pyproject.toml`, and `.<tool>rc.{js,ts,…}` anywhere;
+    - files under a directory whose name starts with a dot (`.storybook/`, `.github/`), and under
+      `scripts/` or `bin/` at the root or in a package;
+    - `index`, `main` and `cli` (TypeScript or JavaScript) at the root, in a package, or in its `src/`;
+    - the files a declared framework loads: Next.js, Expo Router, Remix and React Router, SvelteKit,
+      Nuxt, Astro, Gatsby, TanStack Router and Start, Docusaurus, Remotion, Storybook;
+    - Python `setup.py`, `noxfile.py`, `sitecustomize.py`, Alembic's `env.py` and `versions/` beside a
+      `script.py.mako`, and Django's modules (`settings`, `urls`, `admin`, `models`, migrations,
+      management commands and the like) below a `manage.py`;
+  - a file that starts with `#!`, and a TypeScript file there for the compiler: one with
+    `declare global` or `declare module "x"`, or with nothing but types and no import or export;
+  - files another file names by path:
+    - `new URL("./worker.ts", …)`;
+    - a string in a tool config, or a word of a command in one;
+    - `main` in a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`;
+    - a Dockerfile, compose file, Procfile, Makefile, justfile, shell script, GitHub workflow or
+      action, lefthook config or `.husky/` hook. Python modules count too (`python -m pkg.worker`,
+      `uvicorn pkg.main:app`). A path is tried from that file's directory, then the root, then the one
+      package that has it; a path two packages have names neither;
+    - an import, or a `<script src>`, in an `.html`, `.vue`, `.svelte`, `.astro` or `.mdx` file.
 
-  Framework conventions (file-based routes, tool config files) are not known: list them in
-  `entries`.
+  Files under `.minerva/` are never reported and never entries, and what they import counts as no use.
+
+  List in `entries` what none of this finds: a script someone runs by hand from a `src/scripts/`
+  directory, lint fixtures, a file whose path is built at run time (`join(__dirname, "x.ts")`,
+  `importlib.import_module("x")`). A test file with a name of your own (`*.unit.ts`) belongs in the
+  top-level `tests` list.
+
+  The conventions hide some dead code: a config, script or route nobody uses any more, and an unused
+  `index`, `main` or `cli` with what it exports, is not reported.
 - **`unused-file`**: a TypeScript, JavaScript or Python module that no entry reaches over
   imports of any kind (type-only included, and `import './x'`), and a `.rs` file inside a
-  package (a `Cargo.toml` with `[package]`, not a virtual workspace) that is in no `mod` tree
-  and is not the build script. A barrel an import is seen through is reached, a
+  package (a `Cargo.toml` with `[package]`, not a virtual workspace) that is in no `mod` tree,
+  is not the build script, matches no `tests` glob and is named by no `include!`. A barrel an import is seen through is reached, a
   Python package's `__init__.py` is reached with any module inside it, and a React Native
   platform variant (`x.web.tsx`, `.ios`, `.android`, `.native`) is reached with `x`.
 - **`unused-export`**: an export of a reached, non-entry module that no other module
@@ -391,6 +439,10 @@ entries = ["apps/web/src/app/**", "vitest.config.ts", "scripts/**"]
     packages that do not declare it;
   - no JSON config file in the package directory (lockfiles excluded), or a non-dependency field of its
     `package.json`, names as a string (`"dep"` or `"dep/…"`);
+  - no tool config names as a string (`environment: "jsdom"` in `vitest.config.ts`), no field of
+    its name in `package.json` configures (`"lint-staged": { … }`), and no `.vue`, `.svelte`,
+    `.astro`, `.mdx` or `.html` file imports. Commands outside `package.json` credit nothing: a
+    dependency only a workflow, a git hook or a Makefile runs is reported;
   - is not an `@types/x` whose `x` the package imports (declared or not) or lists in a
     tsconfig `types` (`@types/node`: when a Node built-in is imported; the root's, when any
     package imports `x`);
@@ -409,7 +461,7 @@ entries = ["apps/web/src/app/**", "vitest.config.ts", "scripts/**"]
   `node_modules` is never read, so the answer is the same installed or not.
 - **`undeclared-dependency`**: a bare import of a package that neither the importing file's
   package nor the workspace root declares. Node built-ins, relative and `#` imports are
-  skipped, and a type-only import of `x` is satisfied by a declared `@types/x`. One finding per package and dependency, at its first import.
+  skipped, as are names npm cannot hold (`astro:content`, `$app/navigation`, `~` and `@/` aliases), and a type-only import of `x` is satisfied by a declared `@types/x`. One finding per package and dependency, at its first import.
 - **Keys:** a file by its path, an export by file and name, a dependency by manifest and
   name, so a baseline survives moved lines.
 
@@ -502,6 +554,11 @@ what it finds.
 | `.rs` files and a `Cargo.toml` | clippy (`--workspace`) and rustfmt, once per Cargo workspace root: a `Cargo.toml` with `[workspace]`, a package outside every workspace, or one its workspace excludes. A package inside a workspace that neither lists nor excludes it (a test fixture) is skipped: cargo refuses to build it there |
 | `.py` / `.pyi` files | Ruff over every Python file; ty once per `pyproject.toml` project, or at the root when there is none |
 | `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` files | Biome over every such file; tsc once per `tsconfig.json` under a `package.json` that declares `typescript`. A solution-style one (`"files": []`, no `include`) gives way to the projects its `references` name (Vite's `tsconfig.app.json` and `tsconfig.node.json`) |
+| `eslint.config.{js,mjs,cjs,ts,mts,cts}` under a `package.json` that declares `eslint` | ESLint, once per config directory that has a TypeScript or JavaScript file of its own, each run leaving out the directories nested configs take |
+
+ESLint's legacy `.eslintrc*` configs are not detected: ESLint 9 dropped them. With an
+`[external.eslint]` section, detection steps aside and ESLint runs at the section's `roots`, or at
+the project root when it names none.
 
 A section supplies facts, and `roots` (`projects` for tsc) replaces what detection chose. A
 section without `roots` for a language the repository does not have runs nothing.
@@ -536,7 +593,7 @@ format = { indent-style = "space", line-width = 120 }
 skip = ["Text", "Paragraph"]
 
 [external.eslint]
-roots = [".", { dir = "packages/frontend", paths = ["src"], warnings = true }]
+roots = [".", { dir = "packages/frontend", paths = ["src"], warnings = false }]
 [external.tsc]
 projects = ["packages/api/tsconfig.json", "packages/api/tsconfig.test.json"]
 [external.rustfmt.style]
@@ -624,11 +681,13 @@ disallowed-methods = ["std::process::exit"]
   `package-lock.json` or `pnpm-lock.yaml`; rustfmt and clippy run cargo under the
   `rust-toolchain.toml` pin. A missing install or a version the lockfile does not record is a
   run error that names the install command. So is a run that evaluated nothing, or one that
-  exited outside the tool's documented codes.
+  exited outside the tool's documented codes. A detected ESLint is the exception: a config that
+  does not load, or that matches no file, is one `eslint/not-evaluated` finding on the config;
+  with an `[external.eslint]` section it ends the run.
 - **Findings.** A finding's id is `<tool>/<check>` (`eslint/no-console`, `tsc/TS2322`,
   `ruff/F401`, `biome/lint/suspicious/noDoubleEquals`), so it takes exemptions and baseline
-  entries like any other. For ESLint, only errors are findings unless `warnings = true`, which
-  mirrors `--max-warnings 0`.
+  entries like any other. ESLint's warnings are findings too, as under
+  `--max-warnings 0`; `warnings = false` on a root lets them pass.
 - **The pool.** Every job runs in one pool, `--jobs` wide, largest first. Ruff and Biome get
   the workspace's files in chunks, each chunk single-threaded; ty runs as one job on its own
   threads. ESLint runs with its content-keyed cache in
@@ -755,6 +814,32 @@ it lints ([Detection](#outside-linters)).
    wait until it is fixed or excluded.
 7. An empty section that only turned a tool on (`[external.actionlint]`) can go. It may also stay:
    with it, input the tool cannot evaluate ends the run instead of being a finding.
+
+### Upgrading to 5.0
+
+5.0 turns every rule on at a strict default: a repository with no `[rules]` section now runs the
+file-shape and unused-code rules, and ESLint where it has a flat config.
+
+1. Run `tangle check`. Expect findings from `one-export` (one exported function per file),
+   `file-length` (200 lines of code), `copied-code`, `cognitive-complexity`, `unused-file`,
+   `unused-export`, `unused-dependency` and `undeclared-dependency`. Fix them, set a limit or
+   `entries` in `tangle.toml`, or `tangle baseline` the rest: the baseline then only shrinks.
+2. `severity = "off"`, `"warning"` or `"note"` in a `[rules.<id>]` section needs a `reason` that
+   cites a record. Until it has one the rule runs at `error`, with a `suppression-uncited` finding.
+3. A `[rules.<id>]` section keeps its keys, and a key it leaves out takes the new default.
+   `one-export` without `exclude` now skips `**/index.*`, and `copied-code` without `exclude` skips
+   tests: write `exclude = []` to judge them.
+4. tangle now finds tool configs, framework routes, `scripts/`, workers and what Dockerfiles run
+   itself, so most `entries` can go. Files under `.minerva/` are no longer judged, and neither are
+   `.rs` files under `tests/` that no crate declares.
+5. What is no longer reported leaves stale baseline entries and unused exemptions behind. Run
+   `tangle baseline --lower`, delete the exemptions `suppression-unused` names, then run
+   `tangle baseline` for the new findings.
+6. ESLint runs without a section where a flat config and a declared `eslint` exist, so install the
+   repository's dependencies before `tangle check`. Its warnings are findings; `warnings = false` on
+   a root in `[external.eslint]` lets them pass. Its `eslint-disable` comments must cite a record.
+   To keep it out, use `enabled = false` with a cited reason.
+7. The Qlty plugin runs the file-shape and unused-code rules, so they report there too.
 
 ### Outside linters
 
@@ -901,6 +986,8 @@ Each exemption works as follows:
   exempts nothing.
 - **Unused.** One that exempts nothing is a `suppression-unused` finding, so a stale
   exemption cannot hide the next violation.
+- **Lowering a rule.** A `[rules.<id>]` section's `severity` below `error` needs a `reason` that
+  cites a record too; without one the rule runs at `error`.
 - **Native directives.** A native linter's own suppressions (`eslint-disable`,
   `biome-ignore`, `@ts-expect-error`, `noqa`, `type: ignore`, `#[allow]`,
   `#[rustfmt::skip]`) are held to the same rule when tangle runs that tool. The rest of

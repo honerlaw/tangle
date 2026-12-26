@@ -4,6 +4,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tangle_core::Project;
+use tangle_core::project::normalize;
 
 /// How a file's untagged imports are emitted.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -287,22 +288,6 @@ impl<'p> Tsconfigs<'p> {
         self.by_file.insert(config.to_path_buf(), loaded.clone());
         loaded
     }
-}
-
-/// Normalize `a/./b/../c` to `a/c` without touching the filesystem.
-pub fn normalize(path: &Path) -> PathBuf {
-    use std::path::Component;
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            Component::CurDir => {}
-            Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 #[cfg(test)]

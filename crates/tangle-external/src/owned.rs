@@ -60,7 +60,7 @@ pub fn exemptions(config: &Config, root: &Path, tool: &str) -> Vec<Exempted> {
         .iter()
         .filter_map(|e| {
             let code = e.rule.strip_prefix(&prefix)?;
-            tangle_core::exempt::reason_problem(Some(&e.reason), root, &records)
+            tangle_core::reason::problem(Some(&e.reason), root, &records)
                 .is_none()
                 .then(|| Exempted {
                     code: code.to_string(),

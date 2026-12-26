@@ -1,5 +1,6 @@
 //! The language-plugin interface.
 
+use crate::conventions::Conventions;
 use crate::model::{EdgeKind, Span};
 use crate::project::Project;
 use anyhow::Result;
@@ -47,6 +48,24 @@ pub struct Import {
     pub side_effect: bool,
 }
 
+impl Import {
+    /// Resolve `path` as an import would, for a file loaded by path (see [`FileFacts::loads`]).
+    pub(crate) fn loading(path: &str) -> Import {
+        Import {
+            spec: ImportSpec::Specifier {
+                specifier: path.to_string(),
+                names: Vec::new(),
+            },
+            kind: EdgeKind::Runtime,
+            span: Span::default(),
+            binding: None,
+            report_unresolved: false,
+            reexport: false,
+            side_effect: true,
+        }
+    }
+}
+
 /// The language-specific part of an import.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImportSpec {
@@ -87,8 +106,12 @@ pub struct FileFacts {
     pub defined: BTreeSet<String>,
     /// Names it exports from its own definitions (TypeScript/JavaScript only).
     pub exports: Vec<ExportDecl>,
-    /// The source itself shows the file is run directly (Python's `if __name__ == "__main__":`).
+    /// The source itself shows something but an import loads the file: a `#!` line, Python's
+    /// `if __name__ == "__main__":`, TypeScript's `declare global`.
     pub entry: bool,
+    /// Modules the source loads by path rather than by import, as written
+    /// (`new URL('./worker.ts', import.meta.url)`): entries.
+    pub loads: Vec<String>,
     /// Branch-and-nesting complexity of the file (`tangle_core::complexity`).
     pub complexity: u32,
 }
@@ -104,6 +127,15 @@ pub enum Resolution {
     Unresolved(String),
     /// Not an import of a module at all (e.g. a path naming a local item).
     Ignore,
+}
+
+/// What files outside the import graph use (see [`LanguageSession::entries`]).
+#[derive(Debug, Clone, Default)]
+pub struct Outside {
+    /// Modules something outside the graph runs or loads.
+    pub entries: Vec<LocalId>,
+    /// Packages a file that is not a module names, with that file.
+    pub packages: Vec<(PathBuf, String)>,
 }
 
 /// A language plugin. Compiled into the binary and registered by the CLI.
@@ -124,9 +156,9 @@ pub trait LanguageSession: Send + Sync {
     /// Resolve one import made by `from`.
     fn resolve(&self, from: LocalId, import: &Import) -> Resolution;
     /// Modules something outside the import graph runs or loads: a package's entry points,
-    /// files its scripts name, every module of a Rust crate's `mod` tree. Used only by the
-    /// `unused` rules.
-    fn entries(&self, _project: &Project) -> Vec<LocalId> {
-        Vec::new()
+    /// files its scripts name, every module of a Rust crate's `mod` tree, what a Dockerfile
+    /// starts; and the packages such files name. Used only by the `unused` rules.
+    fn entries(&self, _project: &Project, _conventions: &Conventions) -> Outside {
+        Outside::default()
     }
 }

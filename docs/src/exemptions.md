@@ -71,6 +71,13 @@ The outside linters' directives (`# shellcheck disable=`, `# hadolint ignore=`,
 `checkov:skip=`, `-- squawk-ignore`) are held to the same citation rule. See
 [Outside linters](linters/outside.md).
 
+## Lowering a rule
+
+A `[rules.<id>]` section's `severity = "off"`, `"warning"` or `"note"` needs a `reason` that cites
+a record, in the same form as an `[[exemptions]]` entry's. Without one it is a
+`suppression-uncited` finding and the rule runs at `error`. See
+[Severity](rules/overview.md#severity).
+
 ## Switching a whole tool off
 
 A detected linter is switched off the same way: `enabled = false` with a `reason` that cites

@@ -1,13 +1,28 @@
 # File shape
 
-The shape rules encode one repository's conventions, so each stays off until its
-`[rules.<id>]` section exists. Every `paths` entry (a glob, or a plain directory meaning
-everything under it) must select a file, or the run is an error.
+The shape rules run without configuration, at these defaults. A `[rules.<id>]` section replaces
+them key by key: a key it leaves out keeps its default.
+
+| Rule | Limit | Files | Left out by default |
+|---|---|---|---|
+| `one-export` | `max = 1` | TypeScript, JavaScript, Python | `**/index.*` |
+| `file-length` | 200 lines of code | TypeScript, JavaScript, Python, Rust | declaration files (`.d.ts`) |
+| `copied-code` | `min-tokens = 100` | TypeScript, JavaScript, Python, Rust | the `tests` globs |
+| `cognitive-complexity` | `max = 15` | TypeScript, JavaScript, Python, Rust | nothing |
+
+- A written `exclude` replaces the last column. So does a written `limits` for `file-length`, which
+  then judges only the files its entries select; `limits = []` is an error.
+- Files under a `.minerva/` directory are never judged: they are records, kept as they ran.
+- A `paths` entry you write (a glob, or a plain directory meaning everything under it) must select
+  a file, or the run is an error. So must what a written `exclude` leaves. A repository with no
+  file to judge is clean.
+
+A section for a repository that wants other limits:
 
 ```toml
 [rules.one-export]
 paths = ["packages/*/src/**/*.{ts,tsx}", "services/api/src/**/*.py"]
-exclude = ["**/app/**", "**/index.ts", "**/index.tsx"]   # tests, __init__.py, *.d.ts are always skipped
+exclude = ["**/app/**", "**/index.ts", "**/index.tsx"]   # replaces the default
 max = 1
 
 [rules.file-length]
@@ -25,9 +40,9 @@ min-tokens = 100
 min-files = 5000          # a scan that read fewer files is an error, not a pass
 
 [rules.cognitive-complexity]
-paths = ["packages", "services"]   # default: every TypeScript, JavaScript, Python and Rust file
+paths = ["packages", "services"]
 exclude = ["**/tests/**"]
-max = 15                           # the default, sonarjs's and SonarQube's
+max = 10                           # the default is 15, sonarjs's and SonarQube's
 ```
 
 ## One export
@@ -47,17 +62,19 @@ per language, and never unifies them.
   (`memo(...)`, a ternary, `as`) or `export default ident`.
 - **Python.** It counts column-0 `def` and `async def` lines with a public name.
 
-Private helpers may stay in either language. Tests, `__init__.py` and `*.d.ts` files are
-always skipped.
+Private helpers may stay in either language. Always skipped: tests, `__init__.py` and
+`*.d.ts` files, tool configs (`vite.config.ts`, `.eslintrc.cjs`), the files a JavaScript framework
+names ([Entries](unused-code.md#entries): a Next.js `route.ts` must export `GET` and `POST`), `noxfile.py`, and
+Alembic's `env.py` and migrations.
 
 ## File length
 
-`file-length` finds a file longer than the limit its glob sets. A file takes the first limit
-that selects it.
+`file-length` finds a file longer than its limit: 200 lines of code, or what `limits` sets. A file
+takes the first limit that selects it.
 
 | `count` | Counts |
 |---|---|
-| `"all"` (default) | Every line, the way Python's `str.splitlines()` does. Any file type. |
+| `"all"` (default of a `limits` entry) | Every line, the way Python's `str.splitlines()` does. Any file type. |
 | `"code"` | Code lines, the way ESLint's `max-lines` does with `skipBlankLines` and `skipComments`. TypeScript, JavaScript, Python and Rust. |
 
 ## Copied code

@@ -17,6 +17,7 @@
 use crate::finding::{Finding, RuleInfo, fingerprint};
 use crate::model::{Severity, Site, Span};
 use crate::project::{Project, build_globset};
+use crate::reason;
 use anyhow::Result;
 use rayon::prelude::*;
 use std::collections::BTreeSet;
@@ -39,24 +40,6 @@ pub const UNUSED: RuleInfo = RuleInfo {
 const MARKER: &[u8] = b"tangle: allow";
 /// Files larger than this are not searched for inline exemptions (generated or vendored).
 const MAX_SCANNED_BYTES: u64 = 2 * 1024 * 1024;
-const MIN_REASON_WORDS: usize = 3;
-const PLACEHOLDERS: &[&str] = &[
-    "n/a",
-    "na",
-    "none",
-    "todo",
-    "tbd",
-    "fixme",
-    "xxx",
-    "later",
-    "temp",
-    "temporary",
-    "wip",
-    "reason",
-    "because",
-    "-",
-    "?",
-];
 /// What may sit between a comment opener and the marker: `//`, `#`, `/*`, `*`, `<!--`, `--`, `;`.
 const COMMENT_OPENERS: &[&str] = &["//", "#", "/*", "*", "<!--", "--", ";"];
 /// Extensions read as Markdown, where only `<!--` opens a comment.
@@ -89,6 +72,16 @@ struct Inline {
     directive: Directive,
 }
 
+/// An `[[exemptions]]` entry, and whether a finding used it.
+struct ConfigEntry {
+    rule: String,
+    path: String,
+    matcher: globset::GlobSet,
+    valid: bool,
+    site: Site,
+    used: bool,
+}
+
 /// Accept the findings permanent exemptions cover. `known` says whether a rule id exists; `ran` says
 /// whether a rule ran this time (an exemption for a rule that did not run is not judged), and
 /// `complete` whether it checked everything (else an exemption is never unused).
@@ -108,14 +101,6 @@ pub fn apply(
         .map(Path::to_path_buf)
         .unwrap_or_else(|| "tangle.toml".into());
     let config_text = std::fs::read_to_string(project.root().join(&config_file)).unwrap_or_default();
-    struct ConfigEntry {
-        rule: String,
-        path: String,
-        matcher: globset::GlobSet,
-        valid: bool,
-        site: Site,
-        used: bool,
-    }
     let mut entries = Vec::new();
     for e in &project.config.exemptions {
         if !known(&e.rule) {
@@ -125,7 +110,7 @@ pub fn apply(
             file: config_file.clone(),
             span: line_span(line_of(&config_text, &e.path)),
         };
-        let problem = reason_problem(Some(&e.reason), project.root(), &records);
+        let problem = reason::problem(Some(&e.reason), project.root(), &records);
         if let Some(why) = problem.as_ref().filter(|_| ran(&e.rule)) {
             out.problems.push(problem_finding(
                 &UNCITED,
@@ -143,6 +128,9 @@ pub fn apply(
             used: false,
         });
     }
+
+    out.problems
+        .extend(uncited_severities(project, &config_file, &config_text));
 
     let inline = scan_inline(project);
     let mut inline_used = vec![false; inline.len()];
@@ -224,6 +212,23 @@ pub fn apply(
     Ok(out)
 }
 
+/// A severity below error that cites nothing does not apply. Said whatever `--only` names: it is
+/// about the config, not about what ran.
+fn uncited_severities(project: &Project, config_file: &Path, config_text: &str) -> Vec<Finding> {
+    let finding = |s: &crate::config::UncitedSwitch| {
+        let site = Site {
+            file: config_file.to_path_buf(),
+            span: line_span(section_line(config_text, &s.rule)),
+        };
+        let message = format!(
+            "`severity = \"{}\"` for {} {}: {} still runs at error",
+            s.severity, s.rule, s.why, s.rule
+        );
+        problem_finding(&UNCITED, &site, message, &format!("config:rules:{}", s.rule))
+    };
+    project.uncited_switches().iter().map(finding).collect()
+}
+
 /// Each file's inline directives, by index.
 fn index_by_file(inline: &[Inline]) -> std::collections::HashMap<&Path, Vec<usize>> {
     let mut by_file: std::collections::HashMap<&Path, Vec<usize>> = std::collections::HashMap::new();
@@ -258,7 +263,7 @@ fn inline_problem(d: &Directive, known: &dyn Fn(&str) -> bool, root: &Path, reco
     } else if !unknown.is_empty() {
         Some(format!("names unknown rule `{}`", unknown.join("`, `")))
     } else {
-        reason_problem(d.reason.as_deref(), root, records)
+        reason::problem(d.reason.as_deref(), root, records)
     }
 }
 
@@ -295,7 +300,7 @@ pub fn file_exemptions(project: &Project, rules: &[&str], known: &dyn Fn(&str) -
         if !known(&e.rule) {
             anyhow::bail!("[[exemptions]] names unknown rule `{}` (path {:?})", e.rule, e.path);
         }
-        if rules.contains(&e.rule.as_str()) && reason_problem(Some(&e.reason), project.root(), &records).is_none() {
+        if rules.contains(&e.rule.as_str()) && reason::problem(Some(&e.reason), project.root(), &records).is_none() {
             out.globs
                 .push((e.rule.clone(), build_globset(std::slice::from_ref(&e.path))?));
         }
@@ -428,75 +433,20 @@ fn unescaped(text: &str, quote: char) -> usize {
     n
 }
 
-/// Why a reason does not qualify, or `None` when it does.
-pub fn reason_problem(reason: Option<&str>, root: &Path, records: &[String]) -> Option<String> {
-    let Some(reason) = reason else {
-        return Some("does not say `permanent:` with a reason citing a record".into());
-    };
-    let cited = cited_records(reason, records);
-    let mut prose = reason.to_string();
-    for r in &cited {
-        prose = prose.replace(r.as_str(), " ");
-    }
-    let words: Vec<&str> = prose
-        .split(|c: char| c.is_whitespace() || "()[],;:".contains(c))
-        .filter(|w| w.chars().any(char::is_alphabetic))
-        .collect();
-    let lowered = prose
-        .trim()
-        .trim_matches(|c: char| "().,;: ".contains(c))
-        .to_lowercase();
-    if PLACEHOLDERS.contains(&lowered.as_str()) || words.len() < MIN_REASON_WORDS {
-        return Some(format!(
-            "needs a reason of at least {MIN_REASON_WORDS} words that is not a placeholder"
-        ));
-    }
-    if cited.is_empty() {
-        return Some(format!(
-            "cites no record: name a file or directory under {}",
-            records.join(" or ")
-        ));
-    }
-    let missing: Vec<&String> = cited.iter().filter(|r| !root.join(r.as_str()).exists()).collect();
-    if missing.len() == cited.len() {
-        return Some(format!(
-            "cites {} which does not exist",
-            missing.iter().map(|m| m.as_str()).collect::<Vec<_>>().join(", ")
-        ));
-    }
-    None
-}
-
-/// Every record path a reason names: a run of path characters starting with a record prefix.
-fn cited_records(reason: &str, records: &[String]) -> Vec<String> {
-    let mut out = BTreeSet::new();
-    for prefix in records {
-        let mut from = 0;
-        while let Some(i) = reason[from..].find(prefix.as_str()) {
-            let start = from + i;
-            let starts_word = start == 0 || !is_path_char(reason[..start].chars().next_back().unwrap_or(' '));
-            let len = reason[start..]
-                .find(|c: char| !is_path_char(c))
-                .unwrap_or(reason.len() - start);
-            let path = reason[start..start + len].trim_end_matches(['.', ',']);
-            if starts_word && path.len() > prefix.len() {
-                out.insert(path.to_string());
-            }
-            from = start + len.max(1);
-        }
-    }
-    out.into_iter().collect()
-}
-
-fn is_path_char(c: char) -> bool {
-    c.is_alphanumeric() || "._/-#".contains(c)
-}
-
 fn line_of(text: &str, needle: &str) -> u32 {
     let quoted = format!("{needle:?}");
     text.lines()
         .position(|l| l.contains(&quoted))
         .map(|i| i as u32 + 1)
+        .unwrap_or(1)
+}
+
+/// The line that opens `[rules.<id>]`, or 1 when it is written another way.
+fn section_line(text: &str, rule: &str) -> u32 {
+    let bare = |l: &str| l.replace(['"', ' '], "");
+    text.lines()
+        .position(|l| bare(l).starts_with(&format!("[rules.{rule}]")))
+        .and_then(|i| u32::try_from(i + 1).ok())
         .unwrap_or(1)
 }
 
@@ -575,7 +525,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("tangle-exempt-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".minerva/knowledge")).unwrap();
         std::fs::write(root.join(".minerva/knowledge/k.md"), "").unwrap();
-        let ok = |r: &str| reason_problem(Some(r), &root, &records());
+        let ok = |r: &str| reason::problem(Some(r), &root, &records());
         assert_eq!(ok("the schema mirror must match (.minerva/knowledge/k.md)"), None);
         assert_eq!(ok("see .minerva/knowledge/k.md, the schema mirror"), None);
         assert!(ok("todo (.minerva/knowledge/k.md)").unwrap().contains("3 words"));
@@ -585,7 +535,7 @@ mod tests {
                 .unwrap()
                 .contains("does not exist")
         );
-        assert!(reason_problem(None, &root, &records()).unwrap().contains("permanent:"));
+        assert!(reason::problem(None, &root, &records()).unwrap().contains("permanent:"));
         // A prefix inside another word is not a citation.
         assert!(
             ok("a long enough reason x.minerva/knowledge/k.md")

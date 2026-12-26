@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use tangle_core::Project;
+use tangle_core::project::normalize;
 
 /// A Cargo package found in the project.
 #[derive(Debug, Clone)]
@@ -36,21 +37,6 @@ pub struct Target {
 
 fn ident(name: &str) -> String {
     name.replace('-', "_")
-}
-
-/// Normalize `a/./b/../c` to `a/c` without touching the filesystem.
-pub fn normalize(path: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for comp in path.components() {
-        match comp {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 /// `[workspace.dependencies]` key → package name, merged across the project's workspaces.

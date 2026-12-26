@@ -18,18 +18,18 @@ finding is `<tool>/<check>`, such as `eslint/no-console` or `ruff/F401`.
 | `banned-edges` | graph | error, once bans are declared | An import, or a chain of imports, matching a declared ban |
 | `independence` | graph | error, once groups are declared | A chain of imports between two members of an independence group |
 | `unresolved-import` | graph | error, under `--strict` or when `--only` names it | An import tangle could not resolve |
-| `one-export` | shape | off until configured | A file exporting more functions than `max` |
-| `file-length` | shape | off until configured | A file longer than the limit its glob sets |
-| `copied-code` | shape | off until configured | Copied tokens between two files, or inside one |
-| `cognitive-complexity` | shape | off until configured | A function whose cognitive complexity exceeds `max` |
-| `unused-file` | unused | off until configured | A source file no entry reaches through imports |
-| `unused-export` | unused | off until configured | A TypeScript/JavaScript export no import in the project uses |
-| `unused-dependency` | unused | off until configured | An npm dependency nothing imports, runs or configures |
-| `undeclared-dependency` | unused | off until configured | An npm package imported without being declared |
+| `one-export` | shape | error | A file exporting more functions than `max` (1) |
+| `file-length` | shape | error | A file longer than its limit (200 lines of code) |
+| `copied-code` | shape | error | 100 or more copied tokens between two files, or inside one |
+| `cognitive-complexity` | shape | error | A function whose cognitive complexity exceeds `max` (15) |
+| `unused-file` | unused | error | A source file no entry reaches through imports |
+| `unused-export` | unused | error | A TypeScript/JavaScript export no import in the project uses |
+| `unused-dependency` | unused | error | An npm dependency nothing imports, runs or configures |
+| `undeclared-dependency` | unused | error | An npm package imported without being declared |
 | `external-config` | external | error | A lint config file, or a repository install of a tool tangle owns, that disagrees with what tangle runs |
 | `external-coverage` | external | error | A file a linter should cover that reaches no enabled tool |
 | `kustomize/build` | external | error | A detected kustomization that does not build, so the Kubernetes linters did not run |
-| `suppression-uncited` | meta | error | An exemption without `permanent:`, a reason of three or more words, or an existing record it cites |
+| `suppression-uncited` | meta | error | An exemption, a severity below `error`, or a tool switched off, without a reason that cites an existing record |
 | `suppression-unused` | meta | error | An exemption that exempts no finding |
 | `baseline` | meta | error | A baseline entry above what is measured, or a ceiling that differs from its entries' total |
 
@@ -87,7 +87,7 @@ A linter's findings take exemptions and baseline entries like any other finding.
 | `trufflehog` | `trufflehog/Github` | Secrets in tracked files | [Outside linters](../linters/outside.md) |
 
 `kustomize` is not a linter: it renders the Kubernetes manifests that `kube-linter`,
-`kubeconform` and `checkov` then read. An outside linter tangle detected reports
+`kubeconform` and `checkov` then read. An outside linter, or `eslint`, that tangle detected reports
 `<tool>/not-evaluated` when it cannot evaluate what it was given.
 
 ## Severity
@@ -98,10 +98,17 @@ severity can be changed or the rule turned off:
 ```toml
 [rules.cycle-type-only]
 severity = "warning"   # error | warning | note | off
+reason = "the generated client imports types both ways (.minerva/knowledge/2026-01-05-decision-client-types.md)"
 ```
+
+Every rule runs at `error` without configuration. A severity below it needs a `reason` that cites
+a record, as an [exemption](../exemptions.md) does. One that cites none is a `suppression-uncited` finding,
+and the rule still runs at `error`. A `reason` without a lowered severity is a config error.
+Thresholds, `paths` and `exclude` need no reason.
 
 The other rules take no `[rules.<id>]` section: a section for `baseline`, `suppression-uncited`,
 `suppression-unused`, `external-config`, `external-coverage` or `kustomize/build` is an unknown-rule error. A
-declarative check sets `severity` in its own `[[checks]]` entry.
+declarative check sets `severity` in its own `[[checks]]` entry, with no reason needed: the check
+is the repository's own.
 
 Only error-level findings make `tangle check` exit `1`.

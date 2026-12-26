@@ -1190,6 +1190,7 @@ dependencies = [
  "anyhow",
  "oxc_resolver",
  "rayon",
+ "regex",
  "serde_json",
  "tangle-core",
  "tangle-rules",

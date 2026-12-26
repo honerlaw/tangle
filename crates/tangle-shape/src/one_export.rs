@@ -14,12 +14,14 @@
 //!   functions, and `__all__` is not read.
 
 use crate::lang::Lang;
-use crate::select::{FileSet, opted_in};
+use crate::select::FileSet;
 use rayon::prelude::*;
 use serde::Deserialize;
 use std::path::Path;
+use tangle_core::conventions::is_record;
+use tangle_core::project::build_globset;
 use tangle_core::{
-    Finding, RelatedLocation, Rule, RuleContext, RuleInfo, Severity, Site, Span, Workspace, fingerprint,
+    Conventions, Finding, RelatedLocation, Rule, RuleContext, RuleInfo, Severity, Site, Span, Workspace, fingerprint,
 };
 use tree_sitter::Node;
 
@@ -35,8 +37,9 @@ pub const ONE_EXPORT: RuleInfo = RuleInfo {
 struct Options {
     #[serde(default)]
     paths: Vec<String>,
+    /// Default: [`DEFAULT_EXCLUDE`].
     #[serde(default)]
-    exclude: Vec<String>,
+    exclude: Option<Vec<String>>,
     #[serde(default = "one")]
     max: usize,
 }
@@ -45,7 +48,7 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             paths: Vec::new(),
-            exclude: Vec::new(),
+            exclude: None,
             max: 1,
         }
     }
@@ -55,8 +58,11 @@ fn one() -> usize {
     1
 }
 
+/// Left out unless `exclude` is written: an index gathers a directory's exports.
+const DEFAULT_EXCLUDE: &str = "**/index.*";
+
 /// Files a framework or a test runner shapes: never counted.
-const ALWAYS_SKIPPED: &[&str] = &["**/__init__.py", "**/*.d.ts", "**/*.d.mts", "**/*.d.cts"];
+const ALWAYS_SKIPPED: [&str; 4] = ["**/__init__.py", "**/*.d.ts", "**/*.d.mts", "**/*.d.cts"];
 
 pub struct OneExport;
 
@@ -66,16 +72,20 @@ impl Rule for OneExport {
     }
 
     fn check(&self, ws: &Workspace<'_>, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
-        let Some(severity) = opted_in(ctx, &ONE_EXPORT) else {
+        let Some(severity) = ctx.severity(&ONE_EXPORT) else {
             return Ok(Vec::new());
         };
         let o: Options = ctx.options(ONE_EXPORT.id)?;
-        let mut exclude = o.exclude.clone();
-        exclude.extend(ALWAYS_SKIPPED.iter().map(|s| s.to_string()));
-        let set = FileSet::new(&format!("[rules.{}]", ONE_EXPORT.id), &o.paths, &exclude)?;
+        let set = FileSet::for_rule(ONE_EXPORT.id, &o.paths, o.exclude.as_deref(), &[DEFAULT_EXCLUDE.into()])?;
+        let skipped = build_globset(&ALWAYS_SKIPPED.map(String::from))?;
         let project = ws.project();
+        let conventions = Conventions::load(project);
         let files = set.select(ws.files(), |f| {
-            Lang::for_path(f).is_some_and(|l| l != Lang::Rust) && !project.is_test(f)
+            Lang::for_path(f).is_some_and(|l| l != Lang::Rust)
+                && !project.is_test(f)
+                && !skipped.is_match(f)
+                && !is_record(f)
+                && !conventions.dictates(f)
         })?;
         let findings: Vec<Option<Finding>> = files
             .par_iter()

@@ -24,7 +24,7 @@ fn write(dir: &Path, files: &[(&str, &str)]) {
 fn check(dir: &Path) -> (i32, Vec<(String, String)>) {
     let out = Command::new(env!("CARGO_BIN_EXE_tangle"))
         // tangle's own rules: detection would also run the language linters.
-        .args(["check", "--only", "graph,unused,shape,declarative", "--format", "json"])
+        .args(["check", "--only", "graph,declarative", "--format", "json"])
         .arg(dir)
         .output()
         .unwrap();

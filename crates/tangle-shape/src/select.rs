@@ -1,23 +1,19 @@
-//! Opt-in and file selection shared by the shape rules: `paths` globs (a plain directory means
-//! everything under it) minus `exclude` globs, each `paths` entry required to match a file.
+//! File selection shared by the shape rules: `paths` globs (a plain directory means everything
+//! under it) minus `exclude` globs, each `paths` entry that is written required to match a file.
 
 use anyhow::{Context, Result};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};
 use std::path::{Path, PathBuf};
-use tangle_core::{RuleContext, RuleInfo, Severity};
-
-/// The configured severity of an opt-in rule: `None` unless `[rules.<id>]` exists and is on.
-pub fn opted_in(ctx: &RuleContext<'_>, info: &RuleInfo) -> Option<Severity> {
-    ctx.config.rules.get(info.id)?;
-    ctx.severity(info)
-}
 
 /// A `paths`/`exclude` pair over the workspace's files.
 pub struct FileSet {
     /// Who configured it, for errors: `[rules.file-length]`, `check \`x\``.
     owner: String,
+    /// Empty when none are written: every file.
     paths: Vec<(String, GlobSet)>,
     exclude: GlobSet,
+    /// Whether the repository wrote `exclude`, rather than a rule's default.
+    excluded: bool,
 }
 
 impl FileSet {
@@ -34,35 +30,49 @@ impl FileSet {
     }
 
     fn build(owner: &str, paths: &[String], exclude: &[String], literal_separator: bool) -> Result<Self> {
-        let paths = if paths.is_empty() {
-            vec!["**".to_string()]
-        } else {
-            paths.to_vec()
-        };
         let compiled = paths
             .iter()
             .map(|p| Ok((p.clone(), globs(owner, &expand(p), literal_separator)?)))
             .collect::<Result<Vec<_>>>()?;
-        let exclude = globs(owner, exclude, literal_separator)?;
         Ok(FileSet {
             owner: owner.to_string(),
             paths: compiled,
-            exclude,
+            excluded: !exclude.is_empty(),
+            exclude: globs(owner, exclude, literal_separator)?,
         })
     }
 
-    pub fn matches(&self, rel: &Path) -> bool {
-        !self.exclude.is_match(rel) && self.paths.iter().any(|(_, g)| g.is_match(rel))
+    /// The files of `[rules.<id>]`: `exclude` as the repository wrote it, else the rule's `default`.
+    ///
+    /// # Errors
+    ///
+    /// When a glob does not compile.
+    pub fn for_rule(id: &str, paths: &[String], exclude: Option<&[String]>, default: &[String]) -> Result<Self> {
+        let mut set = Self::new(&format!("[rules.{id}]"), paths, exclude.unwrap_or(default))?;
+        set.excluded = exclude.is_some_and(|e| !e.is_empty());
+        Ok(set)
     }
 
-    /// The selected files among `files`, failing when a `paths` entry selects none (a moved
-    /// directory would otherwise pass on what is left).
+    pub fn matches(&self, rel: &Path) -> bool {
+        !self.exclude.is_match(rel) && (self.paths.is_empty() || self.paths.iter().any(|(_, g)| g.is_match(rel)))
+    }
+
+    /// The selected files among `files`, failing when a written `paths` entry selects none (a
+    /// moved directory would otherwise pass on what is left), or a written `exclude` leaves none
+    /// (it would switch the rule off without a reason). A repository with nothing to check, or
+    /// with nothing but what a default leaves out, is clean.
     pub fn select<'f>(&self, files: &'f [PathBuf], keep: impl Fn(&Path) -> bool) -> Result<Vec<&'f PathBuf>> {
         let picked: Vec<&PathBuf> = files.iter().filter(|f| keep(f) && self.matches(f)).collect();
         for (raw, g) in &self.paths {
             if !picked.iter().any(|f| g.is_match(f)) {
                 anyhow::bail!("{} paths entry {raw:?} matches no file it checks", self.owner);
             }
+        }
+        if picked.is_empty() && self.excluded && files.iter().any(|f| keep(f)) {
+            anyhow::bail!(
+                "{} exclude leaves no file to check: switch the rule off with `severity = \"off\"` and a cited reason",
+                self.owner
+            );
         }
         Ok(picked)
     }

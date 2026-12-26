@@ -2,8 +2,8 @@
 //! (`file-length`), how much it may copy from another (`copied-code`), and how complex each of
 //! its functions may be (`cognitive-complexity`).
 //!
-//! Every shape rule is off until its `[rules.<id>]` section exists: each one encodes a
-//! repository's own convention (which files, which limit), so no default fits every repo.
+//! Every shape rule runs without configuration, at strict defaults. A `[rules.<id>]` section
+//! replaces them key by key: a key it does not write keeps its default.
 
 mod cognitive;
 mod copied_code;
@@ -20,7 +20,7 @@ pub use one_export::{OneExport, python_public_functions, typescript_exported_fun
 
 use tangle_core::Rule;
 
-/// The shape rules, each off until configured.
+/// The shape rules.
 pub fn default_rules() -> Vec<Box<dyn Rule>> {
     vec![
         Box::new(OneExport),

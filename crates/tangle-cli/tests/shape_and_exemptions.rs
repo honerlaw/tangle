@@ -82,10 +82,11 @@ fn shape_rules_fail_and_pass() {
     );
     assert!(text.contains("4 lines, over the limit of 3"), "{text}");
 
-    // Unconfigured, the shape rules stay off.
+    // Unconfigured, one-export runs at its default and four lines are under the default limit.
     std::fs::remove_file(dir.join("tangle.toml")).unwrap();
     let (code, text) = check(&dir);
-    assert_eq!(code, Some(0), "{text}");
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("one-export") && !text.contains("file-length"), "{text}");
 }
 
 #[test]

@@ -33,7 +33,9 @@ pub fn file(root: &Path, rel: &Path) -> Result<Value> {
         _ => json(&text).or_else(|_| yaml(&text)),
     }
     .with_context(|| format!("cannot read {}", rel.display()))?;
-    if !value.is_object() {
+    // Prettier takes the name of a shared config in place of settings.
+    let shared = value.is_string() && rel.to_string_lossy().contains(".prettierrc");
+    if !value.is_object() && !shared {
         bail!("cannot read {}: it is not a table of settings", rel.display());
     }
     Ok(value)

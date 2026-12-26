@@ -9,6 +9,7 @@
 //! An exemption is never wider than the setting it comes from: [`scope`] carries only the
 //! patterns that mean the same in tangle's globs, whose `*` crosses `/`.
 
+mod bases;
 mod beneath;
 mod biome;
 mod biome_override;

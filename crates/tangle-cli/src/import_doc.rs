@@ -61,12 +61,31 @@ fn add_fact(doc: &mut DocumentMut, fact: &Fact) -> Result<()> {
         .collect();
     let table = table_at(doc.as_table_mut(), &keys)?;
     table.insert(name, Item::Value(value(&fact.value)?));
-    // An inline table (`format = { … }`) holds no comments, so its spacing can be redone.
     let parent = keys.iter().try_fold(doc.as_item_mut(), |item, k| item.get_mut(k));
     if let Some(inline) = parent.and_then(Item::as_inline_table_mut) {
-        inline.fmt();
+        space(inline, name);
     }
     Ok(())
+}
+
+/// Space an inline table (`format = { … }`) that `added` is new in. One written over several
+/// lines may hold comments: the new key goes on a line of its own, behind the last one's.
+fn space(inline: &mut InlineTable, added: &str) {
+    if !inline.to_string().contains(['\n', '#']) {
+        inline.fmt();
+        return;
+    }
+    let after = inline.trailing().as_str().unwrap_or_default().to_string();
+    if let Some(mut key) = inline.key_mut(added) {
+        key.leaf_decor_mut().set_prefix(format!("{}\n  ", after.trim_end()));
+        key.leaf_decor_mut().set_suffix(" ");
+    }
+    if let Some(value) = inline.get_mut(added) {
+        value.decor_mut().set_prefix(" ");
+        value.decor_mut().set_suffix("");
+    }
+    inline.set_trailing("\n");
+    inline.set_trailing_comma(true);
 }
 
 fn add_exemption(doc: &mut DocumentMut, e: &Exempt, reason: &str) -> Result<()> {

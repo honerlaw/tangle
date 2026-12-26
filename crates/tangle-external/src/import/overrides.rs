@@ -1,8 +1,8 @@
 //! An override block (Biome's `overrides`, ty's `[[overrides]]`): which files it takes, and the
 //! rules it turns off there.
 
-use super::found::{What, not_carried};
-use super::scope::{Dialect, carry, everywhere};
+use super::found::{EVERYWHERE, What, not_carried};
+use super::scope::{Dialect, TY, carry, everywhere};
 
 /// The files one override applies to, as tangle can say them.
 pub struct Scope {
@@ -20,7 +20,11 @@ impl Scope {
         let mut scope = Scope {
             globs: Vec::new(),
             left: Vec::new(),
-            why: patterns.is_empty().then_some("its override names no files"),
+            why: patterns.is_empty().then_some(if dialect == TY {
+                EVERYWHERE
+            } else {
+                "its override names no files"
+            }),
         };
         if subtracts || patterns.iter().any(|p| p.starts_with('!')) {
             scope.why = Some(SUBTRACTS);

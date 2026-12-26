@@ -5,6 +5,7 @@ use super::found::{Found, What, already, not_carried};
 use super::walk::walk;
 use serde_json::{Value, json};
 
+const OWN_ENDINGS: &str = "Biome gives every file the same line endings, `lf` unless `line-ending` says otherwise";
 const FORMAT_ONLY: &str = "Biome's formatter has no such option";
 
 fn style(option: &str, value: Value) -> What {
@@ -40,7 +41,8 @@ fn option(name: &str, value: &Value) -> What {
         ("quoteProps", Some("preserve")) => style("quote-properties", json!("preserve")),
         ("arrowParens", Some("always")) => style("arrow-parentheses", json!("always")),
         ("arrowParens", Some("avoid")) => style("arrow-parentheses", json!("asNeeded")),
-        ("endOfLine", Some("lf" | "crlf" | "cr" | "auto")) => style("line-ending", value.clone()),
+        ("endOfLine", Some("lf" | "crlf" | "cr")) => style("line-ending", value.clone()),
+        ("endOfLine", Some("auto")) => not_carried(OWN_ENDINGS),
         ("overrides", _) => not_carried("tangle has one style per repository, not one per path"),
         ("plugins", _) => not_carried("Biome runs no Prettier plugins"),
         _ => not_carried(FORMAT_ONLY),
@@ -54,6 +56,7 @@ pub fn defaults(major: u64) -> Vec<Found> {
         1 => {
             out.push(("trailingComma", style("trailing-commas", json!("none"))));
             out.push(("arrowParens", style("arrow-parentheses", json!("asNeeded"))));
+            out.push(("endOfLine", not_carried(OWN_ENDINGS)));
         }
         2 => out.push(("trailingComma", style("trailing-commas", json!("es5")))),
         _ => {}

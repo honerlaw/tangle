@@ -12,6 +12,7 @@ use super::found::{Found, What, not_carried};
 use super::kinds::{Chain, KINDS, Sources};
 use super::{biome, load, named, prettier, version};
 use crate::biome::EXTENSIONS;
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -35,6 +36,7 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
     if biome.is_some_and(|n| biome::formats(&documents(repo, &out.chains[n]))) {
         return;
     }
+    out.unread.extend(nested_editorconfigs(repo, &home));
     let own = nearest(&home, |dir| {
         let unread = unread_in(repo, dir).map(|_| None);
         chain_in(&out.chains, "prettier", dir).map(Some).or(unread)
@@ -141,21 +143,45 @@ fn documents(repo: &Repo<'_>, chain: &Chain) -> Vec<Value> {
 fn editorconfig(repo: &Repo<'_>, dir: &str, reader: Reader) -> Option<Layer> {
     let rel = Path::new(".editorconfig");
     let text = repo.files.contains(rel).then(|| load::read(repo.root, rel).ok())??;
-    let found: Vec<Found> = editorconfig::read(&text, &scripts(repo, dir), reader);
+    let found: Vec<Found> = editorconfig::read(&text, &scripts(repo, dir, reader), reader);
     Some(Layer {
         found,
         ..Layer::of(rel)
     })
 }
 
-/// The scripts under `dir`, a tool's own config aside.
-fn scripts<'a>(repo: &'a Repo<'_>, dir: &str) -> Vec<&'a Path> {
+/// The scripts under `dir`, less a tool's own config and what Prettier is told to pass over.
+fn scripts<'a>(repo: &'a Repo<'_>, dir: &str, reader: Reader) -> Vec<&'a Path> {
+    let mut ignored = GitignoreBuilder::new("");
+    if reader != Reader::Biome
+        && let Ok(text) = load::read(repo.root, Path::new(".prettierignore"))
+    {
+        for line in text.lines() {
+            // A line it cannot parse ignores nothing.
+            let _ = ignored.add_line(None, line);
+        }
+    }
+    let ignored = ignored.build().unwrap_or_else(|_| Gitignore::empty());
     let script = |f: &Path| {
         f.extension()
             .and_then(|e| e.to_str())
             .is_some_and(|e| EXTENSIONS.contains(&e))
     };
     let config = |f: &Path| f.to_string_lossy().contains(".config.") || named::is_unread_prettier(f);
+    let passed = |f: &Path| ignored.matched_path_or_any_parents(f, false).is_ignore();
     let all = repo.files.iter().copied();
-    all.filter(|f| f.starts_with(dir) && script(f) && !config(f)).collect()
+    all.filter(|f| f.starts_with(dir) && script(f) && !config(f) && !passed(f))
+        .collect()
+}
+
+/// The others are named, where Prettier would read them.
+fn nested_editorconfigs(repo: &Repo<'_>, home: &str) -> Vec<(PathBuf, String)> {
+    let nested = |f: &&&Path| f.ends_with(".editorconfig") && f.parent() != Some(Path::new("")) && f.starts_with(home);
+    let why =
+        "tangle reads only the one at the root: write its style to [external.biome.format] if it is the one in use";
+    repo.files
+        .iter()
+        .filter(nested)
+        .map(|f| (f.to_path_buf(), why.to_string()))
+        .collect()
 }

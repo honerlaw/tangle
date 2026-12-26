@@ -79,7 +79,8 @@ pub fn plan(config: &Config, root: &Path, files: &[PathBuf], cited: bool) -> Res
         for layer in &chain.layers {
             // A manifest's rows name the table they are in.
             let inside = layer.table.split('.').filter(|t| !t.is_empty());
-            let facts = |f: &&Found| !layer.lent || matches!(f.what, What::Fact { .. });
+            let shared = !layer.lent || layer.source == Path::new(".editorconfig");
+            let facts = |f: &&Found| shared || matches!(f.what, What::Fact { .. });
             for f in layer.found.iter().filter(facts) {
                 let row = Row {
                     source: layer.source.clone(),
@@ -132,13 +133,16 @@ fn is_absent(layer: &super::chain::Layer) -> bool {
 }
 
 /// A setting its own config does not use is still imported when a config that extends it does:
-/// its row says so.
+/// its row says so. One only the other reads has the other's row.
 fn count_lent(rows: &mut Vec<Row>, lent: Vec<Row>) {
-    for l in lent.into_iter().filter(|l| matches!(l.outcome, Outcome::Imported(_))) {
+    for l in lent {
         let its = |r: &&mut Row| (&r.source, &r.key, &r.item) == (&l.source, &l.key, &l.item);
         match rows.iter_mut().find(its) {
-            Some(row) if matches!(row.outcome, Outcome::Imported(_)) => {}
-            Some(row) => row.outcome = l.outcome,
+            Some(row) => {
+                if matches!(l.outcome, Outcome::Imported(_)) && !matches!(row.outcome, Outcome::Imported(_)) {
+                    row.outcome = l.outcome;
+                }
+            }
             None => rows.push(l),
         }
     }

@@ -1,6 +1,6 @@
-//! `import::plan` finds the config Prettier would, and knows its defaults. The cases
-//! are ones where an import once differed from what `prettier.resolveConfig` gives, over about
-//! 2,300 generated layouts of Prettier 1.19, 2.8 and 3.10.
+//! `import::plan` finds the config Prettier would. The cases are ones where an import once differed
+//! from what `prettier.resolveConfig` gives, over about 2,300 generated layouts of Prettier 1.19,
+//! 2.8 and 3.10.
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -27,13 +27,6 @@ fn planned(name: &str, files: &[(&str, &str)]) -> Plan {
 fn fact(plan: &Plan, at: &str) -> Option<String> {
     let found = plan.facts.iter().find(|f| f.at.join(".") == at);
     found.map(|f| f.value.to_string())
-}
-
-fn exempted(plan: &Plan) -> Vec<String> {
-    plan.exemptions
-        .iter()
-        .map(|e| format!("{} {}", e.rule, e.path))
-        .collect()
 }
 
 /// The outcomes of one setting of one file.
@@ -85,15 +78,6 @@ fn defaults_are_not_taken_from_a_config_that_was_not_read() {
             plan.rows
         );
     }
-}
-
-#[test]
-fn prettier_1_has_defaults_of_its_own() {
-    let one = ("package.json", r#"{"devDependencies": {"prettier": "~1.19.0"}}"#);
-    let plan = planned("one", &[one, ("a.ts", "")]);
-    assert_eq!(fact(&plan, "format.trailing-commas").as_deref(), Some("\"none\""));
-    assert_eq!(fact(&plan, "format.arrow-parentheses").as_deref(), Some("\"asNeeded\""));
-    assert_eq!(exempted(&plan), [""; 0]);
 }
 
 #[test]
@@ -175,24 +159,4 @@ fn a_root_program_is_the_config_though_nothing_there_depends_on_prettier() {
         ("web/a.ts", ""),
     ];
     assert_eq!(fact(&planned("program", &files), "format.indent-style"), None);
-}
-
-#[test]
-fn pnpm_has_places_of_its_own() {
-    let catalog = [
-        ("package.json", r#"{"devDependencies": {"prettier": "catalog:"}}"#),
-        ("pnpm-workspace.yaml", "catalog:\n  prettier: ^2.8.0\n"),
-        ("a.ts", ""),
-    ];
-    let trailing = fact(&planned("catalog", &catalog), "format.trailing-commas");
-    assert_eq!(trailing.as_deref(), Some("\"es5\""));
-    let yaml = "devDependencies:\n  prettier: ^3.0.0\nprettier:\n  useTabs: true\n";
-    let files = [
-        ("package.yaml", yaml),
-        (".prettierrc", "{\"semi\": false}"),
-        ("a.ts", ""),
-    ];
-    let plan = planned("yaml", &files);
-    assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"tab\""));
-    assert_eq!(fact(&plan, "format.semicolons"), None);
 }

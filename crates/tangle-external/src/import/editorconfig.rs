@@ -17,30 +17,33 @@ pub enum Reader {
 /// One setting's section and value.
 type Settings = BTreeMap<String, (String, String)>;
 
-/// The settings that matter to `reader`. tangle has one style, so it is that of most of `scripts`.
+/// The settings that matter to `reader`. tangle has one style, so it is the most common one of
+/// `scripts`.
 pub fn read(text: &str, scripts: &[&Path], reader: Reader) -> Vec<Found> {
     let sections = match reader {
         Reader::Prettier { major: 1 | 2 } => Some(sections::lenient(text)),
-        _ => sections::strict(text),
+        Reader::Prettier { .. } => sections::strict(text),
+        Reader::Biome => sections::biome(text),
     };
     let Some(sections) = sections else {
         let why = "a line of it is not `key = value` or `[section]`, for which the formatter ignores the file";
         return vec![Found::new(&[], not_carried(why))];
     };
-    let mut settings = Settings::new();
-    let mut out = Vec::new();
-    for (section, applies) in sections.iter().zip(applied(&sections, scripts)) {
-        let pairs = section.pairs.iter().filter(|(k, _)| option(k, reader).is_some());
-        if applies {
-            for (key, value) in pairs {
-                let held = settings.insert(key.clone(), (section.name.clone(), plain(value, reader)));
-                let later = What::Kept(format!("`[{}]` comes later", section.name));
-                out.extend(held.map(|(earlier, _)| Found::new(&[earlier, key.clone()], later)));
-            }
-        } else {
-            out.extend(
-                pairs.map(|(key, _)| Found::new(&[section.name.clone(), key.clone()], elsewhere(section, scripts))),
-            );
+    let script = most_common(&sections, scripts, reader);
+    let (settings, mut out) = resolved(&sections, script, reader);
+    for section in sections.iter().filter(|s| !s.names(script)) {
+        for (key, value) in section.pairs.iter().filter(|(k, _)| option(k, reader).is_some()) {
+            let same = settings.get(key).is_some_and(|(_, v)| *v == plain(value, reader));
+            let why = if !section.is_read() {
+                not_carried("tangle does not read such a pattern")
+            } else if !scripts.iter().any(|f| section.names(f)) {
+                already("no script here is in this section")
+            } else if same {
+                already("it is the style imported")
+            } else {
+                not_carried("tangle has one style, and another is more common here")
+            };
+            out.push(Found::new(&[section.name.clone(), key.clone()], why));
         }
     }
     let effective = settings.iter().filter_map(|(key, (section, _))| {
@@ -50,50 +53,68 @@ pub fn read(text: &str, scripts: &[&Path], reader: Reader) -> Vec<Found> {
     effective.chain(out).collect()
 }
 
-/// Why a section's settings are not those of most scripts.
-fn elsewhere(section: &Section, scripts: &[&Path]) -> What {
-    if scripts.iter().any(|f| section.names(f)) {
-        not_carried("tangle has one style, and most scripts here are not in this section")
-    } else {
-        already("no script here is in this section")
+/// The settings of one file, a later section's over an earlier one's; and those that lost.
+fn resolved(sections: &[Section], file: &Path, reader: Reader) -> (Settings, Vec<Found>) {
+    let mut settings = Settings::new();
+    let mut lost = Vec::new();
+    for section in sections.iter().filter(|s| s.names(file)) {
+        for (key, value) in section.pairs.iter().filter(|(k, _)| option(k, reader).is_some()) {
+            let held = settings.insert(key.clone(), (section.name.clone(), plain(value, reader)));
+            let later = What::Kept(format!("`[{}]` comes later", section.name));
+            lost.extend(held.map(|(earlier, _)| Found::new(&[earlier, key.clone()], later)));
+        }
     }
+    (settings, lost)
 }
 
-/// Which sections name the scripts that most have in common; those of one named `a.ts` if none.
-fn applied(sections: &[Section], scripts: &[&Path]) -> Vec<bool> {
-    let of = |f: &Path| -> Vec<bool> { sections.iter().map(|s| s.names(f)).collect() };
-    let mut counts: BTreeMap<Vec<bool>, usize> = BTreeMap::new();
+/// A script with the settings most have; one named `a.ts` if there is none.
+fn most_common<'a>(sections: &[Section], scripts: &[&'a Path], reader: Reader) -> &'a Path {
+    let mut alike: BTreeMap<Vec<(String, String)>, Vec<&'a Path>> = BTreeMap::new();
     for f in scripts {
-        *counts.entry(of(f)).or_default() += 1;
+        let settings = resolved(sections, f, reader).0;
+        let values = settings.into_iter().map(|(key, (_, value))| (key, value));
+        alike.entry(values.collect()).or_default().push(f);
     }
-    let most = counts.into_iter().max_by_key(|(_, n)| *n);
-    most.map_or_else(|| of(Path::new("a.ts")), |(applied, _)| applied)
+    let most = alike.into_values().max_by_key(Vec::len);
+    most.map_or(Path::new("a.ts"), |files| files[0])
 }
 
-/// A value as Prettier takes it, without quotes around it.
+/// A value as Prettier takes it: quotes around a word are none, and around a number make it no
+/// number.
 fn plain(value: &str, reader: Reader) -> String {
     let quoted = value.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
-    let value = quoted.filter(|_| reader != Reader::Biome).unwrap_or(value);
-    value.to_lowercase()
+    let word = quoted.filter(|v| reader != Reader::Biome && v.parse::<u64>().is_err());
+    word.unwrap_or(value).to_lowercase()
 }
 
 /// What a setting comes to beside the others.
 fn effect(settings: &Settings, key: &str, reader: Reader) -> Option<What> {
     let (_, value) = settings.get(key)?;
     let option = option(key, reader)?;
+    if key == "indent_size" && value == "tab" {
+        return Some(sized_by_tabs(settings, reader));
+    }
     let width = width(settings, reader);
-    Some(if reader != Reader::Biome && key == "indent_size" && value == "tab" {
-        // To Prettier that asks for tabs, unless `indent_style` says otherwise.
-        if settings.contains_key("indent_style") {
-            What::Kept("`indent_style` says what an indent is here".into())
-        } else {
-            style("indent-style", value)
-        }
-    } else if option == "indent-width" && key != width {
+    Some(if option == "indent-width" && key != width {
         What::Kept(format!("`{width}` says how wide an indent is here"))
     } else {
         style(option, value)
     })
+}
+
+/// `indent_size = tab`: four wide to Biome; to Prettier a wish for tabs, unless another key
+/// says what an indent is.
+fn sized_by_tabs(settings: &Settings, reader: Reader) -> What {
+    if reader == Reader::Biome {
+        return style("indent-width", "4");
+    }
+    let other = ["indent_style", "tab_width"]
+        .into_iter()
+        .find(|k| settings.contains_key(*k));
+    other.map_or_else(
+        || style("indent-style", "tab"),
+        |k| What::Kept(format!("`{k}` says what an indent is here")),
+    )
 }
 
 /// Which key says how wide an indent is. Prettier takes `indent_size` only for spaces, or when

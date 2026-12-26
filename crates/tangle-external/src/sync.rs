@@ -228,7 +228,7 @@ fn foreign(rel: &Path, name: &str, enabled: &[&str]) -> Option<ConfigProblem> {
     enabled.contains(&tool).then(|| ConfigProblem {
         file: rel.to_path_buf(),
         message: format!(
-            "tangle runs {tool} under the config it writes and does not read this file: move its settings into [external.{tool}] or cited [[exemptions]], delete it, and run `tangle sync` ({})",
+            "tangle runs {tool} under the config it writes and does not read this file: move its settings into [external.{tool}] or cited [[exemptions]] (`tangle import` does), delete it, and run `tangle sync` ({})",
             upgrading(tool)
         ),
         key: "foreign".into(),
@@ -250,7 +250,7 @@ fn pyproject(root: &Path, rel: &Path, enabled: &[&str]) -> Vec<ConfigProblem> {
             out.push(ConfigProblem {
                 file: rel.to_path_buf(),
                 message: format!(
-                    "[tool.{tool}] is not read: tangle runs {tool} under the config it writes; move its settings into [external.{tool}] or cited [[exemptions]] and remove the table ({})",
+                    "[tool.{tool}] is not read: tangle runs {tool} under the config it writes; move its settings into [external.{tool}] or cited [[exemptions]] (`tangle import` does) and remove the table ({})",
                     upgrading(tool)
                 ),
                 key: format!("tool.{tool}"),

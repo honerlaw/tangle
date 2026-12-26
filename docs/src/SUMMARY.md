@@ -23,6 +23,7 @@
 # Living with findings
 
 - [Configuration](configuration.md)
+- [Importing linter configs](importing.md)
 - [Exemptions](exemptions.md)
 - [Baselines](baselines.md)
 

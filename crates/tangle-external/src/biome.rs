@@ -76,7 +76,7 @@ pub const CONTRADICTS_TSC: (&str, &str, &str) = (
 );
 
 /// `[external.biome.format]` keys and where Biome keeps each.
-const FORMAT: &[(&str, &str, &str)] = &[
+pub(crate) const FORMAT: &[(&str, &str, &str)] = &[
     ("indent-style", "formatter", "indentStyle"),
     ("indent-width", "formatter", "indentWidth"),
     ("line-width", "formatter", "lineWidth"),
@@ -93,7 +93,7 @@ const FORMAT: &[(&str, &str, &str)] = &[
 
 /// `[external.biome.rule-options.<rule>]` keys tangle accepts: each names repository entities or
 /// can only add findings.
-const RULE_OPTIONS: &[(&str, &[&str])] = &[
+pub(crate) const RULE_OPTIONS: &[(&str, &[&str])] = &[
     ("noReactNativeRawText", &["skip"]),
     ("noRestrictedImports", &["paths", "patterns"]),
     ("noRestrictedGlobals", &["deniedGlobals"]),
@@ -223,7 +223,7 @@ pub fn dependencies(root: &Path, files: &[PathBuf]) -> BTreeSet<String> {
 /// `none`.
 /// The domains the repository uses: `project` and `types` always, a framework's when a
 /// `package.json` depends on it; never Biome-plugin or GitHub rules, which are not a codebase's.
-fn enabled_domains(deps: &BTreeSet<String>) -> BTreeSet<&'static str> {
+pub(crate) fn enabled_domains(deps: &BTreeSet<String>) -> BTreeSet<&'static str> {
     rules()
         .domains
         .iter()

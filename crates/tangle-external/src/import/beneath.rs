@@ -10,7 +10,7 @@ use super::ctx::Repo;
 use super::editorconfig;
 use super::effect::Style;
 use super::found::{Found, What, not_carried};
-use super::home::{Home, beneath_it, configured, home, is_idle, of_no_script};
+use super::home::{Home, beneath_it, configured, home};
 use super::keys::Reader;
 use super::kinds::{Chain, KINDS, Sources};
 use super::voters::Governed;
@@ -59,10 +59,6 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
         return;
     }
     out.unread.extend(nested_editorconfigs(repo, &top));
-    of_no_script(repo, out);
-    if is_idle(repo, &home) {
-        return;
-    }
     let own = nearest(&home, |dir| {
         let unread = unread_in(repo, dir).map(|_| None);
         chain_in(&out.chains, "prettier", dir).map(Some).or(unread)

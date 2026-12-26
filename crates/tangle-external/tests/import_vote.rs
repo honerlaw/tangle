@@ -136,21 +136,6 @@ fn a_width_in_the_config_is_not_said_to_settle_tabs() {
 }
 
 #[test]
-fn a_config_of_no_script_gives_no_style() {
-    let docs = ("docs/.prettierrc", "{\"tabWidth\": 4, \"singleQuote\": true}");
-    let plan = planned("none", &[THREE, docs, ("docs/a.md", ""), ("src/a.ts", "")]);
-    assert_eq!(fact(&plan, "format.indent-width"), None);
-    assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"space\""));
-    let rows = outcomes(&plan, "docs/.prettierrc", "tabWidth");
-    assert!(matches!(rows.as_slice(), [Outcome::NotCarried(_)]), "{rows:?}");
-    // Nor do Prettier's defaults, if it is used only there.
-    assert_eq!(planned("only", &[docs, ("docs/a.md", ""), ("src/a.ts", "")]).facts, []);
-    // With no scripts to go by, it is all there is.
-    let plan = planned("all", &[THREE, docs, ("docs/a.md", ""), ("src/a.json", "{}")]);
-    assert_eq!(outcomes(&plan, "docs/.prettierrc", "tabWidth").len(), 1);
-}
-
-#[test]
 fn sections_that_say_the_same_have_the_same_outcome() {
     let text = "[*]\nindent_size = 4\n[*.{ts,tsx}]\nindent_size = 4\n";
     let of = |config: (&str, &str)| {

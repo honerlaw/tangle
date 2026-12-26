@@ -39,6 +39,8 @@
 - [reviewed — accepted] completion verification, round 14 at cbe08a6: 10 of 10 met (CI not run); its note that Biome honours `indent_size = 0` is fixed, a repeated `[*]` section and Biome's own handling of CR in JSX are left (tier: reviewer floor)
 - [solo] review triage, round 14: 5 findings, none from the redesign. FIX: a Prettier config that is no script's (`docs/.prettierrc`) gives no style; a slow lookup with hundreds of configs (30 s to 1 s); sections that say the same share an outcome; the docs' precedence sentence. DISCARD: a minority style reaching tangle.toml through a nested biome.json beside Prettier (rare, and its row says it is for the whole repository). The change is verified and reviewed again
 - [solo] review triage, round 15 at 1e40318: 6 findings, all of round 14's fix for a config that is no script's. REVERTED, not patched: scripts beneath a config do not say who uses it (`prettier --config config/.prettierrc`), and the import would tell a team to delete a config in use. The documented rule stands (a nested config's value applies everywhere, and its row says so), with the docs-only case named as a limit in importing.md. The verification of 1e40318 was stopped, as that code is gone
+- [reviewed — revise] completion verification, round 16 at 25a68d3: 9 of 10 met; criterion 6 failed on a tab width of 0, which the pinned Biome accepts and then divides by. A width of 0 is now not carried (one number in limits.rs); the same Verifier checks that change (tier: reviewer floor)
+- [solo] review triage, round 16: 1 finding (low, docs), FIX: a docs-only config's values are to be replaced, not removed. The accepted build and this one write the same tangle.toml for 4,500 generated repositories
 
 ## Work notes
 

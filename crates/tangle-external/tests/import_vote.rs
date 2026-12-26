@@ -77,9 +77,9 @@ fn biome_puts_what_names_files_first_and_then_its_config() {
     let text = "[*.ts]\nindent_style = space\n[web/**]\nindent_style = tab\n[*.ts]\nindent_style = space\n";
     let plan = biome("twice", "", text, &["web/a.ts"]);
     assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"space\""));
-    // To Biome a width of 0 is one.
+    // Biome accepts a width of 0 and then fails on some files.
     let plan = biome("zero", "", "[*]\nindent_size = 0\n", &["a.ts"]);
-    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("0"));
+    assert_eq!(fact(&plan, "format.indent-width"), None);
     // There `unset` is Biome's default, and not what its config says.
     let plan = biome("unset", SPACES, "[*.ts]\nindent_style = unset\n", &["a.ts"]);
     assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"tab\""));

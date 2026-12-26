@@ -14,10 +14,11 @@ enum Takes {
 
 use Takes::{List, Name, Number, Switch, Table};
 
-/// What the pinned Biome takes, measured.
+/// What the pinned Biome takes, measured. It accepts an `indent-width` of 0, then divides by it on
+/// some files and fails.
 const BIOME: &[(&str, Takes)] = &[
     ("line-width", Number(1..=320)),
-    ("indent-width", Number(0..=24)),
+    ("indent-width", Number(1..=24)),
     ("indent-style", Name(&["tab", "space"])),
     ("line-ending", Name(&["lf", "crlf", "cr", "auto"])),
     ("bracket-spacing", Switch),

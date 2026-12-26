@@ -26,11 +26,11 @@ fn first<'a>(docs: &'a [Value], pointer: &str) -> Option<&'a Value> {
     docs.iter().find_map(|d| d.pointer(pointer))
 }
 
-/// Whether a config and its bases leave Biome's formatter on for JavaScript.
+/// Whether a config and its bases leave Biome's formatter on for JavaScript, whose own switch
+/// wins over the general one.
 pub fn formats(docs: &[Value]) -> bool {
-    ["/formatter/enabled", "/javascript/formatter/enabled"]
-        .iter()
-        .all(|p| first(docs, p) != Some(&Value::Bool(false)))
+    let own = first(docs, "/javascript/formatter/enabled");
+    own.or_else(|| first(docs, "/formatter/enabled")) != Some(&Value::Bool(false))
 }
 
 pub fn uses_editorconfig(docs: &[Value]) -> bool {
@@ -45,6 +45,10 @@ pub fn read(ctx: &Ctx<'_>, doc: &Value) -> Vec<Found> {
             ["overrides", n, rest @ ..] if !rest.is_empty() => in_override(ctx, key, overrides, n, rest, value),
             ["extends"] => Some(entries(key, value, &|b| ctx.base(b))),
             ["linter", "rules", rest @ ..] if !rest.is_empty() => rule(ctx, key, rest, value),
+            ["formatter", "enabled"] if ctx.formats && value == &Value::Bool(false) => Some(one(
+                key,
+                already("`javascript.formatter` is on, and tangle runs Biome on nothing else"),
+            )),
             _ => style(ctx, key, &p, value).or_else(|| top(key, &p, value)),
         }
     })

@@ -12,6 +12,8 @@
 - [reviewed — folded] completion verification: Verifier said revise; criteria 2, 3 and 8 unmet on bases named like configs, spellings of "everywhere" and empty lists (tier: reviewer floor; goes to replan)
 - [reviewed — folded] new-plan acceptance: Skeptic accepted with 4 non-blocking concerns; C1 (precedence wording), C3 (per rule across entries) and C4 (all script extensions) folded, C2 already held and is now tested (tier: reviewer floor)
 - [solo] review triage: 15 findings, 14 FIX, 1 part IGNORE (a Ruff code of the right shape that no rule has: `suppression-unused` names it); none had two defensible dispositions
+- [reviewed — folded] completion verification, round 2: Verifier met 9 of 10; criterion 8 failed on one slip against replan item 2 (Python and script files counted for both tools), fixed as the plan already said, so no second replan (tier: reviewer floor)
+- [solo] review triage, round 2: 10 findings, all reproduced, 10 FIX; none load-bearing or with two defensible dispositions
 
 ## Work notes
 

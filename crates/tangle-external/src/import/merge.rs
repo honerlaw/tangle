@@ -74,26 +74,24 @@ pub fn plan(config: &Config, root: &Path, files: &[PathBuf], cited: bool) -> Res
     };
     let transaction = merge.knows_transaction();
     let mut out = Plan::default();
+    let mut lent = Vec::new();
     for chain in &sources.chains {
         for layer in &chain.layers {
             // A manifest's rows name the table they are in.
             let inside = layer.table.split('.').filter(|t| !t.is_empty());
-            for f in &layer.found {
-                if layer.lent {
-                    if matches!(f.what, What::Fact { .. }) {
-                        merge.outcome(chain, &layer.source, f, transaction);
-                    }
-                    continue;
-                }
-                out.rows.push(Row {
+            let facts = |f: &&Found| !layer.lent || matches!(f.what, What::Fact { .. });
+            for f in layer.found.iter().filter(facts) {
+                let row = Row {
                     source: layer.source.clone(),
                     key: inside.clone().map(str::to_string).chain(f.key.clone()).collect(),
                     item: f.item.clone(),
                     outcome: merge.outcome(chain, &layer.source, f, transaction),
-                });
+                };
+                let to = if layer.lent { &mut lent } else { &mut out.rows };
+                to.push(row);
             }
         }
-        let read = chain.layers.iter().filter(|l| !l.lent && is_config(l));
+        let read = chain.layers.iter().filter(|l| !l.lent && is_config(l) && !is_absent(l));
         out.read.extend(read.map(|l| Read {
             source: l.source.clone(),
             table: l.table.clone(),
@@ -102,6 +100,7 @@ pub fn plan(config: &Config, root: &Path, files: &[PathBuf], cited: bool) -> Res
             partial: l.found.iter().any(misses_base),
         }));
     }
+    count_lent(&mut out.rows, lent);
     let unread = sources.unread.into_iter().chain(
         files
             .iter()
@@ -128,8 +127,28 @@ fn is_config(layer: &super::chain::Layer) -> bool {
     layer.source != Path::new(".editorconfig") && !layer.found.iter().any(|f| f.key.is_empty() && f.item.is_some())
 }
 
-/// Whether a row is of a base config that was not read.
+/// Whether a layer is a manifest's table that is not there.
+fn is_absent(layer: &super::chain::Layer) -> bool {
+    !layer.table.is_empty() && layer.found.is_empty()
+}
+
+/// A setting its own config does not use is still imported when a config that extends it does:
+/// its row says so.
+fn count_lent(rows: &mut [Row], lent: Vec<Row>) {
+    for l in lent.into_iter().filter(|l| matches!(l.outcome, Outcome::Imported(_))) {
+        let its = |r: &&mut Row| (&r.source, &r.key, &r.item) == (&l.source, &l.key, &l.item);
+        if let Some(row) = rows.iter_mut().find(its) {
+            row.outcome = l.outcome;
+        }
+    }
+}
+
+/// Whether a row is of a base or shared config that was not read.
 fn misses_base(found: &Found) -> bool {
-    let extends = matches!(found.key.as_slice(), [key] if key == "extend" || key == "extends");
-    extends && matches!(found.what, What::NotCarried(_))
+    let names_one = match found.key.as_slice() {
+        [] => found.item.is_none(),
+        [key] => key == "extend" || key == "extends",
+        _ => false,
+    };
+    names_one && matches!(found.what, What::NotCarried(_))
 }

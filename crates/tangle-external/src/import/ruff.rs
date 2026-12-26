@@ -140,7 +140,7 @@ fn options(doc: &Value, key: &[String], p: &[&str], value: &Value) -> Answer {
             if value.as_str() == Some(style) {
                 already("it follows `format.quote-style`")
             } else {
-                not_carried("tangle keeps it at `format.quote-style`: set that")
+                not_carried("tangle keeps it the same as `format.quote-style`: set that, if it is not set already")
             }
         }
         ["pydocstyle", "convention"] => not_carried(EVERYWHERE),

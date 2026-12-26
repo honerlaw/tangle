@@ -19,6 +19,9 @@ pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&
     let later = &all[n + 1..];
     let what = match p {
         ["includes" | "include" | "ignore"] => already("it says where the settings beside it apply"),
+        ["formatter", "enabled"] if this.pointer("/javascript/formatter/enabled") == Some(&Value::Bool(true)) => {
+            already("its `javascript.formatter` stays on")
+        }
         ["formatter", "enabled"] | ["javascript", "formatter", "enabled"] if value == &Value::Bool(false) => {
             let again = later.iter().any(|o| {
                 ["/formatter/enabled", "/javascript/formatter/enabled"]
@@ -38,7 +41,10 @@ pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&
                 Some(why) => not_carried(&format!("tangle leaves it off: {why}")),
                 None => {
                     let id = format!("biome/lint/{}/{name}", r.group);
-                    level(value, scope.off(id, later.iter().any(|o| sets_again(o, name))))
+                    level(
+                        value,
+                        scope.off(id, later.iter().any(|o| sets_again(o, name, &r.group))),
+                    )
                 }
             },
         },
@@ -53,15 +59,20 @@ pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&
 
 /// Whether an override may turn `rule` back on: it sets the rule, its group or every rule to
 /// anything but off.
-fn sets_again(over: &Value, rule: &str) -> bool {
+fn sets_again(over: &Value, rule: &str, of: &str) -> bool {
     let Some(rules) = over.pointer("/linter/rules").and_then(Value::as_object) else {
         return over.pointer("/linter/enabled") == Some(&Value::Bool(true));
     };
-    rules.iter().any(|(group, v)| match v {
-        Value::Object(named) => named.iter().any(|(name, v)| {
-            (name == rule && !is_off(v)) || (["recommended", "all"].contains(&name.as_str()) && v == &Value::Bool(true))
-        }),
-        Value::Bool(on) => *on && ["recommended", "all"].contains(&group.as_str()),
-        level => level != "off",
+    let all = |name: &str| ["recommended", "all"].contains(&name);
+    rules.iter().any(|(group, v)| {
+        // A rule's group is `nursery` until it is stable.
+        let its_group = group == of || group == "nursery";
+        match v {
+            Value::Object(named) => named
+                .iter()
+                .any(|(name, v)| (name == rule && !is_off(v)) || (its_group && all(name) && v == &Value::Bool(true))),
+            Value::Bool(on) => *on && all(group),
+            level => its_group && level != "off",
+        }
     })
 }

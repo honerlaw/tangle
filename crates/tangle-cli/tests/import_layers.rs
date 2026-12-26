@@ -154,3 +154,23 @@ fn tangle_toml_keeps_its_line_ends_and_comments() {
     assert!(lines[1].contains("b.py") && lines[1].ends_with("# keep"), "{after}");
     assert!(lines[2].contains("**/a.py") && lines[3].contains("**/a.py"), "{after}");
 }
+
+#[test]
+fn an_inline_table_over_several_lines_keeps_its_comments() {
+    let mine =
+        "[external.ruff]\nformat = { # style\n  # agreed with the data team\n  quote-style = \"single\", # c2\n}\n";
+    let files = [
+        ("ruff.toml", "line-length = 90\nindent-width = 2\n"),
+        ("tangle.toml", mine),
+        ("a.py", "\n"),
+    ];
+    let dir = project("inline", &files);
+    import(&dir, &[]);
+    let after = read(&dir, "tangle.toml");
+    assert!(after.starts_with(mine.strip_suffix("}\n").unwrap()), "{after}");
+    assert!(
+        after.ends_with("\n  indent-width = 2,\n  line-length = 90,\n}\n"),
+        "{after}"
+    );
+    assert!(import(&dir, &[]).contains("nothing new"));
+}

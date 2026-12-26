@@ -8,9 +8,11 @@ enum Takes {
     Number(RangeInclusive<u64>),
     Name(&'static [&'static str]),
     Switch,
+    Table,
+    List,
 }
 
-use Takes::{Name, Number, Switch};
+use Takes::{List, Name, Number, Switch, Table};
 
 /// What the pinned Biome takes, measured.
 const BIOME: &[(&str, Takes)] = &[
@@ -26,6 +28,16 @@ const BIOME: &[(&str, Takes)] = &[
     ("trailing-commas", Name(&["none", "es5", "all"])),
     ("semicolons", Name(&["always", "asNeeded"])),
     ("arrow-parentheses", Name(&["always", "asNeeded"])),
+];
+
+/// The shape of each rule option the pinned Biome takes; 1.x had lists where it has tables.
+const BIOME_OPTIONS: &[(&str, Takes)] = &[
+    ("skip", List),
+    ("paths", Table),
+    ("patterns", List),
+    ("deniedGlobals", Table),
+    ("types", Table),
+    ("hooks", List),
 ];
 
 /// What the pinned Ruff takes, measured.
@@ -44,13 +56,13 @@ pub fn refused(tool: &str, at: &[String], value: &Value) -> Option<String> {
     if has_null(value) {
         return Some("it holds a null, which TOML has no word for".into());
     }
-    let table = match tool {
-        "biome" => BIOME,
-        "ruff" => RUFF,
+    let table = match (tool, at.first().map(String::as_str)) {
+        ("biome", Some("format")) => BIOME,
+        ("biome", Some("rule-options")) => BIOME_OPTIONS,
+        ("ruff", Some("format")) => RUFF,
         _ => return None,
     };
-    let [section, key] = at else { return None };
-    let (_, takes) = table.iter().find(|(k, _)| section == "format" && k == key)?;
+    let (_, takes) = table.iter().find(|(k, _)| at.last().is_some_and(|key| key == k))?;
     let (fits, wants) = match takes {
         Number(range) => (
             value.as_u64().is_some_and(|n| range.contains(&n)),
@@ -58,8 +70,10 @@ pub fn refused(tool: &str, at: &[String], value: &Value) -> Option<String> {
         ),
         Name(names) => (value.as_str().is_some_and(|v| names.contains(&v)), names.join(", ")),
         Switch => (value.is_boolean(), "true or false".to_string()),
+        Table => (value.is_object(), "a table".to_string()),
+        List => (value.is_array(), "a list".to_string()),
     };
-    (!fits).then(|| format!("[external.{tool}] {section}.{key} takes {wants}, not {value}"))
+    (!fits).then(|| format!("[external.{tool}] {} takes {wants}, not {value}", at.join(".")))
 }
 
 fn has_null(value: &Value) -> bool {

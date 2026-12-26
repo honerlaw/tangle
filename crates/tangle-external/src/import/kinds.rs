@@ -6,6 +6,7 @@ use super::found::Found;
 use super::places::{self, Places};
 use super::{biome, outside, prettier, python, ruff, rust, ty};
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::path::PathBuf;
 
 type Reader = fn(&Ctx<'_>, &Value) -> Vec<Found>;
@@ -111,6 +112,8 @@ pub struct Sources {
     pub chains: Vec<Chain>,
     /// Files that were not read, and why.
     pub unread: Vec<(PathBuf, String)>,
+    /// Base configs that could not be read.
+    pub failed: BTreeSet<PathBuf>,
     /// The tool and directory of each config that could not be read, which its tool may still do.
     pub blocked: Vec<(&'static str, String)>,
 }

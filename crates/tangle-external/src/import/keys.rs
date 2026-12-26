@@ -10,6 +10,13 @@ pub enum Reader {
     Prettier { major: u64 },
 }
 
+impl Reader {
+    /// Prettier 1 and 2, which read an `.editorconfig` otherwise than 3.
+    pub fn is_old(self) -> bool {
+        matches!(self, Reader::Prettier { major: 1 | 2 })
+    }
+}
+
 /// Any version: they take the same keys.
 pub const PRETTIER: Reader = Reader::Prettier { major: 3 };
 
@@ -35,18 +42,19 @@ pub fn parse(text: &str, reader: Reader) -> Option<Vec<Section>> {
     }
 }
 
-/// Whether it is a root of its own: what is above it does not apply.
+/// Whether it is a root of its own: what is above it does not apply. Prettier 3 takes any value
+/// but these for a yes, and the last line counts.
 pub fn is_root(text: &str, reader: Reader) -> bool {
-    let lenient = matches!(reader, Reader::Prettier { major: 1 | 2 });
-    let bare = |l: &str| {
-        let said = l.split(['#', ';']).next().unwrap_or_default().to_lowercase();
-        let said: String = said.split_whitespace().collect();
-        if lenient {
-            said.replacen(':', "=", 1)
+    let top = text.lines().map(str::trim).take_while(|l| !l.starts_with('['));
+    let said = top.filter_map(|l| {
+        if reader.is_old() {
+            let (key, value) = l.split(['#', ';']).next()?.split_once(['=', ':'])?;
+            (key.trim() == "root").then(|| value.trim().eq_ignore_ascii_case("true"))
         } else {
-            said.replace('"', "")
+            let (key, value) = l.split_once('=')?;
+            let no = ["", "\"\"", "0", "false"].contains(&value.trim().to_lowercase().as_str());
+            key.trim().eq_ignore_ascii_case("root").then_some(!no)
         }
-    };
-    let mut top = text.lines().map(bare).take_while(|l| !l.starts_with('['));
-    top.any(|l| l == "root=true")
+    });
+    said.last().unwrap_or(false)
 }

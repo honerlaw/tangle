@@ -150,8 +150,7 @@ fn print_next(plan: &Plan, synced: &[PathBuf]) {
     }
     if !unneeded.is_empty() {
         steps.push(format!(
-            "tangle does not need {}, and writes nothing in their place: delete them unless something else reads \
-them{}.",
+            "tangle does not need {}, and writes nothing instead: delete what nothing else reads{}.",
             listed(&unneeded),
             if unneeded.iter().any(|r| is_prettier(r)) {
                 " (Prettier also formats CSS, JSON and Markdown, which tangle does not)"

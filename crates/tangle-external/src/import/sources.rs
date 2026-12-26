@@ -36,7 +36,9 @@ pub fn find(repo: &Repo<'_>) -> Sources {
         }
     }
     beneath::add(repo, &mut out);
-    out.chains.sort_by_key(|c| (depth(&c.dir), c.dir.clone()));
+    // What a nested directory's formatter does unasked gives way to what any config says.
+    out.chains
+        .sort_by_key(|c| (c.is_default() && !c.dir.is_empty(), depth(&c.dir), c.dir.clone()));
     for chain in &mut out.chains {
         chain.layers = settle(std::mem::take(&mut chain.layers), &chain.dir);
     }

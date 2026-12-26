@@ -34,9 +34,12 @@ running it again changes nothing. It needs no network.
 | `rustfmt.toml`, `clippy.toml`, and their dotted names | `[external.rustfmt.style]`, `[external.clippy.rule-options]` |
 | `.github/actionlint.yaml`, `.squawk.toml` | `runner-labels`; `assume-in-transaction` and `pg-version` |
 
-Prettier's own defaults are written too where Biome's differ (spaces rather than tabs, and the
-trailing commas of versions 1 and 2), unless a Biome config at the root already formats the
-repository, or Prettier's config is one tangle does not read, which may say otherwise.
+Prettier's own defaults are written too where Biome's differ (spaces rather than tabs, and what
+versions 1 and 2 do with trailing commas and arrow functions). Neither they nor `.editorconfig` are
+where a Biome config already formats the directory Prettier is set up in, or where Prettier's config
+is one tangle does not read, as that may say otherwise. `.editorconfig` can say one thing for `.ts`
+files and another for `.js`: the import takes what it says for the extension most of your scripts
+have.
 
 ESLint's config and the `tsconfig.json` files stay where they are, and stay committed: tangle
 reads them in place.

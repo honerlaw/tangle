@@ -32,6 +32,8 @@
 - [solo] review triage, round 10: 6 findings, all FIX, two of them wrong values; nested `.editorconfig`s now count setting by setting, as Prettier merges them, and the comparison with Prettier generates them. The code changed, so verification and review run again
 - [reviewed — revise] completion verification, round 11: criterion 6 not met; a nested `.editorconfig` that only repeats the root's settings (or Prettier's default) erased them, a regression of round 10's fix (tier: reviewer floor)
 - [solo] review triage, round 11: 5 findings, all FIX, with the same cause: options were compared by name. Each script's style now comes from the root and nested keys merged, and is compared by value. Scripts under a nested `root = true` now count in the vote, as the docs say; a test that expected otherwise was changed
+- [reviewed — revise] completion verification, round 12: 9 of 10 met; criterion 6 failed on two spellings Prettier reads otherwise (`quote_type = SINGLE`, `indent_style = unset` with `indent_size = tab`), both fixed (tier: reviewer floor)
+- [solo] review triage, round 12: 4 findings, all FIX; one was a regression of round 11's fix (the root was read through a script a nested file is above). The comparison with Prettier now generates layouts of many scripts and odd spellings, about 1,500 with no difference, so the vote is checked by Prettier and not by review alone
 
 ## Work notes
 

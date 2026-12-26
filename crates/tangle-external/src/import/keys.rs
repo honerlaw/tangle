@@ -36,8 +36,17 @@ pub fn parse(text: &str, reader: Reader) -> Option<Vec<Section>> {
 }
 
 /// Whether it is a root of its own: what is above it does not apply.
-pub fn is_root(text: &str) -> bool {
-    let bare = |l: &str| l.to_lowercase().split_whitespace().collect::<String>();
+pub fn is_root(text: &str, reader: Reader) -> bool {
+    let lenient = matches!(reader, Reader::Prettier { major: 1 | 2 });
+    let bare = |l: &str| {
+        let said = l.split(['#', ';']).next().unwrap_or_default().to_lowercase();
+        let said: String = said.split_whitespace().collect();
+        if lenient {
+            said.replacen(':', "=", 1)
+        } else {
+            said.replace('"', "")
+        }
+    };
     let mut top = text.lines().map(bare).take_while(|l| !l.starts_with('['));
     top.any(|l| l == "root=true")
 }

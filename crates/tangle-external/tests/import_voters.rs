@@ -165,3 +165,59 @@ fn what_prettiers_config_says_splits_no_vote() {
     );
     assert_eq!(fact(&plan, "format.line-ending").as_deref(), Some("\"lf\""));
 }
+
+#[test]
+fn a_nested_editorconfig_counts_for_the_scripts_it_names() {
+    let text = "[*]\nindent_size = 2\n[packages/**]\nindent_size = 4\n";
+    let nested = [("packages/.editorconfig", "[*.md]\nindent_size = 8\n")];
+    let plan = beside("markdown", text, &nested, &["a.js", "packages/b.js", "packages/c.js"]);
+    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("4"));
+    // One that has every script leaves nothing of the root's in use.
+    let own = [("web/.editorconfig", "root = true\n[*]\nindent_size = 2\n")];
+    let plan = beside("front", "[*]\nindent_size = 4\n", &own, &["web/a.js"]);
+    assert_eq!(fact(&plan, "format.indent-width"), None);
+}
+
+#[test]
+fn scripts_under_a_program_or_a_nested_ignore_have_no_say() {
+    let text = "[*]\nindent_size = 2\n[w/**]\nindent_size = 8\n";
+    let program = [
+        (".prettierrc", "{\"semi\": false}"),
+        ("w/.prettierrc.js", "module.exports = {tabWidth: 8};\n"),
+    ];
+    let plan = beside("program", text, &program, &["a.js", "w/b.js", "w/c.js"]);
+    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("2"));
+    let files = [
+        ("w/package.json", THREE.1),
+        ("w/.prettierignore", "public\n"),
+        (
+            ".editorconfig",
+            "[*]\nindent_size = 4\n[w/public/**]\nindent_size = 2\n",
+        ),
+        ("w/a.js", ""),
+        ("w/public/b.js", ""),
+        ("w/public/c.js", ""),
+    ];
+    assert_eq!(
+        fact(&planned("beside", &files), "format.indent-width").as_deref(),
+        Some("4")
+    );
+}
+
+#[test]
+fn biomes_lists_are_read_as_biome_reads_them() {
+    let width = |config: &str, scripts: [&str; 3]| {
+        let config = format!("{{\"formatter\": {{\"useEditorconfig\": true}}, {config}}}");
+        let text = "[*]\nindent_size = 2\n[src/**]\nindent_size = 4\n";
+        let mut files = vec![("biome.json", config.as_str()), (".editorconfig", text)];
+        files.extend(scripts.map(|s| (s, "")));
+        fact(&planned("lists", &files), "format.indent-width").unwrap()
+    };
+    assert_eq!(
+        width(r#""files": {"includes": ["./src/**"]}"#, ["a.js", "b.js", "src/c.js"]),
+        "4"
+    );
+    let again = r#""overrides": [{"includes": ["src/**"], "formatter": {"enabled": false}},
+        {"includes": ["src/app/**"], "formatter": {"enabled": true}}]"#;
+    assert_eq!(width(again, ["a.js", "src/app/b.js", "src/app/c.js"]), "4");
+}

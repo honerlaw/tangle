@@ -8,11 +8,11 @@
 use super::chain::Layer;
 use super::ctx::Repo;
 use super::editorconfig::{self, Reader};
-use super::found::{Found, What, not_carried};
+use super::found::{Found, What, already, not_carried};
+use super::home::{beneath_it, configured, home};
 use super::kinds::{Chain, KINDS, Sources};
-use super::version::Version;
 use super::voters::Governed;
-use super::{biome, load, named, prettier, version, voters};
+use super::{biome, load, named, prettier, voters};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -30,12 +30,12 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
             dir: &out.chains[n].dir,
             reader: Reader::Biome,
             includes: biome::includes(&documents(repo, &out.chains[n])),
-            others: configured_beneath(&out.chains, "biome", &out.chains[n].dir),
+            others: beneath_it(&configured(repo, out, "biome"), &out.chains[n].dir),
         };
         let layer = editorconfig(repo, &governed, &[]);
         out.chains[n].layers.extend(layer);
     }
-    let Some((home, source, version)) = home(repo, &out.chains) else {
+    let Some((home, source, version)) = home(repo, out) else {
         return;
     };
     for c in out.chains.iter_mut().filter(|c| c.kind.name == "prettier") {
@@ -63,7 +63,7 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
         dir: &home,
         reader: Reader::Prettier { major: version.0 },
         includes: Vec::new(),
-        others: configured_beneath(&out.chains, "prettier", &home),
+        others: beneath_it(&configured(repo, out, "prettier"), &home),
     };
     let mut beneath = editorconfig(repo, &governed, &said);
     if let Some(l) = &mut beneath {
@@ -107,33 +107,9 @@ fn alone(dir: String, layer: Layer) -> Option<Chain> {
     })
 }
 
-/// Where Prettier is used, the file that shows it, and the newest version asked for.
-fn home(repo: &Repo<'_>, chains: &[Chain]) -> Option<(String, PathBuf, Version)> {
-    let depends = version::dependency(repo);
-    let version = depends.as_ref().map_or(version::NEWEST, |(_, version)| *version);
-    let unread = repo.files.iter().filter(|f| named::is_unread_prettier(f));
-    let unread = unread.map(|f| (parent(f), f.to_path_buf()));
-    let configured = chains.iter().filter(|c| c.kind.name == "prettier");
-    let configs = configured.map(|c| (c.dir.clone(), c.layers[0].source.clone()));
-    let manifest = depends.map(|(m, _)| (parent(&m), m));
-    let all = manifest.into_iter().chain(configs).chain(unread);
-    let (dir, source) = all.min_by_key(|(dir, _)| Path::new(dir).components().count())?;
-    Some((dir, source, version))
-}
-
-fn parent(file: &Path) -> String {
-    crate::tools::slash(file.parent().unwrap_or(Path::new("")))
-}
-
 /// What `find` gives for `dir` or the nearest directory above it.
 fn nearest<T>(dir: &str, find: impl Fn(&str) -> Option<T>) -> Option<T> {
     Path::new(dir).ancestors().find_map(|a| find(&crate::tools::slash(a)))
-}
-
-/// The directories beneath `dir` with a config of the tool's own.
-fn configured_beneath(chains: &[Chain], tool: &str, dir: &str) -> Vec<String> {
-    let beneath = |c: &&Chain| c.kind.name == tool && c.dir != dir && Path::new(&c.dir).starts_with(dir);
-    chains.iter().filter(beneath).map(|c| c.dir.clone()).collect()
 }
 
 fn chain_in(chains: &[Chain], tool: &str, dir: &str) -> Option<usize> {
@@ -177,7 +153,14 @@ fn documents(repo: &Repo<'_>, chain: &Chain) -> Vec<Value> {
 fn editorconfig(repo: &Repo<'_>, of: &Governed<'_>, config: &[Found]) -> Option<Layer> {
     let rel = Path::new(".editorconfig");
     let text = repo.files.contains(rel).then(|| load::read(repo.root, rel).ok())??;
-    let found: Vec<Found> = editorconfig::read(&text, &voters::scripts(repo, of, &text), of.reader, config);
+    let scripts = voters::scripts(repo, of, &text);
+    let mut found = editorconfig::read(&text, scripts.as_deref().unwrap_or_default(), of.reader, config);
+    if scripts.is_none() {
+        let why = "a nested `.editorconfig` gives the style of every script here";
+        for f in &mut found {
+            f.what = already(why);
+        }
+    }
     Some(Layer {
         found,
         ..Layer::of(rel)

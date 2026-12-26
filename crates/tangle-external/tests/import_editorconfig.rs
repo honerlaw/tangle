@@ -145,3 +145,29 @@ fn a_slash_first_names_nothing_to_biome() {
     assert_eq!(from_editorconfig(text, "src/a.ts", true)[0].as_deref(), Some("2"));
     assert_eq!(from_editorconfig(text, "src/a.ts", false)[0].as_deref(), Some("4"));
 }
+
+#[test]
+fn a_section_that_names_files_beats_biomes_own_config() {
+    let config = r#"{"formatter": {"useEditorconfig": true, "indentWidth": 2}}"#;
+    let width = |section: &str| {
+        let text = format!("[{section}]\nindent_size = 4\n");
+        let plan = planned(
+            "beats",
+            &[("biome.json", config), (".editorconfig", &text), ("a.js", "")],
+        );
+        fact(&plan, "format.indent-width")
+    };
+    assert_eq!(width("*.{js,ts}").as_deref(), Some("4"));
+    assert_eq!(width("*").as_deref(), Some("2"));
+}
+
+#[test]
+fn line_endings_left_to_each_file_hide_the_ones_beneath() {
+    let files = [
+        THREE,
+        (".prettierrc", "{\"endOfLine\": \"auto\"}"),
+        (".editorconfig", "[*]\nend_of_line = crlf\n"),
+        ("a.ts", ""),
+    ];
+    assert_eq!(fact(&planned("auto", &files), "format.line-ending"), None);
+}

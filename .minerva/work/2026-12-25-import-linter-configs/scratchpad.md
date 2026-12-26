@@ -26,6 +26,8 @@
 - [solo] review triage, round 7: 7 findings, all FIX; the first was a silent loosening added in round 6 (`TCH006` exempted as `TC006`, another rule), now a table of 45 codes the pinned Ruff is asked about in a test
 - [reviewed — folded] completion verification, round 8: Verifier met 9 of 10; criterion 6 failed on Prettier 2.0-2.3's `jsxBracketSameLine` and on rows saying Biome lacks options it has; defects, no replan. Criterion 6 now says what it always assumed: an option tangle has no key for is reported, as new tangle.toml keys (`attributePosition`, `operatorLinebreak`) are outside the approved scope (tier: reviewer floor)
 - [solo] review triage, round 8: 7 findings, all FIX; about 1,250 written exemptions were compared with the original tools' findings and none was wider
+- [reviewed — folded] completion verification, round 9: Verifier met 9 of 10; criterion 6 failed where the root manifest names Prettier and the only config is beneath it (the defaults won); a defect. The rewording of criterion 6 was judged honest and is now in replan.md (tier: reviewer floor)
+- [solo] review triage, round 9: 8 findings, all FIX; none about exemptions
 
 ## Work notes
 

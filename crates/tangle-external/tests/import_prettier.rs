@@ -160,3 +160,21 @@ fn a_root_program_is_the_config_though_nothing_there_depends_on_prettier() {
     ];
     assert_eq!(fact(&planned("program", &files), "format.indent-style"), None);
 }
+
+#[test]
+fn a_config_most_scripts_are_under_beats_defaults_above_it() {
+    let web = ("web/.prettierrc", r#"{"useTabs": true, "trailingComma": "all"}"#);
+    let two = ("package.json", r#"{"devDependencies": {"prettier": "^2.8.8"}}"#);
+    let plan = planned(
+        "hoisted",
+        &[two, web, ("web/src/a.ts", ""), ("web/src/b.ts", ""), ("build.js", "")],
+    );
+    assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"tab\""));
+    assert_eq!(fact(&plan, "format.trailing-commas").as_deref(), Some("\"all\""));
+    // What it does not say is Prettier's default all the same.
+    let quiet = planned(
+        "quiet",
+        &[two, ("web/.prettierrc", "{\"semi\": false}"), ("web/a.ts", "")],
+    );
+    assert_eq!(fact(&quiet, "format.trailing-commas").as_deref(), Some("\"es5\""));
+}

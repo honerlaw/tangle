@@ -19,6 +19,7 @@ mod ctx;
 mod decide;
 mod editorconfig;
 mod found;
+mod home;
 mod kinds;
 mod limits;
 mod load;

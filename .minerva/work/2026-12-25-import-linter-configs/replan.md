@@ -40,3 +40,17 @@ Criterion 8 becomes: *within a config's chain a base, whatever its name, gives i
 winning, and none of the rule-offs of a file that is only a base is exempted. A base that is also live competes under
 Precedence.* Criterion 3's "everywhere" is item 3. The other criteria
 stand.
+
+## 2026-12-25: criterion 6 covers what tangle has a key and a value for
+
+**Original plan.** "Files formatted the way Prettier does under a fixture's options pass the imported Biome format
+check", for any option.
+
+**What changed.** The Verifier (round 8) showed that Biome has `attributePosition` and `operatorLinebreak`, which
+Prettier's `singleAttributePerLine` and `experimentalOperatorPosition` amount to, and tangle has no key for either. The
+approach reuses the existing allowlists, so new tangle.toml keys were never in scope. Some values cannot be written
+either: `endOfLine: "auto"`, `quoteProps: "consistent"`, a `printWidth` over 320.
+
+**New plan.** Criterion 6 says so: it covers the options and values `[external.biome.format]` takes, and a row says of
+each other one that it is not carried. New keys are for the user to decide on. The Verifier (round 9) judged the
+rewording an honest statement of the scope, and asked for this entry.

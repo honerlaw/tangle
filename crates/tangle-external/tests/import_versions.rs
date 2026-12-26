@@ -1,0 +1,118 @@
+//! `import::plan` on what depends on a tool's version: Prettier's defaults, and names Ruff changed.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use tangle_core::Config;
+use tangle_external::import::{Outcome, Plan, plan};
+
+/// The plan for a repository of these files, as though a reason to cite was given.
+fn planned(name: &str, files: &[(&str, &str)]) -> Plan {
+    // Tests run at once, and more than one may plan under the same name.
+    static PLANNED: AtomicUsize = AtomicUsize::new(0);
+    let n = PLANNED.fetch_add(1, Ordering::Relaxed);
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(format!("versions-{name}-{n}"));
+    let _ = std::fs::remove_dir_all(&dir);
+    for (path, text) in files {
+        let p = dir.join(path);
+        std::fs::create_dir_all(p.parent().unwrap()).unwrap();
+        std::fs::write(p, text).unwrap();
+    }
+    let listed: Vec<PathBuf> = files.iter().map(|(p, _)| PathBuf::from(p)).collect();
+    plan(&Config::default(), &dir, &listed, true).unwrap()
+}
+
+/// The value written at `[external.<tool>] <at>`.
+fn fact(plan: &Plan, at: &str) -> Option<String> {
+    let found = plan.facts.iter().find(|f| f.at.join(".") == at);
+    found.map(|f| f.value.to_string())
+}
+
+fn exempted(plan: &Plan) -> Vec<String> {
+    plan.exemptions
+        .iter()
+        .map(|e| format!("{} {}", e.rule, e.path))
+        .collect()
+}
+
+/// The outcomes of one setting of one file.
+fn outcomes(plan: &Plan, source: &str, key: &str) -> Vec<Outcome> {
+    let of = plan
+        .rows
+        .iter()
+        .filter(|r| r.source == Path::new(source) && r.key.join(".") == key);
+    of.map(|r| r.outcome.clone()).collect()
+}
+
+const THREE: (&str, &str) = ("package.json", r#"{"devDependencies": {"prettier": "^3.0.0"}}"#);
+
+#[test]
+fn prettier_1_has_defaults_of_its_own() {
+    let one = ("package.json", r#"{"devDependencies": {"prettier": "~1.19.0"}}"#);
+    let plan = planned("one", &[one, ("a.ts", "")]);
+    assert_eq!(fact(&plan, "format.trailing-commas").as_deref(), Some("\"none\""));
+    assert_eq!(fact(&plan, "format.arrow-parentheses").as_deref(), Some("\"asNeeded\""));
+    assert_eq!(exempted(&plan), [""; 0]);
+}
+
+#[test]
+fn pnpm_has_places_of_its_own() {
+    let catalog = [
+        ("package.json", r#"{"devDependencies": {"prettier": "catalog:"}}"#),
+        ("pnpm-workspace.yaml", "catalog:\n  prettier: ^2.8.0\n"),
+        ("a.ts", ""),
+    ];
+    let trailing = fact(&planned("catalog", &catalog), "format.trailing-commas");
+    assert_eq!(trailing.as_deref(), Some("\"es5\""));
+    let yaml = "devDependencies:\n  prettier: ^3.0.0\nprettier:\n  useTabs: true\n";
+    let files = [
+        ("package.yaml", yaml),
+        (".prettierrc", "{\"semi\": false}"),
+        ("a.ts", ""),
+    ];
+    let plan = planned("yaml", &files);
+    assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"tab\""));
+    assert_eq!(fact(&plan, "format.semicolons"), None);
+}
+
+#[test]
+fn yarn_and_bun_have_catalogs_too() {
+    let wants = r#"{"devDependencies": {"prettier": "catalog:"}}"#;
+    let bun = r#"{"workspaces": {"catalog": {"prettier": "^2.8.0"}}}"#;
+    let places = [
+        ("package.json", bun),
+        (".yarnrc.yml", "catalog:\n  prettier: ^2.8.0\n"),
+        (
+            "web/pnpm-workspace.yaml",
+            "catalogs:\n  default:\n    prettier: ^2.8.0\n",
+        ),
+    ];
+    for place in places {
+        let plan = planned("catalogs", &[place, ("web/package.json", wants), ("web/a.ts", "")]);
+        assert_eq!(
+            fact(&plan, "format.trailing-commas").as_deref(),
+            Some("\"es5\""),
+            "{}",
+            place.0
+        );
+    }
+}
+
+#[test]
+fn line_endings_left_as_they_are_cannot_be_carried() {
+    let plan = planned(
+        "endings",
+        &[THREE, (".prettierrc", "{\"endOfLine\": \"auto\"}"), ("a.ts", "")],
+    );
+    assert_eq!(fact(&plan, "format.line-ending"), None);
+    let rows = outcomes(&plan, ".prettierrc", "endOfLine");
+    assert!(matches!(rows.as_slice(), [Outcome::NotCarried(_)]), "{rows:?}");
+}
+
+#[test]
+fn a_renamed_ruff_code_is_exempted_by_its_name_now() {
+    let ruff = ("ruff.toml", "[lint.per-file-ignores]\n\"a.py\" = [\"TCH003\"]\n");
+    assert_eq!(
+        exempted(&planned("renamed", &[ruff, ("a.py", "")])),
+        ["ruff/TC003 **/a.py"]
+    );
+}

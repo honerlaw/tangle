@@ -53,7 +53,8 @@ made-up = 1
 [lint]
 select = ["E", "F", "COM812"]
 ignore = ["D203", "E501"]
-fixable = ["ALL"]
+fixable = ["ALL", "F401"]
+external = ["V101", "V102"]
 [lint.per-file-ignores]
 "tests/*" = ["S101", "D", "ISC001"]
 "test_*.py" = ["S101"]
@@ -115,7 +116,7 @@ fn every_setting_is_answered_for_exactly_once() {
         ),
         (
             ".squawk.toml",
-            "pg_version = 16\nassume_in_transaction = true\nexcluded_rules = [\"x\"]\nupload_to_github = false\n",
+            "pg_version = 16\nassume_in_transaction = true\nexcluded_rules = [\"x\", \"y\"]\nupload_to_github = false\n",
         ),
         ("a.py", ""),
         ("a.ts", ""),

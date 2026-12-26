@@ -107,7 +107,8 @@ is `external-config` drift naming `tangle sync`. A test pins it; the docs stop s
 
 **Shape.** `tangle-external/src/import/`: a module per source family returning settings, and one merging them,
 unit-tested; `tangle-cli/src/import.rs` edits the document and prints. Allowlists in ruff.rs, biome.rs and rust.rs
-are reused, never copied. New direct dependency: `json-strip-comments`, already in the lockfile.
+are reused, never copied. New direct dependencies: `json-strip-comments` and `ignore` (for
+`.prettierignore`), both already in the lockfile.
 
 ## Success criteria
 1. On a fixture with Ruff, Biome, rustfmt and clippy configs, `tangle import` writes the facts; deleting the

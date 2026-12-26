@@ -2,7 +2,7 @@
 
 use super::ctx::Ctx;
 use super::found::{EVERYWHERE, Found, What, not_carried};
-use super::walk::{parts, walk};
+use super::walk::{entries, parts, walk};
 use serde_json::Value;
 
 fn fact(tool: &'static str, at: &str, value: &Value) -> What {
@@ -33,7 +33,7 @@ pub fn squawk(_: &Ctx<'_>, doc: &Value) -> Vec<Found> {
                 let version = value.as_str().map_or_else(|| value.to_string(), str::to_string);
                 fact("squawk", "pg-version", &Value::String(version))
             }
-            "excluded_rules" => not_carried(EVERYWHERE),
+            "excluded_rules" => return Some(entries(key, value, &|_| not_carried(EVERYWHERE))),
             "excluded_paths" => not_carried("name the migrations to lint in `paths` of [external.squawk]"),
             _ => return None,
         };

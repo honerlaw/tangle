@@ -38,12 +38,16 @@ Prettier's own defaults are written too where Biome's differ (spaces rather than
 versions 1 and 2 do with trailing commas and arrow functions). Neither they nor `.editorconfig` are
 where a Biome config already formats the directory Prettier is set up in, or where Prettier's config
 is one tangle does not read, as that may say otherwise. The version is the newest your manifest
-allows, and pnpm's `catalog:` is followed.
+allows, by way of a pnpm, Yarn or Bun `catalog:` too, and the newest there is when it names none.
 
 An `.editorconfig` can say different things for different files, and tangle has one style. The import
-takes what it says for most of your scripts, and lists the settings of the other sections as not
-carried. Only the one at the root is read. A line Prettier 3 or Biome cannot parse, such as a comment
-after a section's name, makes them ignore the whole file, and the import does the same.
+takes the style most of your scripts have, not counting those `.prettierignore` names, and lists what
+the other sections say as not carried. Only the one at the root is read; the report names the others.
+A line Prettier 3 or Biome cannot parse, such as a comment after a section's name, makes them ignore
+the whole file, and the import does the same. Biome matches a few patterns with an empty choice
+(`*.[jt]s{,x}`) to fewer files than Prettier; the import goes by Prettier's reading.
+
+`endOfLine: "auto"` keeps each file's own line endings, which Biome cannot do, so it is not carried.
 
 ESLint's config and the `tsconfig.json` files stay where they are, and stay committed: tangle
 reads them in place.

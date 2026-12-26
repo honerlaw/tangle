@@ -6,7 +6,8 @@ use std::path::Path;
 pub struct Section {
     pub name: String,
     pub pairs: Vec<(String, String)>,
-    globs: Vec<GlobMatcher>,
+    /// `None` when tangle does not read such a name.
+    globs: Option<Vec<GlobMatcher>>,
 }
 
 impl Section {
@@ -20,11 +21,24 @@ impl Section {
 
     /// Whether it names a file, given from the directory of the `.editorconfig`.
     pub fn names(&self, rel: &Path) -> bool {
-        self.globs.iter().any(|g| g.is_match(rel))
+        self.globs.iter().flatten().any(|g| g.is_match(rel))
+    }
+
+    pub fn is_read(&self) -> bool {
+        self.globs.is_some()
     }
 }
 
-/// The sections as Prettier 3 and Biome read them: one line they cannot parse and they take
+/// The sections as Biome reads them: as Prettier 3 does, but a name with a slash first is of none.
+pub fn biome(text: &str) -> Option<Vec<Section>> {
+    let mut out = strict(text)?;
+    for s in out.iter_mut().filter(|s| s.name.starts_with('/')) {
+        s.globs = Some(Vec::new());
+    }
+    Some(out)
+}
+
+/// The sections as Prettier 3 reads them: one line it cannot parse and it takes
 /// nothing from the file. A section named twice is one, where it was first.
 pub fn strict(text: &str) -> Option<Vec<Section>> {
     let mut out: Vec<Section> = Vec::new();
@@ -70,49 +84,75 @@ fn pair(key: &str, value: &str) -> (String, String) {
     (key.trim().to_lowercase(), value.trim().to_string())
 }
 
+/// The most names one section may come to: more is no section a person wrote.
+const MOST: usize = 256;
+
 /// A name without a slash is of a file anywhere; `**` crosses directories wherever it is.
-fn globs(name: &str) -> Vec<GlobMatcher> {
-    let anywhere = !name.contains('/');
-    let glob = |pattern: String| {
-        let pattern = pattern.trim_start_matches('/');
-        let mut parts: Vec<String> = pattern.split('/').map(crossing).collect();
-        if anywhere {
-            parts.insert(0, "**".into());
+/// `None` for a pattern tangle does not read.
+fn globs(name: &str) -> Option<Vec<GlobMatcher>> {
+    let extended = ["@(", "+(", "!(", "?(", "*("].iter().any(|e| name.contains(e));
+    if extended || name.matches('{').count() > MOST {
+        return None;
+    }
+    let anywhere = if name.contains('/') { "" } else { "**/" };
+    let mut out = Vec::new();
+    for pattern in expand(name)? {
+        for crossed in crossings(pattern.trim_start_matches('/'))? {
+            let pattern = format!("{anywhere}{crossed}");
+            let mut glob = GlobBuilder::new(&pattern);
+            glob.literal_separator(true).backslash_escape(true);
+            out.push(glob.build().ok()?.compile_matcher());
         }
-        let pattern = parts.join("/");
-        let mut glob = GlobBuilder::new(&pattern);
-        glob.literal_separator(true).backslash_escape(true);
-        Some(glob.build().ok()?.compile_matcher())
-    };
-    expand(name).into_iter().filter_map(glob).collect()
+    }
+    Some(out)
 }
 
-fn crossing(part: &str) -> String {
-    match part.strip_prefix("**") {
-        Some("") | None => part.to_string(),
-        Some(rest) => format!("**/*{rest}"),
+/// `src**` as `src*` and `src*/**/*`: a `**` that is not a whole part of the path still crosses.
+fn crossings(pattern: &str) -> Option<Vec<String>> {
+    let mut out = vec![String::new()];
+    for (n, part) in pattern.split('/').enumerate() {
+        let mut ways = vec![String::new()];
+        for (n, piece) in part.split("**").enumerate() {
+            let between: &[&str] = match n {
+                0 => &[""],
+                _ if part == "**" => &["**"],
+                _ => &["*", "*/**/*"],
+            };
+            ways = joined(&ways, between, piece)?;
+        }
+        let slash = if n == 0 { "" } else { "/" };
+        let ways: Vec<&str> = ways.iter().map(String::as_str).collect();
+        out = out.iter().map(|o| format!("{o}{slash}")).collect();
+        out = joined(&out, &ways, "")?;
     }
+    Some(out)
+}
+
+/// Each of `before`, then each of `middle`, then `after`; `None` when that is too many.
+fn joined(before: &[String], middle: &[&str], after: &str) -> Option<Vec<String>> {
+    let with = |b: &String| -> Vec<String> { middle.iter().map(|m| format!("{b}{m}{after}")).collect() };
+    (before.len() * middle.len() <= MOST).then(|| before.iter().flat_map(with).collect())
 }
 
 /// `*.{js,ts}` as `*.js` and `*.ts`. Braces around one name are not a choice but themselves.
-fn expand(pattern: &str) -> Vec<String> {
+fn expand(pattern: &str) -> Option<Vec<String>> {
     let Some((open, close, commas)) = braces(pattern) else {
-        return vec![pattern.to_string()];
+        return Some(vec![pattern.to_string()]);
     };
-    let (before, after) = (&pattern[..open], expand(&pattern[close + 1..]));
     let mut middle = Vec::new();
     if commas.is_empty() {
-        let inside = expand(&pattern[open + 1..close]);
+        let inside = expand(&pattern[open + 1..close])?;
         middle.extend(inside.iter().map(|m| format!("\\{{{m}\\}}")));
     } else {
         let mut from = open + 1;
         for to in commas.into_iter().chain([close]) {
-            middle.extend(expand(&pattern[from..to]));
+            middle.extend(expand(&pattern[from..to])?);
             from = to + 1;
         }
     }
-    let with = |m: &String| -> Vec<String> { after.iter().map(|a| format!("{before}{m}{a}")).collect() };
-    middle.iter().flat_map(with).collect()
+    let before: Vec<String> = middle.iter().map(|m| format!("{}{m}", &pattern[..open])).collect();
+    let after = expand(&pattern[close + 1..])?;
+    joined(&before, &after.iter().map(String::as_str).collect::<Vec<_>>(), "")
 }
 
 /// The first pair of braces, and the commas between that belong to it.

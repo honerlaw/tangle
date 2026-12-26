@@ -20,6 +20,8 @@
 - [solo] review triage, round 4: 5 findings and 6 observations; 9 FIX, 2 IGNORE (comments move among interleaved dotted keys of a multi-line inline table, where toml_edit regroups them and none is lost; a repository path containing `**`, which predates this unit)
 - [reviewed — folded] completion verification, round 5: Verifier met 8 of 10; criterion 10 failed on a racy test added in round 4, criterion 6 on `.editorconfig` sections, syntax and pnpm catalogs; a defect against the approved design, no replan (tier: reviewer floor)
 - [solo] review triage, round 5: 7 findings, all FIX; 1 observation IGNORE (`max_line_length = off` stays not carried: Biome has no such value)
+- [reviewed — folded] completion verification, round 6: Verifier met 8 of 10; criterion 2 failed on rule lists given one row, criterion 6 on quoted numbers, `.prettierignore` and `endOfLine: auto`; defects against the approved design, no replan (tier: reviewer floor)
+- [solo] review triage, round 6: 9 findings and 3 observations; 11 FIX, 1 IGNORE (Biome matches an empty brace choice to fewer files; documented in importing.md)
 
 ## Work notes
 

@@ -97,6 +97,8 @@ fn an_editorconfig_section_is_matched_against_the_scripts_there_are() {
         "{src,lib}/**",
         "*.{js,ts}{,x}",
         "**.ts",
+        "src**",
+        "**deep**/*.ts",
     ];
     for section in path {
         assert_eq!(width(section, "src/deep/a.ts"), "8", "{section}");
@@ -104,22 +106,6 @@ fn an_editorconfig_section_is_matched_against_the_scripts_there_are() {
     for section in ["src/*.ts", "/*.ts", "lib/**", "*.{ts}", "*.tsx"] {
         assert_eq!(width(section, "src/deep/a.ts"), "2", "{section}");
     }
-}
-
-#[test]
-fn every_editorconfig_setting_has_a_row() {
-    let text = "[*]\nindent_size = 2\n[src/**]\nindent_size = 4\n[lib/**]\nindent_size = 6\n[*.md]\nindent_size = 8\n";
-    let scripts = [("src/a.ts", ""), ("src/b.ts", ""), ("lib/c.ts", "")];
-    let plan = planned("rows", &[&[THREE, (".editorconfig", text)], &scripts[..]].concat());
-    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("4"));
-    let of = |section: &str| outcomes(&plan, ".editorconfig", &format!("{section}.indent_size"));
-    assert!(matches!(of("*").as_slice(), [Outcome::Kept(_)]), "{:?}", of("*"));
-    assert!(
-        matches!(of("lib/**").as_slice(), [Outcome::NotCarried(_)]),
-        "{:?}",
-        of("lib/**")
-    );
-    assert_eq!(of("*.md").len(), 1);
 }
 
 #[test]
@@ -141,21 +127,21 @@ fn a_line_prettier_3_cannot_parse_makes_it_ignore_the_file() {
 }
 
 #[test]
-fn what_only_prettier_takes_from_a_shared_editorconfig_has_a_row() {
-    let files = [
-        THREE,
-        (".editorconfig", "[*]\ntab_width = 4\nquote_type = single\n"),
-        (
-            "tools/biome.json",
-            r#"{"root": false, "formatter": {"useEditorconfig": true}}"#,
-        ),
-        ("a.ts", ""),
-        ("tools/b.ts", ""),
-    ];
-    let plan = planned("shared", &files);
-    assert_eq!(fact(&plan, "format.quote-style").as_deref(), Some("\"single\""));
-    for key in ["*.tab_width", "*.quote_type"] {
-        let rows = outcomes(&plan, ".editorconfig", key);
-        assert!(matches!(rows.as_slice(), [Outcome::Imported(_)]), "{key} {rows:?}");
-    }
+fn a_tab_for_a_size_is_what_each_formatter_makes_of_it() {
+    let read = |keys: &str, biome| from_editorconfig(&format!("[*]\n{keys}"), "a.ts", biome);
+    assert_eq!(
+        read("indent_style = tab\nindent_size = tab\n", true)[0].as_deref(),
+        Some("4")
+    );
+    let [width, indent, _] = read("indent_size = tab\ntab_width = 8\n", false);
+    assert_eq!((width.as_deref(), indent.as_deref()), (Some("8"), Some("\"space\"")));
+    // Prettier 3 takes a quoted number for none.
+    assert_eq!(read("indent_size = \"4\"\n", false)[0], None);
+}
+
+#[test]
+fn a_slash_first_names_nothing_to_biome() {
+    let text = "[*]\nindent_size = 2\n[/src/**]\nindent_size = 4\n";
+    assert_eq!(from_editorconfig(text, "src/a.ts", true)[0].as_deref(), Some("2"));
+    assert_eq!(from_editorconfig(text, "src/a.ts", false)[0].as_deref(), Some("4"));
 }

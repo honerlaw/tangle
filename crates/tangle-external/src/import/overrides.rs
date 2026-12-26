@@ -2,7 +2,7 @@
 //! rules it turns off there.
 
 use super::found::{What, not_carried};
-use super::scope::{Dialect, carry};
+use super::scope::{Dialect, carry, everywhere};
 
 /// The files one override applies to, as tangle can say them.
 pub struct Scope {
@@ -24,6 +24,11 @@ impl Scope {
         };
         if subtracts || patterns.iter().any(|p| p.starts_with('!')) {
             scope.why = Some(SUBTRACTS);
+            return scope;
+        }
+        if everywhere(patterns, dialect) {
+            scope.left = patterns.to_vec();
+            scope.why = Some("it covers every file, and tangle turns no rule off everywhere");
             return scope;
         }
         for p in patterns {

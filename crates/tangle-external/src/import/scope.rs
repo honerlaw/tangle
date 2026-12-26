@@ -7,6 +7,7 @@
 //! Ruff's `*` crosses `/` too, except that it matches a pattern without `/` against basenames.
 
 use crate::owned::{expand_braces, segment_globs};
+use std::path::Path;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dialect {
@@ -35,9 +36,6 @@ pub fn carry(pattern: &str, dir: &str, dialect: Dialect) -> Result<String, &'sta
     if pattern.is_empty() || pattern.starts_with(['/', '~']) || pattern.split('/').any(|s| s == "..") {
         return Err("it reaches outside its config's directory");
     }
-    if ["**", "**/*", "*"].contains(&pattern) || (dialect != BIOME && ["*.py", "**/*.py"].contains(&pattern)) {
-        return Err("it covers every file, and tangle turns no rule off everywhere");
-    }
     let last = pattern.rsplit('/').next().unwrap_or(pattern);
     if !last.contains(['*', '.', '?', '[', '{']) {
         return Err("it names a directory: write `<directory>/**`");
@@ -61,6 +59,39 @@ pub fn carry(pattern: &str, dir: &str, dialect: Dialect) -> Result<String, &'sta
         return Err("`tangle sync` could not write it back into the tool's config");
     }
     Ok(glob)
+}
+
+/// Whether `patterns` together take every file the tool lints that their config reaches,
+/// however they are spelled.
+pub fn everywhere(patterns: &[String], dialect: Dialect) -> bool {
+    let anywhere = |p: &String| dialect == Dialect::Ruff && !p.contains('/');
+    let globs: Vec<String> = patterns
+        .iter()
+        .map(|p| {
+            if anywhere(p) {
+                format!("**/{p}")
+            } else {
+                p.trim_start_matches("./").to_string()
+            }
+        })
+        .collect();
+    take_all(&globs, "", dialect == BIOME, dialect != Dialect::Ruff)
+}
+
+/// Whether tangle globs together take every file under `dir` that Biome (`scripts`), or else
+/// Ruff or ty, lints: judged on one of each kind in `dir` itself, and one far below it.
+pub fn take_all(globs: &[String], dir: &str, scripts: bool, separate: bool) -> bool {
+    let kinds = if scripts { crate::biome::EXTENSIONS } else { &["py"] };
+    let compiled = globs.iter().filter_map(|g| {
+        let glob = globset::GlobBuilder::new(g).literal_separator(separate).build().ok()?;
+        Some(glob.compile_matcher())
+    });
+    let globs: Vec<globset::GlobMatcher> = compiled.collect();
+    let dir = Path::new(dir);
+    kinds.iter().all(|kind| {
+        let probes = [format!("qzx.{kind}"), format!("vqj/wkz/xqv/qzx.{kind}")];
+        probes.iter().all(|p| globs.iter().any(|g| g.is_match(dir.join(p))))
+    })
 }
 
 /// Whether a brace-free pattern matches the same paths whether or not its `*` crosses `/`.

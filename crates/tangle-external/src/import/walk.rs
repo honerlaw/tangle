@@ -2,7 +2,7 @@
 //! rule list: a reader answers for a key and everything under it, or passes and is asked again
 //! about each key below; what nobody answers for is not carried.
 
-use super::found::{Found, already, not_carried};
+use super::found::{Found, What, already, not_carried};
 use serde_json::Value;
 
 /// A reader's answer for the setting at a key: `None` to be asked about the keys below it.
@@ -58,4 +58,18 @@ pub fn strings(value: &Value) -> Vec<String> {
         Value::Array(items) => items.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
         _ => Vec::new(),
     }
+}
+
+/// One [`Found`] per entry of a list of names, and one for a list without any.
+pub fn entries(key: &[String], value: &Value, what: &dyn Fn(&str) -> What) -> Vec<Found> {
+    let items = match value {
+        Value::Array(items) if items.is_empty() => return vec![Found::new(key, already("it is empty"))],
+        Value::Array(items) => items.as_slice(),
+        single => std::slice::from_ref(single),
+    };
+    let one = |item: &Value| match item.as_str() {
+        Some(name) => Found::item(key, name, what(name)),
+        None => Found::item(key, &item.to_string(), not_carried("it is not a name")),
+    };
+    items.iter().map(one).collect()
 }

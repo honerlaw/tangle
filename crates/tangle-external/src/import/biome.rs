@@ -5,7 +5,7 @@ use super::biome_override::in_override;
 use super::biome_rules::{is_off, known, left_off, level, unknown};
 use super::ctx::Ctx;
 use super::found::{EVERYWHERE, EXCLUDE, Found, What, already, not_carried};
-use super::walk::{Answer, parts, strings, walk};
+use super::walk::{Answer, entries, parts, strings, walk};
 use crate::biome::{FORMAT, RULE_OPTIONS};
 use serde_json::Value;
 
@@ -43,12 +43,7 @@ pub fn read(ctx: &Ctx<'_>, doc: &Value) -> Vec<Found> {
         let p = parts(key);
         match p.as_slice() {
             ["overrides", n, rest @ ..] if !rest.is_empty() => in_override(ctx, key, overrides, n, rest, value),
-            ["extends"] => Some(
-                strings(value)
-                    .iter()
-                    .map(|b| Found::item(key, b, ctx.base(b)))
-                    .collect(),
-            ),
+            ["extends"] => Some(entries(key, value, &|b| ctx.base(b))),
             ["linter", "rules", rest @ ..] if !rest.is_empty() => rule(ctx, key, rest, value),
             _ => style(ctx, key, &p, value).or_else(|| top(key, &p, value)),
         }
@@ -98,7 +93,7 @@ fn style(ctx: &Ctx<'_>, key: &[String], p: &[&str], value: &Value) -> Answer {
     };
     let (option, _, _) = FORMAT
         .iter()
-        .find(|(_, table, k)| *k == name && (rank == 1 || *table == "formatter"))?;
+        .find(|(_, table, k)| *k == name && (rank == 1 || *table == "formatter" || *k == "bracketSameLine"))?;
     let what = if ctx.formats {
         What::Fact {
             tool: "biome",

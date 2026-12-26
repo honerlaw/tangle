@@ -5,7 +5,7 @@ use super::ctx::Ctx;
 use super::found::{EVERYWHERE, EXCLUDE, Found, What, already, not_carried};
 use super::overrides::Scope;
 use super::scope::Dialect;
-use super::walk::{Answer, parts, strings, walk};
+use super::walk::{Answer, entries, parts, walk};
 use crate::ruff::{EXCLUDED, FORMAT_KEYS, RULE_OPTIONS};
 use serde_json::Value;
 use std::path::Path;
@@ -17,6 +17,11 @@ pub fn read(ctx: &Ctx<'_>, doc: &Value) -> Vec<Found> {
     walk(doc, &|key, value| {
         let p = parts(key);
         let lint = if p[0] == "lint" { &p[1..] } else { &p[..] };
+        // `exclude` and `preview` are settings of their own at the top level.
+        if !["exclude", "preview"].contains(&p[0]) && doc["lint"].get(p[0]).is_some() {
+            let why = format!("Ruff reads `lint.{}` instead", p[0]);
+            return Some(one(key, not_carried(&why)));
+        }
         top(ctx, key, &p, value)
             .or_else(|| format(ctx, key, &p, value))
             .or_else(|| rules(ctx, key, lint, value))
@@ -55,8 +60,7 @@ fn format(ctx: &Ctx<'_>, key: &[String], p: &[&str], value: &Value) -> Answer {
     let name = match p {
         ["line-length" | "indent-width"] => p[0],
         ["format", "exclude"] => {
-            let entries = strings(value);
-            return Some(entries.iter().map(|e| excluded(ctx, key, e)).collect());
+            return Some(entries(key, value, &|e| excluded(ctx, e)));
         }
         ["format", k] if FORMAT_KEYS.contains(k) && !["line-length", "indent-width"].contains(k) => k,
         _ => return None,
@@ -66,13 +70,12 @@ fn format(ctx: &Ctx<'_>, key: &[String], p: &[&str], value: &Value) -> Answer {
 
 /// One `[format] exclude` entry. Ruff matches it against directories too, so only one that can
 /// name nothing but Python files is carried.
-fn excluded(ctx: &Ctx<'_>, key: &[String], entry: &str) -> Found {
-    let what = if Path::new(entry).extension().is_some_and(|e| e == "py" || e == "pyi") {
+fn excluded(ctx: &Ctx<'_>, entry: &str) -> What {
+    if Path::new(entry).extension().is_some_and(|e| e == "py" || e == "pyi") {
         Scope::new(&[entry.to_string()], false, ctx.dir, Dialect::Ruff).off("ruff/format".into(), false)
     } else {
         not_carried("it can match a directory: write a cited exemption of `ruff/format` for the files")
-    };
-    Found::item(key, entry, what)
+    }
 }
 
 fn fact(at: &[&str], value: &Value) -> What {
@@ -85,9 +88,7 @@ fn fact(at: &[&str], value: &Value) -> What {
 
 /// Rule selection.
 fn rules(ctx: &Ctx<'_>, key: &[String], p: &[&str], value: &Value) -> Answer {
-    let each = |what: &dyn Fn(&str) -> What| -> Answer {
-        Some(strings(value).iter().map(|c| Found::item(key, c, what(c))).collect())
-    };
+    let each = |what: &dyn Fn(&str) -> What| -> Answer { Some(entries(key, value, what)) };
     match p {
         ["select" | "extend-select"] => each(&|c| match left_off(c) {
             Some(why) => not_carried(&format!("tangle leaves it off: {why}")),

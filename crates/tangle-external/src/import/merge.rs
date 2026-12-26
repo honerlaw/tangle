@@ -3,7 +3,7 @@
 
 use super::ctx::Repo;
 use super::decide::Merge;
-use super::found::{Exempt, Outcome, Row};
+use super::found::{Exempt, Found, Outcome, Row, What};
 use super::named;
 use super::sources::find;
 use crate::detect;
@@ -29,6 +29,10 @@ pub struct Read {
     pub table: String,
     /// Whether `tangle sync` writes a config in its place.
     pub synced: bool,
+    /// Whether tangle runs its tool here; if not, nothing takes this config's place.
+    pub runs: bool,
+    /// Whether it extends a config that was not read.
+    pub partial: bool,
 }
 
 /// What an import would write, and the report.
@@ -63,6 +67,7 @@ pub fn plan(config: &Config, root: &Path, files: &[PathBuf], cited: bool) -> Res
         resolved: &resolved,
         files,
         nested: &sources.chains,
+        blocked: &sources.blocked,
         cited,
         facts: BTreeMap::new(),
         exemptions: BTreeSet::new(),
@@ -70,10 +75,16 @@ pub fn plan(config: &Config, root: &Path, files: &[PathBuf], cited: bool) -> Res
     let transaction = merge.knows_transaction();
     let mut out = Plan::default();
     for chain in &sources.chains {
-        for (n, layer) in chain.layers.iter().enumerate() {
+        for layer in &chain.layers {
             // A manifest's rows name the table they are in.
-            let inside = chain.table.split('.').filter(|t| n == 0 && !t.is_empty());
+            let inside = layer.table.split('.').filter(|t| !t.is_empty());
             for f in &layer.found {
+                if layer.lent {
+                    if matches!(f.what, What::Fact { .. }) {
+                        merge.outcome(chain, &layer.source, f, transaction);
+                    }
+                    continue;
+                }
                 out.rows.push(Row {
                     source: layer.source.clone(),
                     key: inside.clone().map(str::to_string).chain(f.key.clone()).collect(),
@@ -82,18 +93,14 @@ pub fn plan(config: &Config, root: &Path, files: &[PathBuf], cited: bool) -> Res
                 });
             }
         }
-        out.read.extend(
-            chain
-                .layers
-                .iter()
-                .enumerate()
-                .filter(|(_, l)| is_config(l))
-                .map(|(n, l)| Read {
-                    source: l.source.clone(),
-                    table: if n == 0 { chain.table.clone() } else { String::new() },
-                    synced: chain.kind.synced,
-                }),
-        );
+        let read = chain.layers.iter().filter(|l| !l.lent && is_config(l));
+        out.read.extend(read.map(|l| Read {
+            source: l.source.clone(),
+            table: l.table.clone(),
+            synced: chain.kind.synced,
+            runs: merge.runs(chain.kind.runs),
+            partial: l.found.iter().any(misses_base),
+        }));
     }
     let unread = sources.unread.into_iter().chain(
         files
@@ -119,4 +126,10 @@ pub fn plan(config: &Config, root: &Path, files: &[PathBuf], cited: bool) -> Res
 /// Whether a layer is one of the tool's configs, not what it reads or does without one.
 fn is_config(layer: &super::chain::Layer) -> bool {
     layer.source != Path::new(".editorconfig") && !layer.found.iter().any(|f| f.key.is_empty() && f.item.is_some())
+}
+
+/// Whether a row is of a base config that was not read.
+fn misses_base(found: &Found) -> bool {
+    let extends = matches!(found.key.as_slice(), [key] if key == "extend" || key == "extends");
+    extends && matches!(found.what, What::NotCarried(_))
 }

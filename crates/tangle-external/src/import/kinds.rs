@@ -13,6 +13,8 @@ type Reader = fn(&Ctx<'_>, &Value) -> Vec<Found>;
 /// One tool's configs.
 pub struct Kind {
     pub name: &'static str,
+    /// The tool tangle runs in its place.
+    pub runs: &'static str,
     /// Whether `tangle sync` writes a config in this one's place.
     pub synced: bool,
     /// Where one lives, the tool's own order: a file name, and the table inside a manifest.
@@ -23,60 +25,70 @@ pub struct Kind {
 pub const KINDS: &[Kind] = &[
     Kind {
         name: "ruff",
+        runs: "ruff",
         synced: true,
         places: places::RUFF,
         read: ruff::read,
     },
     Kind {
         name: "biome",
+        runs: "biome",
         synced: true,
         places: places::BIOME,
         read: biome::read,
     },
     Kind {
         name: "ty",
+        runs: "ty",
         synced: true,
         places: places::TY,
         read: ty::read,
     },
     Kind {
         name: "rustfmt",
+        runs: "rustfmt",
         synced: true,
         places: places::RUSTFMT,
         read: rust::rustfmt,
     },
     Kind {
         name: "clippy",
+        runs: "clippy",
         synced: true,
         places: places::CLIPPY,
         read: rust::clippy,
     },
     Kind {
         name: "black",
+        runs: "ruff",
         synced: false,
         places: places::BLACK,
         read: python::black,
     },
     Kind {
         name: "isort",
+        runs: "ruff",
         synced: false,
         places: places::ISORT,
         read: python::isort,
     },
     Kind {
         name: "prettier",
+        runs: "biome",
         synced: false,
         places: places::PRETTIER,
         read: prettier::read,
     },
     Kind {
         name: "actionlint",
+        runs: "actionlint",
         synced: false,
         places: places::ACTIONLINT,
         read: outside::actionlint,
     },
     Kind {
         name: "squawk",
+        runs: "squawk",
         synced: false,
         places: places::SQUAWK,
         read: outside::squawk,
@@ -88,8 +100,6 @@ pub struct Chain {
     pub kind: &'static Kind,
     /// Its directory, root-relative.
     pub dir: String,
-    /// The table it is inside a manifest (`tool.ruff`), or empty.
-    pub table: String,
     /// The config, then the bases it extends, then what the tool reads beneath them.
     pub layers: Vec<Layer>,
 }
@@ -101,4 +111,6 @@ pub struct Sources {
     pub chains: Vec<Chain>,
     /// Files that were not read, and why.
     pub unread: Vec<(PathBuf, String)>,
+    /// The tool and directory of each config that could not be read, which its tool may still do.
+    pub blocked: Vec<(&'static str, String)>,
 }

@@ -2,6 +2,7 @@
 
 use super::found::{Exempt, Found, Outcome, What};
 use super::kinds::Chain;
+use super::limits::refused;
 use super::weigh::{brief, covers, union};
 use crate::detect::Resolved;
 use serde_json::Value;
@@ -14,6 +15,8 @@ pub struct Merge<'a> {
     pub resolved: &'a Resolved,
     pub files: &'a [PathBuf],
     pub nested: &'a [Chain],
+    /// The tool and directory of each config that could not be read.
+    pub blocked: &'a [(&'static str, String)],
     pub cited: bool,
     /// Each fact so far, and the config it came from first.
     pub facts: BTreeMap<(&'static str, Vec<String>), (Value, PathBuf)>,
@@ -33,13 +36,16 @@ impl Merge<'_> {
                 "[external.squawk] needs `assume-in-transaction`: say whether your migration runner wraps each file"
                     .into(),
             ),
-            What::Fact { tool, at, value } => self.fact(chain, source, tool, at, value),
+            What::Fact { tool, at, value } => match refused(tool, at, value) {
+                Some(why) => Outcome::NotCarried(why),
+                None => self.fact(chain, source, tool, at, value),
+            },
             What::Off { rule, globs, left } => self.off(chain, rule, globs, left),
         }
     }
 
     /// Whether `tool` has something to lint, so a section for it is valid.
-    fn runs(&self, tool: &str) -> bool {
+    pub fn runs(&self, tool: &str) -> bool {
         self.resolved.config.external.contains_key(tool) || self.resolved.missing.iter().any(|(t, _)| *t == tool)
     }
 
@@ -82,7 +88,10 @@ impl Merge<'_> {
             }
             std::collections::btree_map::Entry::Occupied(mut slot) => {
                 let (held, first) = slot.get_mut();
-                if covers(held, value) {
+                if covers(held, value) && first == source {
+                    // A config that extends this one took it first.
+                    Outcome::Imported(format!("{shown}{everywhere}"))
+                } else if covers(held, value) {
                     Outcome::AlreadySo(format!("{} says the same", first.display()))
                 } else if union(held, value) {
                     Outcome::Imported(format!("{shown}, added to {}'s{everywhere}", first.display()))
@@ -136,11 +145,12 @@ impl Merge<'_> {
         } else {
             format!("{}/", chain.dir)
         };
-        self.nested
-            .iter()
-            .filter(|c| c.kind.name == chain.kind.name && c.dir != chain.dir && c.dir.starts_with(&prefix))
-            .find(|c| self.files.iter().any(|f| f.starts_with(&c.dir) && glob.is_match(f)))
-            .map(|c| c.dir.clone())
+        let tool = chain.kind.name;
+        let read = self.nested.iter().map(|c| (c.kind.name, c.dir.as_str()));
+        read.chain(self.blocked.iter().map(|(name, dir)| (*name, dir.as_str())))
+            .filter(|(name, dir)| *name == tool && *dir != chain.dir && dir.starts_with(&prefix))
+            .find(|(_, dir)| self.files.iter().any(|f| f.starts_with(dir) && glob.is_match(f)))
+            .map(|(_, dir)| dir.to_string())
     }
 }
 

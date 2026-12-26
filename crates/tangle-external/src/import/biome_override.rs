@@ -27,6 +27,9 @@ pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&
             });
             scope.off("biome/format".into(), again)
         }
+        ["linter", "rules", "recommended" | "all"] | ["linter", "rules", _, "recommended" | "all"] => {
+            not_carried("it switches a group of rules, and an exemption names one: list the rules you mean")
+        }
         ["linter", "rules", _, name] | ["linter", "rules", _, name, "level"] if !value.is_object() => match known(name)
         {
             None => unknown(),
@@ -39,7 +42,7 @@ pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&
                 }
             },
         },
-        ["linter", "rules", group] if !value.is_object() && !["recommended", "all"].contains(group) => {
+        ["linter", "rules", _] if !value.is_object() => {
             not_carried("an exemption names one rule: list the rules you mean")
         }
         _ if value.is_object() => return None,

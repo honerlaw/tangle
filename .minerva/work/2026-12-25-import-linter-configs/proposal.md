@@ -123,7 +123,8 @@ are reused, never copied. New direct dependency: `json-strip-comments`, already 
 7. A table test compares every carried Ruff, Biome and ty shape with that tool's own matching over sample paths,
    including directories named like files (`a/test_dir/foo.py`, `x.test.d/y.ts`): none is wider. Overrides that
    subtract files (all three forms) and Ruff's `!` patterns give no exemption, and every exemption written survives `tangle sync`.
-8. An inherited base gives its style with the child's values winning, and none of its rule-offs is exempted.
+8. Within a config's chain a base, whatever its name, gives its style with the child's values winning, and none of
+   the rule-offs of a file that is only a base is exempted. A base that is also live competes under Precedence.
 9. Git-ignored synced files: missing gives no `external-config` finding; stale gives one naming `tangle sync`.
 10. Docs (cli, editors, native linters, upgrading, README) describe it; full suite, `tangle check .` and CI pass.
 

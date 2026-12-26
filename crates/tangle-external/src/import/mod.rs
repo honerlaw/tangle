@@ -19,6 +19,7 @@ mod decide;
 mod editorconfig;
 mod found;
 mod kinds;
+mod limits;
 mod load;
 mod merge;
 mod named;

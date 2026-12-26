@@ -120,7 +120,9 @@ fn print_next(plan: &Plan, synced: &[PathBuf]) {
     if has(&|o| matches!(o, Outcome::NotCarried(_))) {
         steps.push("Settle what is \"not carried\" while the old configs are still there.".into());
     }
-    let (replaced, unneeded): (Vec<_>, Vec<_>) = plan.read.iter().partition(|r| r.synced);
+    let (used, kept): (Vec<_>, Vec<_>) = plan.read.iter().partition(|r| r.runs);
+    let (replaced, unneeded): (Vec<_>, Vec<_>) = used.iter().partition(|r| r.synced);
+    let partial: Vec<&Read> = used.iter().copied().filter(|r| r.partial).collect();
     let listed = |all: &[&Read]| {
         let one = |r: &&Read| match r.table.as_str() {
             "" => r.source.display().to_string(),
@@ -132,6 +134,18 @@ fn print_next(plan: &Plan, synced: &[PathBuf]) {
         steps.push(format!(
             "Delete {}, then run `tangle sync` to write what editors read.",
             listed(&replaced)
+        ));
+    }
+    if !partial.is_empty() {
+        steps.push(format!(
+            "Before deleting {}, import what its base config sets by hand: the base was not read.",
+            listed(&partial)
+        ));
+    }
+    if !kept.is_empty() {
+        steps.push(format!(
+            "Keep {}: tangle does not run the tool here, so nothing takes its place.",
+            listed(&kept)
         ));
     }
     if !unneeded.is_empty() {

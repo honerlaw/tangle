@@ -145,6 +145,7 @@ pub fn extract(source: &str, dialect: Dialect) -> FileFacts {
         usage: HashMap::new(),
         default_local: None,
         decorated: false,
+        loads: Vec::new(),
     };
     let root = tree.root_node();
     let mut cursor = root.walk();
@@ -155,7 +156,32 @@ pub fn extract(source: &str, dialect: Dialect) -> FileFacts {
     x.scan(root, false, false);
     let mut facts = x.finish(dialect);
     facts.complexity = tangle_core::complexity(root, BRANCHES);
+    // A `#!` line: run by name.
+    facts.entry =
+        source.starts_with("#!") || facts.exports.iter().all(|e| e.type_only) && declares_ambient(&statements);
     facts
+}
+
+/// The file is there for the compiler, which loads it through `include`: it adds to the global
+/// scope or to another module (`declare global`, `declare module "x"`), or it is a script of
+/// nothing but types, whose names are global.
+fn declares_ambient(statements: &[Node<'_>]) -> bool {
+    let augments = |s: &Node<'_>| {
+        let mut c = s.walk();
+        s.kind() == "ambient_declaration"
+            && s.children(&mut c).any(|n| {
+                n.kind() == "global"
+                    || (n.kind() == "module" && n.child_by_field_name("name").is_some_and(|m| m.kind() == "string"))
+            })
+    };
+    let types = |s: &&Node<'_>| {
+        matches!(
+            s.kind(),
+            "ambient_declaration" | "interface_declaration" | "type_alias_declaration"
+        )
+    };
+    let code: Vec<&Node<'_>> = statements.iter().filter(|s| s.kind() != "comment").collect();
+    code.iter().any(|s| augments(s)) || (!code.is_empty() && code.iter().all(types))
 }
 
 struct Extractor<'s> {
@@ -174,6 +200,8 @@ struct Extractor<'s> {
     default_local: Option<(String, Span)>,
     /// The file uses decorators (relevant under `emitDecoratorMetadata`).
     decorated: bool,
+    /// Paths in `new URL('./x', import.meta.url)`, whatever the base is called.
+    loads: Vec<String>,
 }
 
 impl Extractor<'_> {
@@ -704,6 +732,10 @@ impl Extractor<'_> {
                 return;
             }
             "decorator" => self.decorated = true,
+            "new_expression" => {
+                let loaded = self.module_url(node);
+                self.loads.extend(loaded);
+            }
             "call_expression" => {
                 if let Some(raw) = self.call(node, in_type, in_fn) {
                     self.raws.push(raw);
@@ -747,6 +779,30 @@ impl Extractor<'_> {
             let tail_type = TYPE_TAIL.contains(&kind) && i == last && i > 0;
             self.scan(child, in_type || tail_type, in_fn);
         }
+    }
+
+    /// Whether `node` is what a `new Worker(…)` runs, and `path` names no directory.
+    fn is_worker(&self, node: Node<'_>, path: &str) -> bool {
+        let outer = node.parent().and_then(|args| args.parent());
+        let class = outer.and_then(|n| n.child_by_field_name("constructor"));
+        class.is_some_and(|c| matches!(self.text(c).as_str(), "Worker" | "SharedWorker"))
+            && !path.ends_with('/')
+            && !path.ends_with("..")
+            && path != "."
+    }
+
+    /// The path in `new URL('./x', import.meta.url)`: a worker, or another file loaded by URL.
+    fn module_url(&self, node: Node<'_>) -> Option<String> {
+        let args = node.child_by_field_name("arguments")?;
+        let mut c = args.walk();
+        let args: Vec<Node<'_>> = args.named_children(&mut c).collect();
+        let [path, _] = args[..] else { return None };
+        (self.text(node.child_by_field_name("constructor")?) == "URL")
+            .then(|| self.string(path))
+            .flatten()
+            // A file, not a directory (`new URL('..', …)`): that loads no `index`. A bundler finds
+            // `new Worker(new URL('./worker', …))` without its extension.
+            .filter(|p| p.starts_with('.') && (Path::new(p).extension().is_some() || self.is_worker(node, p)))
     }
 
     /// `import('x')` (deferred, or type-only inside a type) and `require('x')`.
@@ -885,6 +941,7 @@ impl Extractor<'_> {
             exports: self.exports,
             complexity: 0,
             entry: false,
+            loads: self.loads,
         }
     }
 }

@@ -3,6 +3,33 @@
 Releases follow semantic versioning: a major release changes what a repository must do. Each
 section below is the list of steps for a repository moving onto that release.
 
+## To 5.0
+
+5.0 turns every rule on at a strict default: a repository with no `[rules]` section now runs the
+[file-shape](rules/file-shape.md) and [unused-code](rules/unused-code.md) rules, and ESLint where it has a flat config.
+
+1. Run `tangle check`. Expect findings from `one-export` (one exported function per file),
+   `file-length` (200 lines of code), `copied-code`, `cognitive-complexity`, `unused-file`,
+   `unused-export`, `unused-dependency` and `undeclared-dependency`. Fix them, set a limit or
+   `entries` in `tangle.toml`, or `tangle baseline` the rest: the baseline then only shrinks.
+2. `severity = "off"`, `"warning"` or `"note"` in a `[rules.<id>]` section needs a `reason` that
+   cites a record. Until it has one the rule runs at `error`, with a `suppression-uncited` finding.
+3. A `[rules.<id>]` section keeps its keys, and a key it leaves out takes the new default.
+   `one-export` without `exclude` now skips `**/index.*`, and `copied-code` without `exclude` skips
+   tests: write `exclude = []` to judge them. A section whose `paths` selects only files a default
+   leaves out (`copied-code` over `tests`) is an error until it does.
+4. tangle now finds tool configs, framework routes, `scripts/`, workers and what Dockerfiles run
+   itself, so most `entries` can go. Files under `.minerva/` are no longer judged, and neither are
+   `.rs` files under `tests/` that no crate declares.
+5. What is no longer reported leaves stale baseline entries and unused exemptions behind. Run
+   `tangle baseline --lower`, delete the exemptions `suppression-unused` names, then run
+   `tangle baseline` for the new findings.
+6. ESLint runs without a section where a flat config and a declared `eslint` exist, so install the
+   repository's dependencies before `tangle check`. Its warnings are findings; `warnings = false` on
+   a root in `[external.eslint]` lets them pass. Its `eslint-disable` comments must cite a record.
+   To keep it out, use `enabled = false` with a cited reason.
+7. The Qlty plugin runs the file-shape and unused-code rules, so they report there too.
+
 ## To 4.0
 
 4.0 detects the outside linters: a repository with no section for one now runs it on the files

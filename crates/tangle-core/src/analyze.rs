@@ -1,5 +1,6 @@
 //! Builds the dependency graph from language plugins, including re-export see-through.
 
+use crate::conventions::{Conventions, is_record};
 use crate::language::{Binding, FileFacts, Import, ImportSpec, Language, LanguageSession, Resolution};
 use crate::model::{
     Diagnostic, Edge, EdgeKind, ExportBinding, ExternalImport, Graph, Module, ModuleId, Site, WHOLE_MODULE,
@@ -105,6 +106,7 @@ fn analyze_in_pool(project: &Project, languages: &[&dyn Language]) -> Result<Gra
         module.complexity = f.complexity;
         module.entry |= f.entry;
     }
+    mark_loaded(&mut graph, &sessions, &offsets, &facts);
 
     let mut resolved: Vec<Resolved> = Vec::new();
     let mut exports: Vec<Exports<'_>> = (0..graph.modules.len()).map(|_| Exports::default()).collect();
@@ -123,6 +125,25 @@ fn analyze_in_pool(project: &Project, languages: &[&dyn Language]) -> Result<Gra
     bind_exports(&mut graph, &facts, &reached);
     bind_reexports(&mut graph, &facts, passed);
     Ok(graph)
+}
+
+/// A module another loads by path is an entry; a work record is run by nobody now.
+fn mark_loaded(graph: &mut Graph, sessions: &Sessions, offsets: &[usize], facts: &[FileFacts]) {
+    for ((_, session), offset) in sessions.iter().zip(offsets) {
+        for local in 0..session.modules().len() {
+            if is_record(&graph.modules[offset + local].path) {
+                continue;
+            }
+            for path in &facts[offset + local].loads {
+                if let Resolution::Internal { module, .. } = session.resolve(local, &Import::loading(path)) {
+                    graph.modules[offset + module].entry = true;
+                }
+            }
+        }
+    }
+    for m in graph.modules.iter_mut().filter(|m| is_record(&m.path)) {
+        m.entry = false;
+    }
 }
 
 /// One module per declaration, in session order; returns each session's first module id.
@@ -147,10 +168,16 @@ fn declare_modules(project: &Project, sessions: &Sessions) -> (Graph, Vec<usize>
             });
         }
     }
+    let conventions = Conventions::load(project);
+    for m in &mut graph.modules {
+        m.entry = conventions.runs(&m.path);
+    }
     for ((_, session), offset) in sessions.iter().zip(&offsets) {
-        for local in session.entries(project) {
+        let outside = session.entries(project, &conventions);
+        for local in outside.entries {
             graph.modules[offset + local].entry = true;
         }
+        graph.outside_packages.extend(outside.packages);
     }
     (graph, offsets)
 }
@@ -266,8 +293,8 @@ fn merge_edges(graph: &mut Graph, exports: &[Exports<'_>], resolved: Vec<Resolve
     let mut merged: BTreeMap<EdgeKey, MergedEdge> = BTreeMap::new();
     for r in resolved {
         let (to, via, symbol) = follow(exports, r.target, r.symbol);
-        if r.side_effect {
-            // Loads the module (the edge stays) but takes none of its names.
+        if r.side_effect || is_record(&graph.modules[r.from].path) {
+            // Loads the module (the edge stays) but takes none of its names; nor does a work record.
         } else if r.reexport {
             // `export * from` (no name, no alias) passes on everything but `default`.
             let star = symbol.is_none() && r.alias.is_none();

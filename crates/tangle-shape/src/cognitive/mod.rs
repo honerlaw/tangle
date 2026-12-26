@@ -13,11 +13,12 @@ mod score;
 
 pub use score::{UnitScore, score};
 
-use crate::lang::Lang;
-use crate::select::{FileSet, opted_in};
+use crate::lang::{Lang, is_declaration};
+use crate::select::FileSet;
 use rayon::prelude::*;
 use serde::Deserialize;
 use std::path::{Path, PathBuf};
+use tangle_core::conventions::is_record;
 use tangle_core::{Finding, Rule, RuleContext, RuleInfo, Severity, Site, Workspace, fingerprint};
 
 pub const COGNITIVE_COMPLEXITY: RuleInfo = RuleInfo {
@@ -61,12 +62,14 @@ impl Rule for CognitiveComplexity {
     }
 
     fn check(&self, ws: &Workspace<'_>, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
-        let Some(severity) = opted_in(ctx, &COGNITIVE_COMPLEXITY) else {
+        let Some(severity) = ctx.severity(&COGNITIVE_COMPLEXITY) else {
             return Ok(Vec::new());
         };
         let o: Options = ctx.options(COGNITIVE_COMPLEXITY.id)?;
         let set = FileSet::new(&format!("[rules.{}]", COGNITIVE_COMPLEXITY.id), &o.paths, &o.exclude)?;
-        let files: Vec<&PathBuf> = set.select(ws.files(), |f| Lang::for_path(f).is_some() && !is_declaration(f))?;
+        let files: Vec<&PathBuf> = set.select(ws.files(), |f| {
+            Lang::for_path(f).is_some() && !is_declaration(f) && !is_record(f)
+        })?;
         let project = ws.project();
         let found: Vec<Vec<Finding>> = files
             .par_iter()
@@ -83,12 +86,6 @@ impl Rule for CognitiveComplexity {
             .collect::<anyhow::Result<_>>()?;
         Ok(found.into_iter().flatten().collect())
     }
-}
-
-/// Declaration files hold no function bodies.
-fn is_declaration(rel: &Path) -> bool {
-    let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or("");
-    [".d.ts", ".d.mts", ".d.cts"].iter().any(|s| name.ends_with(s))
 }
 
 fn finding(rel: &Path, u: &UnitScore, max: u32, severity: Severity) -> Finding {

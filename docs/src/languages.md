@@ -121,5 +121,5 @@ Known limitations:
 | `file-length` | yes | yes | yes |
 | `copied-code` | compared with Rust only | TypeScript, TSX and JavaScript compared with each other | compared with Python only |
 | `cognitive-complexity` | yes | yes | yes |
-| `unused-file` | `.rs` files in no `mod` tree | yes | yes |
+| `unused-file` | `.rs` files in no `mod` tree, tests aside | yes | yes |
 | `unused-export`, `unused-dependency`, `undeclared-dependency` | no | yes | no |

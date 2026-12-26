@@ -4,20 +4,8 @@ exclude = ["crates/*/tests/fixtures/**", ".minerva/work/**"]
 
 # The whole gate in one `tangle check`, as CI runs it.
 
-# Functions over sonarjs's default of 15 wait in tangle-baseline.json, each at its score.
-[rules.cognitive-complexity]
-paths = ["crates", "scripts"]
-exclude = ["**/tests/**"]
-# Unused files, exports and npm dependencies. Scripts, and the scripts work records keep, run
-# from the command line and CI.
-[rules.unused-file]
-entries = ["scripts/**", ".minerva/**"]
-
-[rules.unused-export]
-
-[rules.unused-dependency]
-
-[rules.undeclared-dependency]
+# tangle's own rules run at their defaults; what is over a limit today waits in
+# tangle-baseline.json, each finding at its score.
 
 # Rust, Python, TypeScript and JavaScript are linted by the tools tangle detects for them;
 # this section only supplies a fact.

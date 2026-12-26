@@ -7,24 +7,30 @@
 
 pub mod analyze;
 pub mod baseline;
+pub mod commands;
 pub mod complexity;
 pub mod config;
+pub mod conventions;
 pub mod exempt;
 pub mod finding;
+mod frameworks;
 pub mod language;
 pub mod model;
 pub mod npm;
 pub mod output;
 pub mod project;
+pub mod reason;
 pub mod workspace;
 
 pub use analyze::analyze;
 pub use baseline::Baseline;
 pub use complexity::complexity;
 pub use config::Config;
+pub use conventions::Conventions;
 pub use finding::{Finding, RelatedLocation, Rule, RuleContext, RuleInfo, Severity, covered, fingerprint, run_rules};
 pub use language::{
-    Binding, ExportDecl, FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Resolution,
+    Binding, ExportDecl, FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Outside,
+    Resolution,
 };
 pub use model::{
     Diagnostic, Edge, EdgeKind, ExportBinding, ExternalImport, Graph, Module, ModuleId, Site, Span, WHOLE_MODULE,

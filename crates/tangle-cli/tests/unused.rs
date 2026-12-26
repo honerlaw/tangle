@@ -1,5 +1,4 @@
-//! End to end, two-sided: the `unused` family stays off until configured, then reports exactly
-//! the files, exports and npm dependencies nothing uses, and nothing that something does.
+//! End to end, two-sided: the `unused` family runs without configuration and reports exactly the files, exports and npm dependencies nothing uses, and nothing that something does.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -50,7 +49,7 @@ const ALL: &str =
     "[rules.unused-file]\n[rules.unused-export]\n[rules.unused-dependency]\n[rules.undeclared-dependency]\n";
 
 #[test]
-fn off_until_configured() {
+fn on_without_configuration() {
     let files = [
         (
             "package.json",
@@ -60,9 +59,10 @@ fn off_until_configured() {
         ("src/orphan.ts", "export const b = 2;\n"),
     ];
     let dir = project("unused-off", &files);
-    assert!(findings(&dir, "unused").is_empty());
-    std::fs::write(dir.join("tangle.toml"), "[rules.unused-file]\n").unwrap();
-    assert_eq!(findings(&dir, "unused"), pairs(&[("unused-file", "src/orphan.ts")]));
+    assert_eq!(
+        findings(&dir, "unused"),
+        pairs(&[("unused-dependency", "left-pad"), ("unused-file", "src/orphan.ts")])
+    );
 }
 
 #[test]

@@ -19,12 +19,13 @@
 //! baseline when it adopts the rule.
 
 use crate::lang::{Lang, is_comment};
-use crate::select::{FileSet, opted_in};
+use crate::select::FileSet;
 use rayon::prelude::*;
 use serde::Deserialize;
 use std::collections::{BTreeMap, HashMap};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
+use tangle_core::conventions::is_record;
 use tangle_core::{
     Finding, RelatedLocation, Rule, RuleContext, RuleInfo, Severity, Site, Span, Workspace, fingerprint,
 };
@@ -44,8 +45,9 @@ const DEFAULT_EXTENSIONS: &[&str] = &["ts", "tsx", "mts", "cts", "js", "jsx", "m
 struct Options {
     #[serde(default)]
     paths: Vec<String>,
+    /// Default: the project's `tests` globs.
     #[serde(default)]
-    exclude: Vec<String>,
+    exclude: Option<Vec<String>>,
     #[serde(default)]
     extensions: Option<Vec<String>>,
     #[serde(default = "default_min_tokens")]
@@ -58,7 +60,7 @@ impl Default for Options {
     fn default() -> Self {
         Options {
             paths: Vec::new(),
-            exclude: Vec::new(),
+            exclude: None,
             extensions: None,
             min_tokens: default_min_tokens(),
             min_files: 0,
@@ -78,7 +80,7 @@ impl Rule for CopiedCode {
     }
 
     fn check(&self, ws: &Workspace<'_>, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
-        let Some(severity) = opted_in(ctx, &COPIED_CODE) else {
+        let Some(severity) = ctx.severity(&COPIED_CODE) else {
             return Ok(Vec::new());
         };
         let o: Options = ctx.options(COPIED_CODE.id)?;
@@ -94,11 +96,17 @@ impl Rule for CopiedCode {
                 anyhow::bail!("[rules.copied-code] extensions: tangle cannot tokenize `.{e}` files");
             }
         }
-        let set = FileSet::new(&format!("[rules.{}]", COPIED_CODE.id), &o.paths, &o.exclude)?;
+        let set = FileSet::for_rule(
+            COPIED_CODE.id,
+            &o.paths,
+            o.exclude.as_deref(),
+            &ws.config().test_patterns(),
+        )?;
         let files = set.select(ws.files(), |f| {
             f.extension()
                 .and_then(|e| e.to_str())
                 .is_some_and(|e| extensions.iter().any(|x| x == e))
+                && !is_record(f)
         })?;
         if files.len() < o.min_files {
             anyhow::bail!(

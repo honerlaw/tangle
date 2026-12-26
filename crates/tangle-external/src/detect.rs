@@ -8,6 +8,9 @@
 //! Detection only adds one: a section for a tool with nothing to lint stays an error. kubeconform
 //! and squawk need a fact only the repository knows, so they are never detected; where they have
 //! something to lint, [`Resolved::missing`] says so.
+//!
+//! `eslint`, whose rules are the repository's own, is detected from its flat configs where a
+//! `package.json` declares it ([`eslint_configs`]); a section replaces that.
 
 use crate::{directives, kustomize, outside, squawk};
 use anyhow::{Result, bail};
@@ -60,7 +63,7 @@ pub struct Disabled {
 pub struct Resolved {
     pub config: Config,
     pub disabled: Vec<Disabled>,
-    /// The outside tools that run with no section of their own, each with the first file it was
+    /// The outside tools, and `eslint`, that run with no section of their own, each with the first file it was
     /// detected from.
     pub detected: BTreeMap<String, PathBuf>,
     /// The tools that have something to lint but need a fact from the repository first, each with
@@ -116,7 +119,18 @@ pub fn resolve(config: &Config, root: &Path, files: &[PathBuf]) -> Result<Resolv
             );
         }
     }
-    let (detected, missing) = outside_tools(&mut external, &off, root, files);
+    let (mut detected, missing) = outside_tools(&mut external, &off, root, files);
+    if !external.contains_key("eslint") && !off.contains("eslint") {
+        let configs = eslint_configs(root, files);
+        if let Some(first) = configs.first() {
+            detected.insert("eslint".to_string(), first.clone());
+            let roots: Vec<toml::Value> = configs.iter().map(|c| directory(c).into()).collect();
+            external.insert(
+                "eslint".to_string(),
+                toml::Table::from_iter([("roots".into(), roots.into())]),
+            );
+        }
+    }
     let mut config = config.clone();
     config.external = external;
     Ok(Resolved {
@@ -212,7 +226,7 @@ fn switches(
             (true, None) => {}
             (false, reason) => disabled.push(Disabled {
                 tool: name.clone(),
-                problem: tangle_core::exempt::reason_problem(reason.as_deref(), root, records),
+                problem: tangle_core::reason::problem(reason.as_deref(), root, records),
             }),
         }
     }
@@ -240,7 +254,7 @@ fn detected_scope(tool: &str, root: &Path, files: &[PathBuf]) -> Option<(Option<
         "tsc" => {
             let projects: Vec<String> = tsconfigs(root, files)
                 .into_iter()
-                .filter(|p| declares_typescript(root, Path::new(p)))
+                .filter(|p| declares(root, Path::new(p), "typescript"))
                 .collect();
             (has(&["tsc"]) && !projects.is_empty()).then_some((Some("projects"), projects))
         }
@@ -365,10 +379,45 @@ fn membership(w: &Path, workspace: &toml::Value, dir: &Path) -> Membership {
     }
 }
 
-/// Whether a `package.json` at or above the tsconfig's directory declares `typescript`: a
-/// repository that does not cannot typecheck, so tsc is not detected there.
-fn declares_typescript(root: &Path, tsconfig: &Path) -> bool {
-    let mut dir = tsconfig.parent();
+/// The flat configs `eslint` runs under, one per directory, where it is declared and has a
+/// source file to lint that no deeper config takes (the config itself aside).
+fn eslint_configs(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
+    let is_config = |f: &Path| {
+        f.file_stem().is_some_and(|s| s == "eslint.config")
+            && language_tools(f).is_some_and(|(_, t)| t.contains(&"tsc"))
+    };
+    let mut configs: BTreeMap<&Path, &PathBuf> = BTreeMap::new();
+    let mut sorted: Vec<&PathBuf> = files.iter().collect();
+    sorted.sort();
+    for f in sorted {
+        if is_config(f) && !tangle_core::conventions::is_record(f) && declares(root, f, "eslint") {
+            configs.entry(f.parent().unwrap_or(Path::new(""))).or_insert(f);
+        }
+    }
+    let owners: BTreeSet<&Path> = files
+        .iter()
+        .filter(|f| !is_config(f) && language_tools(f).is_some_and(|(_, t)| t.contains(&"tsc")))
+        .filter_map(|f| f.ancestors().skip(1).find(|d| configs.contains_key(d)))
+        .collect();
+    configs
+        .into_iter()
+        .filter(|(dir, _)| owners.contains(dir))
+        .map(|(_, f)| f.clone())
+        .collect()
+}
+
+/// The directory of `file` as a root: `.` for the project's own.
+fn directory(file: &Path) -> String {
+    match crate::tools::slash(file.parent().unwrap_or(Path::new(""))) {
+        d if d.is_empty() => ".".into(),
+        d => d,
+    }
+}
+
+/// Whether a `package.json` at or above `config`'s directory declares `package`: a repository
+/// that does not cannot run the tool, so it is not detected there.
+fn declares(root: &Path, config: &Path, package: &str) -> bool {
+    let mut dir = config.parent();
     while let Some(d) = dir {
         let declared = std::fs::read_to_string(root.join(d).join("package.json"))
             .ok()
@@ -376,7 +425,7 @@ fn declares_typescript(root: &Path, tsconfig: &Path) -> bool {
             .is_some_and(|pkg| {
                 ["dependencies", "devDependencies", "peerDependencies"]
                     .iter()
-                    .any(|k| pkg.get(*k).and_then(|v| v.get("typescript")).is_some())
+                    .any(|k| pkg.get(*k).and_then(|v| v.get(package)).is_some())
             });
         if declared {
             return true;

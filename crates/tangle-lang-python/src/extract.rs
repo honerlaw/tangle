@@ -47,7 +47,7 @@ pub fn extract(source: &str, stub: bool) -> FileFacts {
         },
     );
     facts.complexity = tangle_core::complexity(tree.root_node(), BRANCHES);
-    facts.entry = runs_as_script(tree.root_node(), source.as_bytes());
+    facts.entry = source.starts_with("#!") || runs_as_script(tree.root_node(), source.as_bytes());
     facts
 }
 

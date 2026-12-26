@@ -134,12 +134,6 @@
     },
     {
       "rule": "clippy/assert_is_empty",
-      "key": "9c41d1c37d71a19b0f4acc0820b2b597",
-      "file": "crates/tangle-cli/tests/unused.rs",
-      "message": "used `assert!` to check that a value is empty"
-    },
-    {
-      "rule": "clippy/assert_is_empty",
       "key": "36ebc447b3d8252b91418b9825dda890",
       "count": 2,
       "file": "crates/tangle-external/src/squawk.rs",
@@ -617,12 +611,6 @@
     },
     {
       "rule": "clippy/items_after_statements",
-      "key": "a19a70f3d8f07a074aa1b10f0ef36aaf",
-      "file": "crates/tangle-core/src/exempt.rs",
-      "message": "adding items after statements is confusing, since items exist from the start of the scope"
-    },
-    {
-      "rule": "clippy/items_after_statements",
       "key": "e4ba3579c2e8849304ddc6372f667810",
       "file": "crates/tangle-core/src/finding.rs",
       "message": "adding items after statements is confusing, since items exist from the start of the scope"
@@ -1008,7 +996,7 @@
     {
       "rule": "clippy/must_use_candidate",
       "key": "cc0c404015723427d2e7f0105fbd80df",
-      "count": 3,
+      "count": 2,
       "file": "crates/tangle-core/src/exempt.rs",
       "message": "this function could have a `#[must_use]` attribute"
     },
@@ -1234,12 +1222,6 @@
     },
     {
       "rule": "clippy/must_use_candidate",
-      "key": "49e5c820299afa9593867979f6566816",
-      "file": "crates/tangle-shape/src/select.rs",
-      "message": "this function could have a `#[must_use]` attribute"
-    },
-    {
-      "rule": "clippy/must_use_candidate",
       "key": "59bb06a9b66056f2a3b339783ffbe5bd",
       "file": "crates/tangle-shape/src/select.rs",
       "message": "this method could have a `#[must_use]` attribute"
@@ -1264,8 +1246,8 @@
     },
     {
       "rule": "clippy/needless_pass_by_value",
-      "key": "6404becbe5b8fe52b9310dde4cebe589",
-      "file": "crates/tangle-lang-typescript/src/lib.rs",
+      "key": "5a95b45434409f082b08464ab24cfee7",
+      "file": "crates/tangle-lang-typescript/src/session.rs",
       "message": "this argument is passed by value, but not consumed in the function body"
     },
     {
@@ -1346,9 +1328,9 @@
     },
     {
       "rule": "clippy/redundant_closure_for_method_calls",
-      "key": "d21a390cbee0fb33dee3bc0b94cc8ce9",
+      "key": "4418dbff5b474cbb0b4734f963d67869",
       "count": 2,
-      "file": "crates/tangle-lang-typescript/src/lib.rs",
+      "file": "crates/tangle-lang-typescript/src/session.rs",
       "message": "redundant closure"
     },
     {
@@ -1393,12 +1375,6 @@
       "rule": "clippy/redundant_closure_for_method_calls",
       "key": "9975f5b13d9bd310dbf32d5caf4195df",
       "file": "crates/tangle-shape/src/copied_code.rs",
-      "message": "redundant closure"
-    },
-    {
-      "rule": "clippy/redundant_closure_for_method_calls",
-      "key": "cfcfff0f940e7fcc409815a813d813ab",
-      "file": "crates/tangle-shape/src/one_export.rs",
       "message": "redundant closure"
     },
     {
@@ -1471,9 +1447,9 @@
     },
     {
       "rule": "clippy/too_many_lines",
-      "key": "267519a59675d6b2dad8eea9a5ff3f99",
+      "key": "62d12641096de6e628ff45dd96f30c96",
       "file": "crates/tangle-core/src/exempt.rs",
-      "message": "this function has too many lines (116/100)"
+      "message": "this function has too many lines (110/100)"
     },
     {
       "rule": "clippy/too_many_lines",
@@ -1686,31 +1662,31 @@
     },
     {
       "rule": "cognitive-complexity",
-      "key": "17ac6b06a12ccc939b7f135084249e12",
-      "metric": 17.0,
-      "file": "crates/tangle-lang-typescript/src/lib.rs",
-      "message": "`TsSession::source_for` has cognitive complexity 17 (max 15): split it or flatten its branches"
-    },
-    {
-      "rule": "cognitive-complexity",
-      "key": "3f33eef0945f1d160fc669fbff75b5a8",
-      "metric": 17.0,
-      "file": "crates/tangle-lang-typescript/src/lib.rs",
-      "message": "`TsSession::new` has cognitive complexity 17 (max 15): split it or flatten its branches"
-    },
-    {
-      "rule": "cognitive-complexity",
-      "key": "f0aca48f7f92adf961e65300ffa033dc",
-      "metric": 27.0,
-      "file": "crates/tangle-lang-typescript/src/lib.rs",
-      "message": "`TsSession::workspace_resolve` has cognitive complexity 27 (max 15): split it or flatten its branches"
-    },
-    {
-      "rule": "cognitive-complexity",
       "key": "912432750f6ed753e3c2d0ddfa507e5b",
       "metric": 20.0,
       "file": "crates/tangle-lang-typescript/src/package.rs",
       "message": "`entry_targets` has cognitive complexity 20 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "413e65c159299cb08ba87ebf8ac10b0f",
+      "metric": 27.0,
+      "file": "crates/tangle-lang-typescript/src/session.rs",
+      "message": "`TsSession::workspace_resolve` has cognitive complexity 27 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "a3d74ea927412669743104cad9fbdf52",
+      "metric": 17.0,
+      "file": "crates/tangle-lang-typescript/src/session.rs",
+      "message": "`TsSession::new` has cognitive complexity 17 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "cognitive-complexity",
+      "key": "df549fa49526a399fa46b58f9cb6c235",
+      "metric": 17.0,
+      "file": "crates/tangle-lang-typescript/src/session.rs",
+      "message": "`TsSession::source_for` has cognitive complexity 17 (max 15): split it or flatten its branches"
     },
     {
       "rule": "cognitive-complexity",
@@ -1837,6 +1813,370 @@
       "metric": 16.0,
       "file": "scripts/pin-tools.py",
       "message": "`binary_in` has cognitive complexity 16 (max 15): split it or flatten its branches"
+    },
+    {
+      "rule": "file-length",
+      "key": "015652ef79c0cff2717436a83645d9e0",
+      "file": "crates/tangle-cli/src/main.rs",
+      "message": "546 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "c6f92ab506e46c0428558f10b2e7907f",
+      "file": "crates/tangle-cli/tests/cli.rs",
+      "message": "310 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "c12640b64eb58745d59137f26d80bc98",
+      "file": "crates/tangle-cli/tests/declarative.rs",
+      "message": "350 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "faf5a41b51f76b745eb159dcb96a52de",
+      "file": "crates/tangle-cli/tests/detect.rs",
+      "message": "241 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "2b2e2e6f6242cd9784c0b2af8c00c471",
+      "file": "crates/tangle-cli/tests/detect_outside.rs",
+      "message": "402 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "a694c353a35343aaebe2e93a86a7ea17",
+      "file": "crates/tangle-cli/tests/external.rs",
+      "message": "217 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "a249626a0f097409e6e84634036d5320",
+      "file": "crates/tangle-cli/tests/format.rs",
+      "message": "326 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "fcb0f8a8aac215af47bd59242c0da239",
+      "file": "crates/tangle-cli/tests/import_bans.rs",
+      "message": "286 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "3f106e97c565bfc09630c39e2b65f917",
+      "file": "crates/tangle-cli/tests/native.rs",
+      "message": "375 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "76bf7f200d67b1a129090a32e8c18387",
+      "file": "crates/tangle-cli/tests/owned.rs",
+      "message": "399 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "6bfa49f0090fea380dfa355549a55b9a",
+      "file": "crates/tangle-cli/tests/shape_and_exemptions.rs",
+      "message": "234 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "1b76efda4be702fffd5ccc0b46b141c2",
+      "file": "crates/tangle-cli/tests/strict_by_default.rs",
+      "message": "403 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "7f5508e220ecc925de8d2b8a7b0a5f67",
+      "file": "crates/tangle-cli/tests/unused.rs",
+      "message": "409 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "5b7210d95da0768ec93841c7ef71e484",
+      "file": "crates/tangle-core/src/analyze.rs",
+      "message": "425 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "4e09bfbea9411a41f1d40f365b0f629d",
+      "file": "crates/tangle-core/src/baseline.rs",
+      "message": "612 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "71233f60580c6305423afccf720f4185",
+      "file": "crates/tangle-core/src/conventions.rs",
+      "message": "227 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "b014ea09e7ecd8d53be80f33a2be1a3a",
+      "file": "crates/tangle-core/src/exempt.rs",
+      "message": "445 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "a3df65722a67d2f958d79fbf1521585f",
+      "file": "crates/tangle-declare/src/lib.rs",
+      "message": "597 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "d4beace7694f845296b9ed87a76b2f93",
+      "file": "crates/tangle-external/src/biome.rs",
+      "message": "475 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "4b6dcd728ff85c84737200b60c678115",
+      "file": "crates/tangle-external/src/catalog.rs",
+      "message": "587 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "c086479ac64f8d353685d539a2ff53b0",
+      "file": "crates/tangle-external/src/detect.rs",
+      "message": "690 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "58c687a991174be243efd52cc8c2255f",
+      "file": "crates/tangle-external/src/directives.rs",
+      "message": "261 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "a0377d4ad0838a4eb12d238f014b9291",
+      "file": "crates/tangle-external/src/format.rs",
+      "message": "387 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "c3372b2e4785887b31a8b0fb3809cf47",
+      "file": "crates/tangle-external/src/install.rs",
+      "message": "296 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "9d9568e23415d946b9a7c595c92e4daf",
+      "file": "crates/tangle-external/src/kustomize.rs",
+      "message": "455 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "025c0bb5adabeb2db2334b20372d8699",
+      "file": "crates/tangle-external/src/lib.rs",
+      "message": "711 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "d4c082bbec387905bb3415dccb2a0e2a",
+      "file": "crates/tangle-external/src/outside.rs",
+      "message": "1289 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "adee444e78abdc901e82e13515ac317a",
+      "file": "crates/tangle-external/src/owned.rs",
+      "message": "249 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "e5f79b125db61e1db81856adb6d30622",
+      "file": "crates/tangle-external/src/ruff.rs",
+      "message": "434 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "efabf418b4df217b93de601cd3993622",
+      "file": "crates/tangle-external/src/squawk.rs",
+      "message": "239 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "dc26fe7a7fe561a5c1b659fce5c3fd8b",
+      "file": "crates/tangle-external/src/sync.rs",
+      "message": "324 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "a87dfdd6a9a43c00200e98f1ff20cb06",
+      "file": "crates/tangle-external/src/tools.rs",
+      "message": "803 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "5dddbfd9905dced54619bba2c9074cbb",
+      "file": "crates/tangle-external/src/ty.rs",
+      "message": "323 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "97abf529687f9a02f2986143448d1537",
+      "file": "crates/tangle-lang-python/src/extract.rs",
+      "message": "359 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "80b19f44e8f29a3f62b981ea41344187",
+      "file": "crates/tangle-lang-python/src/lib.rs",
+      "message": "331 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "d38d0950468c132cf65d5990bc041ad0",
+      "file": "crates/tangle-lang-rust/src/lib.rs",
+      "message": "334 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "7e4bb5e7d1b11038a72452fc6ca908b0",
+      "file": "crates/tangle-lang-rust/src/parse.rs",
+      "message": "358 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "c3691289924656f99b42a4e803f580d8",
+      "file": "crates/tangle-lang-typescript/src/extract.rs",
+      "message": "1032 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "5ba8888d81f5334536248b5b81355741",
+      "file": "crates/tangle-lang-typescript/src/session.rs",
+      "message": "320 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "54f2e70adec0b1ae2930b201d9403714",
+      "file": "crates/tangle-lang-typescript/src/tsconfig.rs",
+      "message": "281 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "6154e602f01bdfdcb50c64b04db39399",
+      "file": "crates/tangle-rules/src/bans.rs",
+      "message": "392 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "f3044f1180f44eb3439ff113ca076ac3",
+      "file": "crates/tangle-rules/src/bans_tests.rs",
+      "message": "261 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "0a476f754d23e6e704d5ca3f6ef6aa5c",
+      "file": "crates/tangle-rules/src/cycles.rs",
+      "message": "314 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "78d280e3c46b2988ebd5d47b17b1c50d",
+      "file": "crates/tangle-rules/src/select.rs",
+      "message": "203 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "4411d2e955d1e93399683cf8443dd94d",
+      "file": "crates/tangle-rules/src/structure.rs",
+      "message": "259 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "46baae0aaa9204cb91623a0266dec3f5",
+      "file": "crates/tangle-rules/src/unused.rs",
+      "message": "950 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "04d8553fdb98a059f284fbd72036b6a2",
+      "file": "crates/tangle-select/src/consts.rs",
+      "message": "253 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "3320697b35df58384d0cc7048eb74985",
+      "file": "crates/tangle-select/src/doc.rs",
+      "message": "254 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "c3cccb1f4741fa89afdb9332dbd488b1",
+      "file": "crates/tangle-select/src/query.rs",
+      "message": "357 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "ac54835c44823cfb604a103cd9698649",
+      "file": "crates/tangle-select/src/selector.rs",
+      "message": "500 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "9e1a2638fdf68086b65ed38b4a7acee1",
+      "file": "crates/tangle-shape/src/cognitive/score.rs",
+      "message": "467 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "618f08173d26b68564ff413d49d76e84",
+      "file": "crates/tangle-shape/src/cognitive/tests.rs",
+      "message": "220 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "7ccadd5a575f18068c65a6dcde78d90d",
+      "file": "crates/tangle-shape/src/copied_code.rs",
+      "message": "286 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "e31170caa6541a19f6f4432fde9329f7",
+      "file": "crates/tangle-shape/src/one_export.rs",
+      "message": "340 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "60b5c6d2a9c99d15c0e3085e77aa6671",
+      "file": "crates/tangle-shape/tests/copied_code.rs",
+      "message": "340 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "file-length",
+      "key": "d263a907ed3ecb3eac399723aec1b664",
+      "file": "scripts/pin-tools.py",
+      "message": "340 lines of code, over the limit of 200: split the file"
+    },
+    {
+      "rule": "one-export",
+      "key": "59ca05c1a8194574b56fa906fe447eb6",
+      "metric": 4.0,
+      "file": "scripts/cognitive-parity/compare.py",
+      "message": "4 public top-level functions in one file (copy, sonar, tangle, main): the convention allows 1, with the file named after it; private helpers may stay, so move the others to their own files"
+    },
+    {
+      "rule": "one-export",
+      "key": "aa2778070cc0e4e419c07d7f90c331e3",
+      "metric": 11.0,
+      "file": "scripts/package.py",
+      "message": "11 public top-level functions in one file (semver, pep440, target, write_json, license_text, npm_platform, npm_root, record_hash, wheel, sums, main): the convention allows 1, with the file named after it; private helpers may stay, so move the others to their own files"
+    },
+    {
+      "rule": "one-export",
+      "key": "bbd3b707065a980bd3a0c7bcb1dd5d94",
+      "metric": 14.0,
+      "file": "scripts/pin-tools.py",
+      "message": "14 public top-level functions in one file (fetch, binary_in, upstream_sums, artifact, wheels, go_sum, toml_str, render, biome_domain_key, biome_domain_deps, biome_declared, biome_rules, checkov_requirements, main): the convention allows 1, with the file named after it; private helpers may stay, so move the others to their own files"
+    },
+    {
+      "rule": "one-export",
+      "key": "e6f7d59bf47ffa96c2f94629d13cc882",
+      "metric": 4.0,
+      "file": "scripts/set-version.py",
+      "message": "4 public top-level functions in one file (substitute, workspace_members, set_lock, main): the convention allows 1, with the file named after it; private helpers may stay, so move the others to their own files"
     },
     {
       "rule": "ruff/ANN001",

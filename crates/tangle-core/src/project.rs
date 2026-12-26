@@ -1,8 +1,8 @@
 //! Project root, file listing and configuration.
 
-use crate::config::Config;
+use crate::config::{Config, UncitedSwitch};
 use anyhow::{Context, Result};
-use globset::{Glob, GlobSet, GlobSetBuilder};
+use globset::{Glob, GlobBuilder, GlobSet, GlobSetBuilder};
 use std::path::{Path, PathBuf};
 
 /// A project being analyzed.
@@ -13,6 +13,7 @@ pub struct Project {
     config_file: Option<PathBuf>,
     files: Vec<PathBuf>,
     tests: GlobSet,
+    uncited_switches: Vec<UncitedSwitch>,
 }
 
 impl Project {
@@ -25,10 +26,11 @@ impl Project {
             Some(p) => Some(p.to_path_buf()),
             None => Some(root.join("tangle.toml")).filter(|p| p.is_file()),
         };
-        let config = match &config_file {
+        let mut config = match &config_file {
             Some(p) => Config::load(p)?,
             None => Config::default(),
         };
+        let uncited_switches = config.hold_switches(&root)?;
         let config_file = config_file.map(|p| {
             let abs = p.canonicalize().unwrap_or(p);
             abs.strip_prefix(&root).map(Path::to_path_buf).unwrap_or(abs)
@@ -48,6 +50,7 @@ impl Project {
             config_file,
             files,
             tests,
+            uncited_switches,
         })
     }
 
@@ -62,12 +65,19 @@ impl Project {
             config_file: None,
             files,
             tests,
+            uncited_switches: Vec::new(),
         })
     }
 
     /// Whether `rel` is a test file (`tests` in `tangle.toml`).
     pub fn is_test(&self, rel: &Path) -> bool {
         self.tests.is_match(rel)
+    }
+
+    /// The severities below error that cite no record, and so do not apply.
+    #[must_use]
+    pub fn uncited_switches(&self) -> &[UncitedSwitch] {
+        &self.uncited_switches
     }
 
     pub fn root(&self) -> &Path {
@@ -160,6 +170,34 @@ fn walk_files(root: &Path) -> Vec<PathBuf> {
         files.push(rel);
     }
     files
+}
+
+/// Normalize `a/./b/../c` to `a/c` without touching the filesystem.
+#[must_use]
+pub fn normalize(path: &Path) -> PathBuf {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for comp in path.components() {
+        match comp {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                out.pop();
+            }
+            other => out.push(other),
+        }
+    }
+    out
+}
+
+/// A set of globs whose `*` stays inside one directory; one that does not compile matches nothing.
+#[must_use]
+pub fn globs(patterns: impl IntoIterator<Item = String>) -> GlobSet {
+    let mut set = GlobSetBuilder::new();
+    let one = |p: &String| GlobBuilder::new(p).literal_separator(true).build().ok();
+    for glob in patterns.into_iter().filter_map(|p| one(&p)) {
+        set.add(glob);
+    }
+    set.build().unwrap_or_default()
 }
 
 pub fn build_globset(patterns: &[String]) -> Result<GlobSet> {

@@ -32,9 +32,11 @@ No section is needed to turn these on: tangle runs each language's linters on wh
 | `.rs` files and a `Cargo.toml` | clippy (`--workspace`) and rustfmt, once per Cargo workspace root: a `Cargo.toml` with `[workspace]`, a package outside every workspace, or one its workspace excludes. A package inside a workspace that neither lists nor excludes it (a test fixture) is skipped: cargo refuses to build it there |
 | `.py` / `.pyi` files | Ruff over every Python file; ty once per `pyproject.toml` project, or at the root when there is none |
 | `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` files | Biome over every such file; tsc once per `tsconfig.json` under a `package.json` that declares `typescript`. A solution-style one (`"files": []`, no `include`) gives way to the projects its `references` name (Vite's `tsconfig.app.json` and `tsconfig.node.json`) |
+| `eslint.config.{js,mjs,cjs,ts,mts,cts}` under a `package.json` that declares `eslint` | ESLint, once per config directory that has a TypeScript or JavaScript file of its own, each run leaving out the directories nested configs take |
 
-ESLint is not detected: it runs when an `[external.eslint]` section exists. Its `roots` default
-to the project root.
+ESLint's legacy `.eslintrc*` configs are not detected: ESLint 9 dropped them. With an
+`[external.eslint]` section, detection steps aside and ESLint runs at the section's `roots`, or at
+the project root when it names none.
 
 A section supplies facts, and `roots` (`projects` for tsc) replaces what detection chose. A
 section without `roots` for a language the repository does not have runs nothing.
@@ -72,7 +74,7 @@ format = { indent-style = "space", line-width = 120 }
 skip = ["Text", "Paragraph"]
 
 [external.eslint]
-roots = [".", { dir = "packages/frontend", paths = ["src"], warnings = true }]
+roots = [".", { dir = "packages/frontend", paths = ["src"], warnings = false }]
 [external.tsc]
 projects = ["packages/api/tsconfig.json", "packages/api/tsconfig.test.json"]
 [external.rustfmt.style]
@@ -220,14 +222,18 @@ A missing install, or a version the lockfile does not record, is a run error tha
 install command. So is a run that evaluated nothing, or one that exited outside the tool's
 documented codes.
 
+A detected ESLint is the exception: a config that does not load, or that matches no file, is one
+`eslint/not-evaluated` finding on the config, and the rest of the run goes on. With an
+`[external.eslint]` section it ends the run. Not installed always ends it.
+
 ## Findings
 
 A finding's id is `<tool>/<check>`: `eslint/no-console`, `tsc/TS2322`, `ruff/F401`,
 `biome/lint/suspicious/noDoubleEquals`. It takes exemptions and baseline entries like any
 other.
 
-For ESLint, only errors are findings unless `warnings = true`, which mirrors
-`--max-warnings 0`.
+ESLint's warnings are findings too, as under `--max-warnings 0`. `warnings = false` on a root lets
+them pass.
 
 A linter's own suppression comments (`eslint-disable`, `noqa`, `#[allow]` and the rest) are
 held to tangle's citation rule. See [Exemptions](../exemptions.md#native-directives).

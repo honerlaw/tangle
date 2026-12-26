@@ -17,7 +17,8 @@ use rayon::prelude::*;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use tangle_core::{
-    Binding, FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Project, Resolution,
+    Binding, Conventions, FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Outside,
+    Project, Resolution,
 };
 
 pub struct RustLanguage;
@@ -347,7 +348,7 @@ fn child_file(project: &Project, file: &Path, is_mod_rs: bool, decl: &ModDecl) -
     };
     candidates
         .into_iter()
-        .map(|c| cargo::normalize(&c))
+        .map(|c| tangle_core::project::normalize(&c))
         .find(|c| project.contains(c))
 }
 
@@ -362,8 +363,11 @@ impl LanguageSession for RustSession {
 
     /// Every module is in some target's `mod` tree, so cargo compiles it: a `.rs` file outside
     /// every tree is never a module at all.
-    fn entries(&self, _project: &Project) -> Vec<LocalId> {
-        (0..self.modules.len()).collect()
+    fn entries(&self, _project: &Project, _conventions: &Conventions) -> Outside {
+        Outside {
+            entries: (0..self.modules.len()).collect(),
+            packages: Vec::new(),
+        }
     }
 
     fn resolve(&self, from: LocalId, import: &Import) -> Resolution {

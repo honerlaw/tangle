@@ -4,8 +4,10 @@
 //! A file is used when some entry reaches it over imports of any kind. Entries are what runs
 //! a file from outside the graph: tests, package entry points and the files `scripts` name,
 //! every module of a Rust crate's `mod` tree, Python `__main__.py`, `conftest.py`,
-//! `[project.scripts]` targets and scripts with a `__main__` guard, declaration files, and the
-//! globs configured as `entries`. Dependencies are read from manifests and the committed
+//! `[project.scripts]` targets and scripts with a `__main__` guard, declaration files, what a
+//! tool or a framework runs by convention (`tangle_core::conventions`), what a Dockerfile, a
+//! workflow or an unparsed importer (`.html`, `.vue`) names, and the globs configured as
+//! `entries`. Work records under `.minerva/` are neither reported nor a use of anything. Dependencies are read from manifests and the committed
 //! lockfile (for peer dependencies): `node_modules` is never read, so a project gives the same
 //! answer installed or not.
 
@@ -14,6 +16,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 use std::path::{Path, PathBuf};
+use tangle_core::conventions::is_record;
 use tangle_core::project::build_globset;
 use tangle_core::{
     EdgeKind, Finding, Graph, ModuleId, Rule, RuleContext, RuleInfo, Severity, Site, Span, Workspace, fingerprint,
@@ -136,11 +139,10 @@ impl Rule for Unused {
     }
 
     fn check(&self, ws: &Workspace<'_>, ctx: &RuleContext<'_>) -> anyhow::Result<Vec<Finding>> {
-        let on = |info: &RuleInfo| ctx.config.rules.get(info.id).and_then(|_| ctx.severity(info));
-        let file = on(&UNUSED_FILE);
-        let export = on(&UNUSED_EXPORT);
-        let unused_dep = on(&UNUSED_DEPENDENCY);
-        let undeclared = on(&UNDECLARED_DEPENDENCY);
+        let file = ctx.severity(&UNUSED_FILE);
+        let export = ctx.severity(&UNUSED_EXPORT);
+        let unused_dep = ctx.severity(&UNUSED_DEPENDENCY);
+        let undeclared = ctx.severity(&UNDECLARED_DEPENDENCY);
         if file.is_none() && export.is_none() && unused_dep.is_none() && undeclared.is_none() {
             return Ok(Vec::new());
         }
@@ -155,7 +157,7 @@ impl Rule for Unused {
         let entry: Vec<bool> = graph
             .modules
             .iter()
-            .map(|m| m.entry || m.test || configured.is_match(&m.path))
+            .map(|m| !is_record(&m.path) && (m.entry || m.test || configured.is_match(&m.path)))
             .collect();
         let reached = reach(graph, &entry);
 
@@ -183,20 +185,22 @@ impl Rule for Unused {
 /// module inside it is imported, so it is reached with them.
 fn reach(graph: &Graph, entry: &[bool]) -> Vec<bool> {
     let adj = adjacency(graph);
-    let inits: Vec<(ModuleId, PathBuf)> = graph
+    let inits: HashMap<&Path, ModuleId> = graph
         .modules
         .iter()
         .filter(|m| m.language == "python" && m.path.file_name().is_some_and(|n| n == "__init__.py"))
-        .map(|m| (m.id, m.path.parent().map(Path::to_path_buf).unwrap_or_default()))
+        .map(|m| (m.path.parent().unwrap_or(Path::new("")), m.id))
         .collect();
     let mut seen = entry.to_vec();
     let mut queue: VecDeque<ModuleId> = (0..seen.len()).filter(|&m| seen[m]).collect();
-    while !queue.is_empty() {
-        flood(&adj, &mut seen, &mut queue);
-        for (init, dir) in &inits {
-            if !seen[*init] && python_package_reached(graph, &seen, dir) {
-                seen[*init] = true;
-                queue.push_back(*init);
+    while let Some(m) = queue.pop_front() {
+        let module = &graph.modules[m];
+        let packages = module.path.ancestors().skip(1).filter(|_| module.language == "python");
+        let run = packages.filter_map(|d| inits.get(d).copied());
+        for to in adj[m].iter().copied().chain(run) {
+            if !seen[to] {
+                seen[to] = true;
+                queue.push_back(to);
             }
         }
     }
@@ -219,29 +223,11 @@ fn adjacency(graph: &Graph) -> Vec<Vec<ModuleId>> {
     adj
 }
 
-fn flood(adj: &[Vec<ModuleId>], seen: &mut [bool], queue: &mut VecDeque<ModuleId>) {
-    while let Some(m) = queue.pop_front() {
-        for &to in &adj[m] {
-            if !seen[to] {
-                seen[to] = true;
-                queue.push_back(to);
-            }
-        }
-    }
-}
-
-fn python_package_reached(graph: &Graph, seen: &[bool], dir: &Path) -> bool {
-    graph
-        .modules
-        .iter()
-        .any(|m| seen[m.id] && m.language == "python" && m.path.starts_with(dir))
-}
-
 fn unused_files(ws: &Workspace<'_>, graph: &Graph, reached: &[bool], severity: Severity) -> Vec<Finding> {
     let mut out: Vec<Finding> = graph
         .modules
         .iter()
-        .filter(|m| !reached[m.id] && m.language != "rust")
+        .filter(|m| !reached[m.id] && m.language != "rust" && !is_record(&m.path))
         .map(|m| {
             finding(
                 &UNUSED_FILE,
@@ -279,11 +265,21 @@ fn rust_orphans(ws: &Workspace<'_>, graph: &Graph, severity: Severity) -> Vec<Fi
             Some((dir, dir.join(build)))
         })
         .collect();
-    ws.files()
+    let mut orphans: Vec<&PathBuf> = ws
+        .files()
         .iter()
         .filter(|f| f.extension().is_some_and(|e| e == "rs") && !modules.contains(f.as_path()))
         .filter(|f| packages.iter().any(|(dir, _)| f.starts_with(dir)))
         .filter(|f| !packages.iter().any(|(_, build)| build == *f))
+        // A test's fixture (`tests/ui/*.rs`) is compiled by the test that reads it.
+        .filter(|f| !ws.project().is_test(f) && !is_record(f))
+        .collect();
+    if !orphans.is_empty() {
+        let included = included(ws, &modules);
+        orphans.retain(|f| !included.contains(*f));
+    }
+    orphans
+        .into_iter()
         .map(|f| {
             finding(
                 &UNUSED_FILE,
@@ -300,6 +296,43 @@ fn rust_orphans(ws: &Workspace<'_>, graph: &Graph, severity: Severity) -> Vec<Fi
             )
         })
         .collect()
+}
+
+/// The files Rust modules paste in with `include!("x.rs")`, and what those include and declare.
+fn included(ws: &Workspace<'_>, modules: &BTreeSet<&Path>) -> BTreeSet<PathBuf> {
+    let mut out = BTreeSet::new();
+    let mut todo: Vec<(PathBuf, bool)> = modules
+        .iter()
+        .filter(|m| m.extension().is_some_and(|e| e == "rs"))
+        .map(|m| (m.to_path_buf(), false))
+        .collect();
+    while let Some((file, pasted)) = todo.pop() {
+        let Ok(text) = ws.project().read(&file) else { continue };
+        let dir = file.parent().unwrap_or(Path::new(""));
+        let mut named: Vec<PathBuf> = text
+            .split("include!(")
+            .skip(1)
+            .filter_map(|rest| rest.trim_start().strip_prefix('"')?.split('"').next())
+            .map(|path| tangle_core::project::normalize(&dir.join(path)))
+            .collect();
+        // A module's own `mod` tree is known; a pasted file's is not.
+        if pasted {
+            for name in text.lines().filter_map(declared_module) {
+                named.extend([dir.join(format!("{name}.rs")), dir.join(name).join("mod.rs")]);
+            }
+        }
+        todo.extend(named.into_iter().filter(|p| out.insert(p.clone())).map(|p| (p, true)));
+    }
+    out
+}
+
+/// `x` in a line `mod x;`, whatever its visibility.
+fn declared_module(line: &str) -> Option<&str> {
+    let line = line.split("//").next()?.trim();
+    let (before, name) = line.strip_suffix(';')?.rsplit_once("mod ")?;
+    // After an attribute on the line (`#[cfg(unix)] mod x;`).
+    let before = before.rsplit(']').next()?.trim();
+    (before.is_empty() || before.starts_with("pub")).then_some(name.trim())
 }
 
 /// The module a React Native platform variant stands in for (`x.web.tsx` → `x.tsx`).
@@ -369,7 +402,7 @@ fn unused_exports(graph: &Graph, entry: &[bool], reached: &[bool], severity: Sev
     let mut out = Vec::new();
     for m in &graph.modules {
         // An entry's exports are its public API; an unreached file is reported whole.
-        if entry[m.id] || !reached[m.id] {
+        if entry[m.id] || !reached[m.id] || is_record(&m.path) {
             continue;
         }
         // A platform variant's exports are imported through its base module's.
@@ -420,6 +453,11 @@ struct Manifest {
     types: BTreeSet<String>,
     /// tsconfig `compilerOptions.jsxImportSource`, when set.
     jsx_source: Option<String>,
+    /// Tools whose own config file is in the directory: `eslint` for `eslint.config.js` or
+    /// `.eslintrc.json`, `typescript` for `tsconfig.json`.
+    tools: BTreeSet<String>,
+    /// A script-language tool config is in the directory: Node runs it.
+    runs_in_node: bool,
 }
 
 impl Npm {
@@ -497,6 +535,13 @@ impl Npm {
             // What the package imports from the root's declarations needs its peers too.
             live.extend(used.into_iter().flatten().cloned());
             self.add_peers(dir, &mut live);
+            // The types of a package in use, whatever uses it (`react-dom` as Next's peer).
+            let described = manifest.declared.keys().filter(|d| {
+                let target = d.strip_prefix("@types/").map(typed_package);
+                target.is_some_and(|p| live.contains(&p)) || (d.as_str() == "@types/node" && manifest.runs_in_node)
+            });
+            let described: Vec<String> = described.cloned().collect();
+            live.extend(described);
             lives.insert(dir.as_path(), live);
         }
         self.lend_to_root(&mut lives);
@@ -534,6 +579,9 @@ impl Npm {
         let ts = |id: ModuleId| reached[id] && graph.modules[id].language == "typescript";
         for x in graph.external_imports.iter().filter(|x| ts(x.from)) {
             self.credit(&mut used, &graph.modules[x.from].path, &x.package);
+        }
+        for (file, package) in &graph.outside_packages {
+            self.credit(&mut used, file, package);
         }
         // JSX compiles to imports of the JSX runtime: `react`'s unless a tsconfig names another.
         for m in graph.modules.iter().filter(|m| reached[m.id]) {
@@ -632,6 +680,8 @@ impl Npm {
             let m = &graph.modules[x.from];
             if m.language != "typescript"
                 || !x.resolved
+                || is_record(&m.path)
+                || !is_package_name(&x.package)
                 || is_builtin(&x.specifier, &x.package)
                 || x.specifier.starts_with(['.', '/', '#'])
             {
@@ -691,6 +741,8 @@ impl Manifest {
             config_strings: BTreeSet::new(),
             types: BTreeSet::new(),
             jsx_source: None,
+            tools: BTreeSet::new(),
+            runs_in_node: false,
         };
         let own =
             manifest.value.as_object().into_iter().flatten().filter(|(k, _)| {
@@ -699,11 +751,17 @@ impl Manifest {
         for (_, v) in own {
             strings(v, &mut manifest.config_strings);
         }
+        let beside: Vec<&PathBuf> = files
+            .iter()
+            .filter(|c| c.parent().unwrap_or(Path::new("")) == dir)
+            .collect();
+        for file in &beside {
+            manifest.note_config(file);
+        }
         // The package directory's own JSON config files.
-        let configs = files.iter().filter(|c| {
-            c.parent().unwrap_or(Path::new("")) == dir
-                && c.file_name()
-                    .is_some_and(|n| !LOCKFILES.contains(&n.to_str().unwrap_or("")) && n != "package.json")
+        let configs = beside.into_iter().filter(|c| {
+            c.file_name()
+                .is_some_and(|n| !LOCKFILES.contains(&n.to_str().unwrap_or("")) && n != "package.json")
                 && c.extension().is_some_and(|e| e == "json")
         });
         for c in configs {
@@ -712,6 +770,19 @@ impl Manifest {
             }
         }
         Some((dir, manifest))
+    }
+
+    /// Note the tool a file beside the manifest configures.
+    fn note_config(&mut self, file: &Path) {
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let config = name.split_once(".config.");
+        let rc = name
+            .strip_prefix('.')
+            .and_then(|n| n.split('.').next()?.strip_suffix("rc"));
+        self.runs_in_node |= config.is_some_and(|(_, ext)| !ext.contains("json"));
+        let typescript = name.starts_with("tsconfig").then_some("typescript");
+        let tool = config.map(|(tool, _)| tool).or(rc).or(typescript);
+        self.tools.extend(tool.map(str::to_string));
     }
 
     fn read_config(&mut self, v: &Value) {
@@ -726,11 +797,18 @@ impl Manifest {
         }
     }
 
-    /// A config string names `dep` or a path inside it.
+    /// A config string names `dep` or a path inside it, or `package.json` configures it in a field
+    /// of its name (`"lint-staged": { … }`), or its own config file is there.
     fn configured(&self, dep: &str) -> bool {
-        self.config_strings
-            .iter()
-            .any(|s| s == dep || s.strip_prefix(dep).is_some_and(|r| r.starts_with('/')))
+        let field = !matches!(dep, "name" | "version" | "scripts") && !SECTIONS.contains(&dep);
+        self.tools.contains(dep)
+            || (field && self.value.get(dep).is_some())
+            || self
+                .config_strings
+                .iter()
+                // `./node_modules/x/font.ttf` names `x`.
+                .map(|s| s.rsplit_once("node_modules/").map_or(s.as_str(), |(_, rest)| rest))
+                .any(|s| s == dep || s.strip_prefix(dep).is_some_and(|r| r.starts_with('/')))
     }
 
     fn unused_finding(&self, dep: &str, section: &str, severity: Severity) -> Finding {
@@ -917,11 +995,15 @@ fn types_used(dep: &str, manifest: &Manifest, imported: &dyn Fn(&str) -> bool, b
     let Some(target) = dep.strip_prefix("@types/") else {
         return false;
     };
-    let package = match target.split_once("__") {
+    imported(&typed_package(target)) || manifest.types.contains(target) || (target == "node" && builtins)
+}
+
+/// The package `@types/<target>` describes (`scope__x` → `@scope/x`).
+fn typed_package(target: &str) -> String {
+    match target.split_once("__") {
         Some((scope, name)) => format!("@{scope}/{name}"),
         None => target.to_string(),
-    };
-    imported(&package) || manifest.types.contains(target) || (target == "node" && builtins)
+    }
 }
 
 /// The `@types` package for `name` (`@scope/x` → `@types/scope__x`).
@@ -934,6 +1016,12 @@ fn types_package(name: &str) -> String {
 
 fn is_builtin(specifier: &str, package: &str) -> bool {
     specifier.starts_with("node:") || NODE_BUILTINS.contains(&package)
+}
+
+/// Whether npm could hold `name`: not a framework's or a runtime's own module (`$app`,
+/// `astro:content`, `cloudflare:workers`) or an alias (`~`, `@/x`).
+fn is_package_name(name: &str) -> bool {
+    !name.contains(':') && !name.starts_with(['$', '~']) && !name.starts_with("@/")
 }
 
 fn in_node_modules(f: &Path) -> bool {

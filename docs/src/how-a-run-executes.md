@@ -37,8 +37,8 @@ can still read a file that `exclude` drops.
 - [Language detection](linters/native.md#detection) is applied here, for native and
   [outside](linters/outside.md#detection) linters: one that detection finds something to lint
   for is added even when no section names it, unless its
-  section switches it off with `enabled = false` and a cited reason. ESLint is never detected:
-  it is added only when `[external.eslint]` exists. `kubeconform` and `squawk` need a fact, so
+  section switches it off with `enabled = false` and a cited reason. ESLint is
+  detected from its flat configs where a `package.json` declares it. `kubeconform` and `squawk` need a fact, so
   they too are added only by their section.
 
 ### 3. Apply `--only`
@@ -87,7 +87,7 @@ Three things to know about this step:
 - **The linters' jobs run in one pool**, `--jobs` wide, largest first. While the jobs are
   planned, a catalog tool that is not yet in tangle's cache is fetched and verified against the
   catalog before it runs. See [Outside linters](linters/outside.md).
-- **A detected outside linter that fails on its input is a finding**, `<tool>/not-evaluated`,
+- **A detected outside linter, or a detected ESLint, that fails on its input is a finding**, `<tool>/not-evaluated`,
   and a detected kustomization that does not build is a `kustomize/build` finding; the other
   linters still run. With a section for the tool, the same failure ends the run.
 - **Some config mistakes are found only now**, when the rule, check or tool that reads the
@@ -107,6 +107,8 @@ rule id.
   entries. A finding with a valid exemption is removed and counted.
 - An exemption that falls short of the citation rule becomes a `suppression-uncited` finding
   and exempts nothing. One that exempts nothing becomes a `suppression-unused` finding.
+- A `severity` below `error` that cites no record is a `suppression-uncited` finding too, whatever
+  `--only` selects, and the rule ran at `error`.
 - An `[[exemptions]]` entry that names an unknown rule, or whose `path` is not a valid glob, is
   an error here, whatever `--only` selects.
 

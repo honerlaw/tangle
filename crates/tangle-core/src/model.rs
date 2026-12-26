@@ -179,6 +179,10 @@ pub struct Graph {
     pub external_imports: Vec<ExternalImport>,
     /// Imports that could not be resolved.
     pub unresolved: Vec<Diagnostic>,
+    /// Packages named by a file that is not a module (a tool config's string, a `.vue` import),
+    /// with that file. Internal to tangle, like `Module::entry`.
+    #[serde(skip)]
+    pub outside_packages: Vec<(PathBuf, String)>,
 }
 
 impl Graph {

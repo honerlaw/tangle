@@ -48,6 +48,10 @@ printf "import { a } from './a';\nexport const b = () => a;\n" > "${sample}/web/
 : > "${sample}/py/pkg/__init__.py"
 printf 'from .y import Y\nX = 1\n' > "${sample}/py/pkg/x.py"
 printf 'from .x import X\nY = X\n' > "${sample}/py/pkg/y.py"
+# Something runs each cycle, so the rules on by default have only the cycles to report.
+printf '{"name": "web"}\n' > "${sample}/web/package.json"
+printf "import { a } from './a';\na();\n" > "${sample}/web/index.ts"
+printf 'from .x import X\nprint(X)\n' > "${sample}/py/pkg/__main__.py"
 cat > "${sample}/.qlty/qlty.toml" <<TOML
 config_version = "0"
 

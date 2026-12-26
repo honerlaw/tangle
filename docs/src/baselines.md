@@ -78,7 +78,7 @@ run are neither accepted nor reported stale.
 
 ## What a run could not check
 
-When a detected outside linter cannot evaluate its input (a `<tool>/not-evaluated` or
+When a detected outside linter, or a detected ESLint, cannot evaluate its input (a `<tool>/not-evaluated` or
 `kustomize/build` finding), that linter's entries are neither stale nor dropped by `--lower`.
 `tangle baseline` writes nothing and exits `2` until the finding is fixed or exempted. While it is
 exempted, `tangle baseline` accepts new findings of that linter but never lowers its entries, and

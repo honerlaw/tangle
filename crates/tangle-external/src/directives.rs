@@ -248,7 +248,7 @@ pub fn uncited(
             .trim_end_matches("-->")
             .trim_end();
         let reason = rest.find("permanent:").map(|at| rest[at + "permanent:".len()..].trim());
-        let Some(problem) = exempt::reason_problem(reason, root, records) else {
+        let Some(problem) = tangle_core::reason::problem(reason, root, records) else {
             continue;
         };
         let shown: String = rest.chars().take(60).collect();

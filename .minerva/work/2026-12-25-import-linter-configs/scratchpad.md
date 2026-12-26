@@ -30,6 +30,8 @@
 - [solo] review triage, round 9: 8 findings, all FIX; none about exemptions
 - [reviewed — accepted] completion verification, round 10: Verifier met 10 of 10 (CI not run); its observation on Ruff's `src` (called already so for directories tangle does not look in) is fixed (tier: reviewer floor)
 - [solo] review triage, round 10: 6 findings, all FIX, two of them wrong values; nested `.editorconfig`s now count setting by setting, as Prettier merges them, and the comparison with Prettier generates them. The code changed, so verification and review run again
+- [reviewed — revise] completion verification, round 11: criterion 6 not met; a nested `.editorconfig` that only repeats the root's settings (or Prettier's default) erased them, a regression of round 10's fix (tier: reviewer floor)
+- [solo] review triage, round 11: 5 findings, all FIX, with the same cause: options were compared by name. Each script's style now comes from the root and nested keys merged, and is compared by value. Scripts under a nested `root = true` now count in the vote, as the docs say; a test that expected otherwise was changed
 
 ## Work notes
 

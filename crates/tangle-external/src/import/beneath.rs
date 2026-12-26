@@ -8,6 +8,7 @@
 use super::chain::Layer;
 use super::ctx::Repo;
 use super::editorconfig;
+use super::effect::Style;
 use super::found::{Found, What, not_carried};
 use super::home::{Home, beneath_it, configured, home};
 use super::keys::Reader;
@@ -15,7 +16,6 @@ use super::kinds::{Chain, KINDS, Sources};
 use super::voters::Governed;
 use super::{biome, load, named, prettier, voters};
 use serde_json::Value;
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 const UNREAD: &str = "Prettier's config was not read and may say otherwise: write its style to [external.biome.format]";
@@ -159,8 +159,8 @@ fn documents(repo: &Repo<'_>, chain: &Chain) -> Vec<Value> {
     read.collect()
 }
 
-/// The root one as a layer, if there is one, and the options nested ones set for most scripts.
-fn editorconfig(repo: &Repo<'_>, of: &Governed<'_>, config: &[Found]) -> (Option<Layer>, BTreeSet<&'static str>) {
+/// The root one as a layer, if there is one, and the style nested ones give most scripts.
+fn editorconfig(repo: &Repo<'_>, of: &Governed<'_>, config: &[Found]) -> (Option<Layer>, Style) {
     let rel = Path::new(".editorconfig");
     let text = repo
         .files

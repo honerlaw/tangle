@@ -92,11 +92,15 @@ fn a_key_that_changes_no_style_changes_no_vote() {
 }
 
 #[test]
-fn scripts_another_editorconfig_is_nearer_to_have_no_say() {
+fn scripts_another_editorconfig_is_nearer_to_count_with_its_style() {
     let text = "[*]\nindent_size = 4\n[packages/**]\nindent_size = 2\n";
     let nested = [("packages/a/.editorconfig", "root = true\n[*]\nindent_size = 8\n")];
     let plan = beside("nearer", text, &nested, &["a.ts", "packages/a/b.ts", "packages/a/c.ts"]);
-    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("4"));
+    assert_eq!(
+        fact(&plan, "format.indent-width"),
+        None,
+        "8 is what most have, and 4 is not"
+    );
 }
 
 #[test]

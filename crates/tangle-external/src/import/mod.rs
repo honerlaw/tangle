@@ -18,6 +18,7 @@ mod chain;
 mod ctx;
 mod decide;
 mod editorconfig;
+mod effect;
 mod found;
 mod home;
 mod keys;

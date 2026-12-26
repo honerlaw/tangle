@@ -3,11 +3,11 @@
 
 use super::ctx::Repo;
 use super::keys::{self, Reader};
+use super::sections::Section;
 use super::{load, named};
 use crate::biome::EXTENSIONS;
 use globset::GlobBuilder;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
-use std::collections::BTreeSet;
 use std::path::Path;
 
 /// The files one config speaks for.
@@ -20,13 +20,13 @@ pub struct Governed<'a> {
     pub others: Vec<String>,
 }
 
-/// A script, and what nested `.editorconfig`s make of the root one for it. Prettier merges them
-/// setting by setting; Biome reads only the root one.
+/// A script, and what the nested `.editorconfig`s say of it. Prettier merges them over the root
+/// one key by key; Biome reads only that.
 #[derive(Debug, Clone)]
 pub struct Script<'a> {
     pub path: &'a Path,
-    /// The formatter options a nested one sets.
-    pub nested: BTreeSet<&'static str>,
+    /// Keys and values, the nearest last.
+    pub nested: Vec<(String, String)>,
     /// Whether one of them says `root = true`, so that nothing of the root one is left.
     pub cut: bool,
 }
@@ -35,46 +35,58 @@ impl Default for Script<'_> {
     fn default() -> Self {
         Self {
             path: Path::new("a.ts"),
-            nested: BTreeSet::new(),
+            nested: Vec::new(),
             cut: false,
         }
     }
 }
 
-impl Script<'_> {
-    /// Whether what the root one says of an option is not this script's.
-    pub fn hides(&self, option: &str) -> bool {
-        self.cut || self.nested.contains(option)
-    }
+/// An `.editorconfig` beneath the root.
+struct Nested<'a> {
+    dir: &'a Path,
+    sections: Vec<Section>,
+    root: bool,
 }
 
-/// The scripts whose style a config and the root `.editorconfig` give; where another config or
-/// a nested `root = true` gives that of all, those.
+/// The scripts whose style a config and the root `.editorconfig` give; where other configs give
+/// that of all, those.
 pub fn scripts<'a>(repo: &'a Repo<'_>, of: &Governed<'_>) -> Vec<Script<'a>> {
-    let configs = repo
-        .files
-        .iter()
-        .filter(|f| f.ends_with(".editorconfig") && of.reader != Reader::Biome);
-    let nested: Vec<(&Path, String)> = configs
-        .filter_map(|f| Some((f.parent()?, load::read(repo.root, f).ok()?)))
-        .filter(|(dir, _)| !dir.as_os_str().is_empty())
-        .collect();
+    let nested = nested(repo, of.reader);
     let script = |path: &'a Path| {
         let mut out = Script {
             path,
             ..Script::default()
         };
-        for (dir, text) in &nested {
-            if let Ok(below) = path.strip_prefix(dir) {
-                out.nested.extend(keys::set_for(text, below, of.reader));
-                out.cut |= keys::is_root(text, of.reader);
+        for n in &nested {
+            let Ok(below) = path.strip_prefix(n.dir) else { continue };
+            if n.root {
+                out.nested.clear();
+                out.cut = true;
             }
+            let pairs = n.sections.iter().filter(|s| s.names(below)).flat_map(|s| &s.pairs);
+            out.nested
+                .extend(pairs.filter(|(k, _)| keys::option(k, of.reader).is_some()).cloned());
         }
         out
     };
     let all: Vec<Script<'a>> = formatted(repo, of).into_iter().map(script).collect();
-    let own = some_or_all(all, |s| !of.others.iter().any(|d| s.path.starts_with(d)));
-    some_or_all(own, |s| !s.cut)
+    some_or_all(all, |s| !of.others.iter().any(|d| s.path.starts_with(d)))
+}
+
+/// Those a formatter can parse, the nearest to the root first.
+fn nested<'a>(repo: &'a Repo<'_>, reader: Reader) -> Vec<Nested<'a>> {
+    let there = |f: &&&Path| f.ends_with(".editorconfig") && f.components().count() > 1 && reader != Reader::Biome;
+    let read = |f: &&'a Path| {
+        let text = load::read(repo.root, f).ok()?;
+        Some(Nested {
+            dir: f.parent()?,
+            sections: keys::parse(&text, reader)?,
+            root: keys::is_root(&text),
+        })
+    };
+    let mut out: Vec<Nested<'a>> = repo.files.iter().filter(there).filter_map(read).collect();
+    out.sort_by_key(|n| n.dir.components().count());
+    out
 }
 
 fn some_or_all<'a>(all: Vec<Script<'a>>, keep: impl Fn(&Script<'a>) -> bool) -> Vec<Script<'a>> {

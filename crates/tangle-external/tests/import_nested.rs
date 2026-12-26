@@ -56,7 +56,7 @@ fn what_a_nested_editorconfig_leaves_out_is_the_roots() {
     assert_eq!(fact(&plan, "format.indent-width"), None);
     let rows = outcomes(&plan, ".editorconfig", "*.indent_size");
     assert!(
-        matches!(rows.as_slice(), [Outcome::AlreadySo(w)] if w.contains("nested")),
+        matches!(rows.as_slice(), [Outcome::NotCarried(w)] if w.contains("nested")),
         "{rows:?}"
     );
     // A root of its own leaves nothing, and Prettier's default stands for what it does not say.
@@ -106,4 +106,86 @@ fn of_several_nested_configs_the_one_most_scripts_have_is_the_style() {
         1,
         "named, though not in use"
     );
+}
+
+#[test]
+fn a_nested_editorconfig_that_says_the_same_changes_nothing() {
+    let same = "[*]\nindent_style = space\nindent_size = 4\n";
+    let files = [THREE, ("web/.editorconfig", same), ("web/a.ts", "")];
+    let plan = planned("same-default", &files);
+    assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"space\""));
+    for (nested, cut) in [(same.to_string(), "same"), (format!("root = true\n{same}"), "same-cut")] {
+        let files = [
+            THREE,
+            (".editorconfig", same),
+            ("web/.editorconfig", &nested),
+            ("web/a.ts", ""),
+        ];
+        let plan = planned(cut, &files);
+        assert_eq!(
+            fact(&plan, "format.indent-style").as_deref(),
+            Some("\"space\""),
+            "{cut}"
+        );
+        assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("4"), "{cut}");
+    }
+}
+
+#[test]
+fn what_prettiers_config_says_outweighs_a_nested_editorconfig() {
+    let files = [
+        THREE,
+        (".prettierrc", "{\"useTabs\": true, \"tabWidth\": 4}"),
+        (".editorconfig", "[*]\nindent_size = 2\n"),
+        ("web/.editorconfig", "[*]\nindent_style = space\nindent_size = 8\n"),
+        ("web/a.ts", ""),
+    ];
+    let plan = planned("outweighs", &files);
+    assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"tab\""));
+    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("4"));
+    let kept = |source, key| matches!(outcomes(&plan, source, key).as_slice(), [Outcome::Kept(_)]);
+    assert!(kept(".editorconfig", "*.indent_size"));
+    let advice = plan
+        .rows
+        .iter()
+        .filter(|r| format!("{:?}", r.outcome).contains("say otherwise"));
+    assert_eq!(advice.count(), 0, "{:?}", plan.rows);
+}
+
+#[test]
+fn scripts_under_a_nested_root_count_too() {
+    let files = [
+        THREE,
+        (".editorconfig", "[*]\nindent_style = space\nindent_size = 2\n"),
+        (
+            "web/.editorconfig",
+            "root = true\n[*]\nindent_style = tab\nindent_size = 4\n",
+        ),
+        ("web/a.ts", ""),
+        ("web/b.ts", ""),
+        ("scripts/c.js", ""),
+    ];
+    assert_eq!(planned("most-cut", &files).facts, []);
+}
+
+#[test]
+fn nested_keys_are_merged_before_they_are_weighed() {
+    let files = |nested| {
+        [
+            THREE,
+            (".editorconfig", "[*]\nindent_style = space\nindent_size = 4\n"),
+            ("web/.editorconfig", nested),
+            ("web/src/.editorconfig", "[*]\nmax_line_length = 90\n"),
+            ("web/src/a.ts", ""),
+        ]
+    };
+    // For spaces `indent_size` says how wide, and it is still the root's.
+    let plan = planned("keys", &files("[*]\ntab_width = 8\n"));
+    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("4"));
+    // Another key that comes to the same.
+    let plan = planned("keys-cut", &files("root = true\n[*]\ntab_width = 4\n"));
+    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("4"));
+    // For tabs `tab_width` does.
+    let plan = planned("keys-tab", &files("[*]\nindent_style = tab\ntab_width = 8\n"));
+    assert_eq!(plan.facts, []);
 }

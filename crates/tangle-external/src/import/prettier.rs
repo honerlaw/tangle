@@ -1,11 +1,11 @@
 //! Prettier's options as Biome's: Biome formats JavaScript and TypeScript in its place.
 
 use super::ctx::Ctx;
+use super::effect::Style;
 use super::found::{Found, What, already, not_carried};
 use super::version::Version;
 use super::walk::walk;
 use serde_json::{Value, json};
-use std::collections::BTreeSet;
 
 const OWN_ENDINGS: &str = "Biome gives every file the same line endings, `lf` unless `line-ending` says otherwise";
 const FORMAT_ONLY: &str = "Biome's formatter has no such option";
@@ -76,12 +76,15 @@ pub fn says_endings(found: &Found) -> bool {
     found.key.last().or(found.item.as_ref()).is_some_and(|k| of(k))
 }
 
-/// A default is not the style where nested `.editorconfig`s set the option for most scripts.
-pub fn unless_nested(defaults: &mut [Found], nested: &BTreeSet<&'static str>) {
+/// A default is not the style where nested `.editorconfig`s give most scripts another.
+pub fn unless_nested(defaults: &mut [Found], nested: &Style) {
     let why = "nested `.editorconfig`s say otherwise for most scripts: write their style to [external.biome.format]";
     for f in defaults {
-        let sets = matches!(&f.what, What::Fact { at, .. } if at.last().is_some_and(|k| nested.contains(k.as_str())));
-        if sets || (says_endings(f) && nested.contains("line-ending")) {
+        let other = match &f.what {
+            What::Fact { at, value, .. } => at.last().and_then(|o| nested.get(o)).is_some_and(|v| v != value),
+            _ => says_endings(f) && nested.contains_key("line-ending"),
+        };
+        if other {
             f.what = not_carried(why);
         }
     }

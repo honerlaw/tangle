@@ -29,9 +29,10 @@ impl Section {
     }
 }
 
-/// The sections as Biome reads them: as Prettier 3 does, but a name with a slash first is of none.
+/// The sections as Biome reads them: as Prettier 3 does, but a name with a slash first is of none,
+/// and a section named twice is two.
 pub fn biome(text: &str) -> Option<Vec<Section>> {
-    let mut out = strict(text)?;
+    let mut out = parsed(text, false)?;
     for s in out.iter_mut().filter(|s| s.name.starts_with('/')) {
         s.globs = Some(Vec::new());
     }
@@ -41,12 +42,17 @@ pub fn biome(text: &str) -> Option<Vec<Section>> {
 /// The sections as Prettier 3 reads them: one line it cannot parse and it takes
 /// nothing from the file. A section named twice is one, where it was first.
 pub fn strict(text: &str) -> Option<Vec<Section>> {
+    parsed(text, true)
+}
+
+/// `once` says whether a name counts once.
+fn parsed(text: &str, once: bool) -> Option<Vec<Section>> {
     let mut out: Vec<Section> = Vec::new();
     let mut at = None;
     for line in lines(text) {
         if let Some(rest) = line.strip_prefix('[') {
             let name = rest.strip_suffix(']')?;
-            at = out.iter().position(|s| s.name == name).or_else(|| {
+            at = out.iter().position(|s| once && s.name == name).or_else(|| {
                 out.push(Section::new(name));
                 Some(out.len() - 1)
             });

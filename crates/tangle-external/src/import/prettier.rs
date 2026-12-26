@@ -82,7 +82,7 @@ pub fn unless_nested(defaults: &mut [Found], nested: &Style) {
     for f in defaults {
         let other = match &f.what {
             What::Fact { at, value, .. } => at.last().and_then(|o| nested.get(o)).is_some_and(|v| v != value),
-            _ => says_endings(f) && nested.contains_key("line-ending"),
+            _ => says_endings(f) && nested.get("line-ending").is_some_and(|v| v != "auto"),
         };
         if other {
             f.what = not_carried(why);

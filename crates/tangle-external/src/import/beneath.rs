@@ -34,7 +34,10 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
             includes: biome::includes(&documents(repo, &out.chains[n])),
             others: beneath_it(&configured(repo, out, "biome"), &out.chains[n].dir),
         };
-        let (layer, _) = editorconfig(repo, &governed, &[]);
+        // The nearest config's word is the last, and `javascript.formatter`'s after `formatter`'s.
+        let mut config: Vec<&Found> = out.chains[n].layers.iter().rev().flat_map(|l| &l.found).collect();
+        config.sort_by_key(|f| f.rank);
+        let (layer, _) = editorconfig(repo, &governed, &editorconfig::said(config));
         out.chains[n].layers.extend(layer);
     }
     let Some(Home {
@@ -73,10 +76,7 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
         includes: Vec::new(),
         others: beneath_it(&configured(repo, out, "prettier"), &home),
     };
-    let (mut beneath, nested) = editorconfig(repo, &governed, &said);
-    if let Some(l) = &mut beneath {
-        editorconfig::under(&mut l.found, &said);
-    }
+    let (mut beneath, nested) = editorconfig(repo, &governed, &editorconfig::said(&said));
     let mut defaults = Layer {
         found: prettier::defaults(version.0),
         ..Layer::of(&source)
@@ -160,7 +160,7 @@ fn documents(repo: &Repo<'_>, chain: &Chain) -> Vec<Value> {
 }
 
 /// The root one as a layer, if there is one, and the style nested ones give most scripts.
-fn editorconfig(repo: &Repo<'_>, of: &Governed<'_>, config: &[Found]) -> (Option<Layer>, Style) {
+fn editorconfig(repo: &Repo<'_>, of: &Governed<'_>, config: &Style) -> (Option<Layer>, Style) {
     let rel = Path::new(".editorconfig");
     let text = repo
         .files
@@ -173,7 +173,7 @@ fn editorconfig(repo: &Repo<'_>, of: &Governed<'_>, config: &[Found]) -> (Option
         found: read.found,
         ..Layer::of(rel)
     });
-    (layer, read.nested)
+    (layer, read.open)
 }
 
 /// The others are named, where Prettier would read them.

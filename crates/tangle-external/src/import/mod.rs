@@ -40,6 +40,7 @@ mod sections;
 mod sources;
 mod ty;
 mod version;
+mod vote;
 mod voters;
 mod walk;
 mod weigh;

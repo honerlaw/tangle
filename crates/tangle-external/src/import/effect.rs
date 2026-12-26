@@ -5,8 +5,11 @@ use super::keys::{Reader, option};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
-/// One setting's section and value.
-pub type Settings = BTreeMap<String, (String, String)>;
+/// Where the root file says something: which section, and which of its settings.
+pub type Place = (usize, usize);
+
+/// One setting's place, if it is the root file's, and its value.
+pub type Settings = BTreeMap<String, (Option<Place>, String)>;
 
 /// The formatter options they come to.
 pub type Style = BTreeMap<String, Value>;
@@ -28,9 +31,11 @@ pub fn unasked(reader: Reader) -> Style {
     options.map(|(option, value)| (option.to_string(), value)).into()
 }
 
-/// Only what comes to something: a key that is refused or outweighed is no style.
-pub fn style_of(settings: &Settings, reader: Reader) -> Style {
-    let facts = settings.keys().filter_map(|key| match effect(settings, key, reader)? {
+/// Only what comes to something, of the keys `of` picks: one that is refused or outweighed is no
+/// style.
+pub fn style_of(settings: &Settings, reader: Reader, of: impl Fn(Option<Place>) -> bool) -> Style {
+    let picked = settings.iter().filter(|(_, (place, _))| of(*place));
+    let facts = picked.filter_map(|(key, _)| match effect(settings, key, reader)? {
         What::Fact { at, value, .. } => Some((at.last()?.clone(), value)),
         _ => None,
     });
@@ -54,49 +59,55 @@ pub fn plain(key: &str, value: &str, reader: Reader) -> String {
 /// What a setting comes to beside the others.
 pub fn effect(settings: &Settings, key: &str, reader: Reader) -> Option<What> {
     let (_, value) = settings.get(key)?;
-    let option = option(key, reader)?;
-    if key == "indent_size" && value == "tab" {
-        return Some(sized_by_tabs(settings, reader));
-    }
-    let width = width(settings, reader);
-    Some(if option == "indent-width" && key != width {
-        What::Kept(format!("`{width}` says how wide an indent is here"))
-    } else {
-        style(option, value)
+    let tabs = sized_by_tabs(settings, reader);
+    Some(match (key, option(key, reader)?) {
+        ("indent_size", _) if value == "tab" && reader == Reader::Biome => style("indent-width", "4", reader),
+        ("indent_size", _) if value == "tab" && tabs => style("indent-style", "tab", reader),
+        ("indent_size", _) if value == "tab" => What::Kept("another key says what an indent is here".into()),
+        ("indent_style", _) if value == "space" && tabs => {
+            What::Kept("`indent_size` says what an indent is here".into())
+        }
+        (_, "indent-width") if key != width(settings, reader) => {
+            What::Kept(format!("`{}` says how wide an indent is here", width(settings, reader)))
+        }
+        (_, option) => style(option, value, reader),
     })
 }
 
-/// `indent_size = tab`: four wide to Biome; to Prettier a wish for tabs, unless another key
-/// says what an indent is.
-fn sized_by_tabs(settings: &Settings, reader: Reader) -> What {
-    if reader == Reader::Biome {
-        return style("indent-width", "4");
-    }
-    // An `indent_style` that is unset is not there; a `tab_width` that is still counts.
-    let there = |k: &&str| settings.get(*k).is_some_and(|(_, v)| *k == "tab_width" || v != "unset");
-    let other = ["indent_style", "tab_width"].into_iter().find(there);
-    other.map_or_else(
-        || style("indent-style", "tab"),
-        |k| What::Kept(format!("`{k}` says what an indent is here")),
-    )
+/// Whether `indent_size = tab` asks for tabs. To Prettier it does where no `tab_width` stands in for
+/// it and `indent_style` has not said so; 3 lets a wish for spaces win.
+fn sized_by_tabs(settings: &Settings, reader: Reader) -> bool {
+    let is = |k: &str, value: &str| settings.get(k).is_some_and(|(_, v)| v == value);
+    let spaces = is("indent_style", "space") && !reader.is_old();
+    let said = spaces || is("indent_style", "tab") || settings.contains_key("tab_width");
+    reader != Reader::Biome && is("indent_size", "tab") && !said
 }
 
-/// Which key says how wide an indent is. Prettier takes `indent_size` only for spaces, or when
-/// `tab_width`, which otherwise follows it, is not there.
+/// Which key says how wide an indent is. Prettier takes `indent_size` for spaces, or where there is
+/// no `tab_width`, which one that is `unset` or no number still is.
 fn width(settings: &Settings, reader: Reader) -> &'static str {
-    let sized = |k: &str| settings.get(k).is_some_and(|(_, v)| v.parse::<u64>().is_ok());
+    let sized = settings
+        .get("indent_size")
+        .is_some_and(|(_, v)| number(v).is_some_and(|n| n > 0));
     let spaces = settings.get("indent_style").is_some_and(|(_, v)| v == "space");
-    if reader != Reader::Biome && sized("tab_width") && !(spaces && sized("indent_size")) {
+    if reader != Reader::Biome && settings.contains_key("tab_width") && !(spaces && sized) {
         "tab_width"
     } else {
         "indent_size"
     }
 }
 
-fn style(option: &str, value: &str) -> What {
-    let value: Value = match (option, value.parse::<u64>()) {
+/// A number as JSON writes it, which is how Prettier reads one.
+fn number(value: &str) -> Option<u64> {
+    let bare = value.starts_with('+') || (value.len() > 1 && value.starts_with('0'));
+    value.parse().ok().filter(|_| !bare)
+}
+
+fn style(option: &str, value: &str, reader: Reader) -> What {
+    let value: Value = match (option, number(value)) {
         (_, _) if value == "unset" => return already("it is unset"),
-        ("indent-width" | "line-width", Ok(n)) => json!(n),
+        (_, Some(0)) if !reader.is_old() => return already("the formatter passes over a width of 0"),
+        ("indent-width" | "line-width", Some(n)) => json!(n),
         ("indent-style", _) if ["tab", "space"].contains(&value) => json!(value),
         ("quote-style", _) if ["single", "double"].contains(&value) => json!(value),
         ("line-ending", _) if ["lf", "crlf", "cr"].contains(&value) => json!(value),

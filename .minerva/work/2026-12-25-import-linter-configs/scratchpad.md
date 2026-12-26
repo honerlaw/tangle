@@ -34,6 +34,8 @@
 - [solo] review triage, round 11: 5 findings, all FIX, with the same cause: options were compared by name. Each script's style now comes from the root and nested keys merged, and is compared by value. Scripts under a nested `root = true` now count in the vote, as the docs say; a test that expected otherwise was changed
 - [reviewed — revise] completion verification, round 12: 9 of 10 met; criterion 6 failed on two spellings Prettier reads otherwise (`quote_type = SINGLE`, `indent_style = unset` with `indent_size = tab`), both fixed (tier: reviewer floor)
 - [solo] review triage, round 12: 4 findings, all FIX; one was a regression of round 11's fix (the root was read through a script a nested file is above). The comparison with Prettier now generates layouts of many scripts and odd spellings, about 1,500 with no difference, so the vote is checked by Prettier and not by review alone
+- [reviewed — revise] completion verification, round 13: 9 of 10 met; criterion 6 failed on four rare spellings (`tab_width = unset`, `indent_size = 0`, `indent_style = tabs` with `indent_size = tab`, odd `root` lines), all fixed by following Prettier's own conversion for each version (tier: reviewer floor)
+- [solo] review triage, round 13: 7 findings, all FIX; four were regressions of round 12's fix, for want of a sound design: the root file was read through one script that stood for all. Now each script's whole style is worked out as its formatter does (`vote.rs`), and every setting is weighed by value against the most common one. New comparisons: 669 generated layouts with the pinned Biome, no difference; 711 odd spellings with three Prettiers, 19 differences, all values Biome cannot take (or `4.0`), all reported
 
 ## Work notes
 

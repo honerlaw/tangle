@@ -1,82 +1,153 @@
 //! What a formatter reads beneath its config, and does when it has none: the root
 //! `.editorconfig`, and Prettier's defaults.
+//!
+//! Prettier formats a file by the nearest config above it, whatever Biome configs are elsewhere.
+//! The style to import is the one of its home: the directory nearest the root that depends on it
+//! or configures it.
 
 use super::chain::Layer;
 use super::ctx::Repo;
+use super::editorconfig::{self, Reader};
+use super::found::{Found, What, not_carried};
 use super::kinds::{Chain, KINDS, Sources};
-use super::{biome, editorconfig, load, named, prettier};
+use super::{biome, load, named, prettier};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// The documents of each Biome config that formats, with its place among the chains.
-fn formatting(repo: &Repo<'_>, chains: &[Chain]) -> Vec<(usize, Vec<Value>)> {
-    let biome = chains.iter().enumerate().filter(|(_, c)| c.kind.name == "biome");
-    let docs = |c: &Chain| -> Vec<Value> {
-        let read = c.layers.iter().filter_map(|l| load::file(repo.root, &l.source).ok());
-        read.collect()
+const UNREAD: &str = "Prettier's config was not read and may say otherwise: write its style to [external.biome.format]";
+
+/// Adds them to the config of the formatter in use.
+pub fn add(repo: &Repo<'_>, out: &mut Sources) {
+    outrank(repo, out);
+    let takes = out.chains.iter().position(|c| {
+        let docs = documents(repo, c);
+        c.kind.name == "biome" && biome::formats(&docs) && biome::uses_editorconfig(&docs)
+    });
+    if let Some(n) = takes {
+        out.chains[n].layers.extend(editorconfig(repo, Reader::Biome));
+    }
+    let Some((home, source, major)) = home(repo, &out.chains) else {
+        return;
     };
-    biome
-        .map(|(n, c)| (n, docs(c)))
-        .filter(|(_, docs)| biome::formats(docs))
-        .collect()
+    let biome = nearest(&home, |dir| chain_in(&out.chains, "biome", dir));
+    if biome.is_some_and(|n| biome::formats(&documents(repo, &out.chains[n]))) {
+        return;
+    }
+    let own = nearest(&home, |dir| {
+        let unread = unread_in(repo, dir).map(|_| None);
+        chain_in(&out.chains, "prettier", dir).map(Some).or(unread)
+    });
+    let read = |n: &usize| out.chains[*n].layers[0].found.iter().all(|f| !f.key.is_empty());
+    let known = own.is_none_or(|n| n.as_ref().is_some_and(read));
+    let mut beneath = editorconfig(repo, Reader::Prettier);
+    let mut defaults = Layer {
+        found: prettier::defaults(major),
+        ..Layer::of(&source)
+    };
+    if !known {
+        let layers = beneath.iter_mut().chain([&mut defaults]);
+        for f in layers
+            .flat_map(|l| &mut l.found)
+            .filter(|f| matches!(f.what, What::Fact { .. }))
+        {
+            f.what = not_carried(UNREAD);
+        }
+    }
+    if let Some(l) = &mut beneath {
+        l.lent = takes.is_some();
+    }
+    match own.flatten() {
+        Some(n) => out.chains[n].layers.extend(beneath),
+        None => out.chains.extend(beneath.and_then(|l| alone(String::new(), l))),
+    }
+    out.chains.extend(alone(home, defaults));
 }
 
-fn editorconfig(repo: &Repo<'_>) -> Option<Layer> {
+/// A chain of what no config of Prettier's says.
+fn alone(dir: String, layer: Layer) -> Option<Chain> {
+    let kind = KINDS.iter().find(|k| k.name == "prettier")?;
+    Some(Chain {
+        kind,
+        dir,
+        layers: vec![layer],
+    })
+}
+
+/// Where Prettier is used, the file that shows it, and the major version asked for.
+fn home(repo: &Repo<'_>, chains: &[Chain]) -> Option<(String, PathBuf, Option<u64>)> {
+    let depends = prettier_dependency(repo);
+    let major = depends.as_ref().and_then(|(_, major)| *major);
+    let configured = chains.iter().filter(|c| c.kind.name == "prettier");
+    let configs = configured.map(|c| (c.dir.clone(), c.layers[0].source.clone()));
+    let manifest = depends.map(|(m, _)| (crate::tools::slash(m.parent().unwrap_or(Path::new(""))), m));
+    let all = manifest.into_iter().chain(configs);
+    let (dir, source) = all.min_by_key(|(dir, _)| Path::new(dir).components().count())?;
+    Some((dir, source, major))
+}
+
+/// What `find` gives for `dir` or the nearest directory above it.
+fn nearest<T>(dir: &str, find: impl Fn(&str) -> Option<T>) -> Option<T> {
+    Path::new(dir).ancestors().find_map(|a| find(&crate::tools::slash(a)))
+}
+
+fn chain_in(chains: &[Chain], tool: &str, dir: &str) -> Option<usize> {
+    chains.iter().position(|c| c.kind.name == tool && c.dir == dir)
+}
+
+/// A Prettier config in `dir` that tangle does not read.
+fn unread_in(repo: &Repo<'_>, dir: &str) -> Option<PathBuf> {
+    let there = |f: &&&Path| named::is_unread_prettier(f) && f.parent() == Some(Path::new(dir));
+    repo.files.iter().find(there).map(|f| f.to_path_buf())
+}
+
+/// Of two Prettier configs in one directory it reads one: those tangle does not read come
+/// after all the others but `.prettierrc.toml`.
+fn outrank(repo: &Repo<'_>, out: &mut Sources) {
+    let mut kept = Vec::new();
+    for c in std::mem::take(&mut out.chains) {
+        let rival = unread_in(repo, &c.dir).filter(|_| c.kind.name == "prettier");
+        let source = c.layers[0].source.clone();
+        let says = |by: &Path| format!("prettier reads {} instead", by.display());
+        match rival {
+            Some(rival) if source.ends_with(".prettierrc.toml") => out.unread.push((source, says(&rival))),
+            Some(rival) => {
+                out.shadowed.insert(rival, says(&source));
+                kept.push(c);
+            }
+            None => kept.push(c),
+        }
+    }
+    out.chains = kept;
+}
+
+fn documents(repo: &Repo<'_>, chain: &Chain) -> Vec<Value> {
+    let read = chain
+        .layers
+        .iter()
+        .filter_map(|l| load::file(repo.root, &l.source).ok());
+    read.collect()
+}
+
+fn editorconfig(repo: &Repo<'_>, reader: Reader) -> Option<Layer> {
     let rel = Path::new(".editorconfig");
     let text = repo.files.contains(rel).then(|| load::read(repo.root, rel).ok())??;
+    let found: Vec<Found> = editorconfig::read(&text, script(repo), reader);
     Some(Layer {
-        found: editorconfig::read(&text),
+        found,
         ..Layer::of(rel)
     })
 }
 
-/// Adds them to the config of the formatter in use.
-pub fn add(repo: &Repo<'_>, out: &mut Sources) {
-    let biome = formatting(repo, &out.chains);
-    let at_root = biome.iter().any(|(n, _)| out.chains[*n].dir.is_empty());
-    let takes = biome
-        .iter()
-        .find(|(_, docs)| biome::uses_editorconfig(docs))
-        .map(|(n, _)| *n);
-    if let Some(n) = takes {
-        out.chains[n].layers.extend(editorconfig(repo));
-    }
-    let own = out.chains.iter().position(|c| c.kind.name == "prettier");
-    let (source, major) = match (prettier_dependency(repo), own) {
-        (Some(found), _) => found,
-        (None, Some(n)) => (out.chains[n].layers[0].source.clone(), None),
-        (None, None) => return,
+/// The extension most scripts here have, a tool's own config aside.
+fn script(repo: &Repo<'_>) -> &'static str {
+    const LEAST_LIKELY_FIRST: [&str; 8] = ["cts", "mts", "cjs", "mjs", "jsx", "js", "tsx", "ts"];
+    let config = |f: &Path| f.to_string_lossy().contains(".config.") || named::is_unread_prettier(f);
+    let count = |e: &str| {
+        let of = |f: &&&Path| f.extension().is_some_and(|x| x == e) && !config(f);
+        repo.files.iter().filter(of).count()
     };
-    let home = own.map_or_else(
-        || crate::tools::slash(source.parent().unwrap_or(Path::new(""))),
-        |n| out.chains[n].dir.clone(),
-    );
-    // Prettier formats the root when no Biome config there does, whatever nested ones do.
-    if at_root || (!biome.is_empty() && !home.is_empty()) {
-        return;
-    }
-    let mut layers: Vec<Layer> = editorconfig(repo).into_iter().collect();
-    for l in &mut layers {
-        l.lent = takes.is_some();
-    }
-    let known = own.is_none_or(|n| out.chains[n].layers[0].found.iter().all(|f| !f.key.is_empty()))
-        && !repo
-            .files
-            .iter()
-            .any(|f| named::is_unread_prettier(f) && f.parent() == Some(Path::new(&home)));
-    layers.push(Layer {
-        found: prettier::defaults(major, known),
-        ..Layer::of(&source)
-    });
-    if let Some(n) = own {
-        out.chains[n].layers.extend(layers);
-    } else if let Some(kind) = KINDS.iter().find(|k| k.name == "prettier") {
-        out.chains.push(Chain {
-            kind,
-            dir: home,
-            layers,
-        });
-    }
+    // The last of equals wins.
+    LEAST_LIKELY_FIRST.into_iter().max_by_key(|e| count(e)).unwrap_or("ts")
 }
 
 /// The `package.json` nearest the root that depends on Prettier, and the major version it asks for.

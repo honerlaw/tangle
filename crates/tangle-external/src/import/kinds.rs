@@ -6,7 +6,7 @@ use super::found::Found;
 use super::places::{self, Places};
 use super::{biome, outside, prettier, python, ruff, rust, ty};
 use serde_json::Value;
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 
 type Reader = fn(&Ctx<'_>, &Value) -> Vec<Found>;
@@ -105,6 +105,16 @@ pub struct Chain {
     pub layers: Vec<Layer>,
 }
 
+impl Chain {
+    /// Whether it is only what a tool does unasked.
+    pub fn is_default(&self) -> bool {
+        self.layers[0]
+            .found
+            .iter()
+            .all(|f| f.key.is_empty() && f.item.is_some())
+    }
+}
+
 /// Everything found, before configs are weighed against each other.
 #[derive(Default)]
 pub struct Sources {
@@ -114,6 +124,8 @@ pub struct Sources {
     pub unread: Vec<(PathBuf, String)>,
     /// Base configs that could not be read.
     pub failed: BTreeSet<PathBuf>,
+    /// Files tangle does not read whose tool does not either, and why.
+    pub shadowed: BTreeMap<PathBuf, String>,
     /// The tool and directory of each config that could not be read, which its tool may still do.
     pub blocked: Vec<(&'static str, String)>,
 }

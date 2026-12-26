@@ -16,6 +16,8 @@
 - [solo] review triage, round 2: 10 findings, all reproduced, 10 FIX; none load-bearing or with two defensible dispositions
 - [reviewed — folded] completion verification, round 3: Verifier met 9 of 10; criterion 6 failed where a nested Biome config suppressed Prettier's defaults for the root; a defect against the approved precedence, fixed, no replan (tier: reviewer floor)
 - [solo] review triage, round 3: 8 findings and 4 observations, all reproduced or read, 12 FIX; none load-bearing or with two defensible dispositions
+- [reviewed — folded] completion verification, round 4: Verifier met 9 of 10; criterion 6 failed on Prettier's config lookup and `.editorconfig` reading; both rewritten from Prettier's source, a defect against the approved design, no replan (tier: reviewer floor)
+- [solo] review triage, round 4: 5 findings and 6 observations; 9 FIX, 2 IGNORE (comments move among interleaved dotted keys of a multi-line inline table, where toml_edit regroups them and none is lost; a repository path containing `**`, which predates this unit)
 
 ## Work notes
 
@@ -24,3 +26,5 @@
 - tangle's own `cycle-runtime` caught a 19-module cycle in `import/`: shared types moved to `found.rs`, places to `places.rs`.
 - Report rows with the same outcome are grouped: seekless's biome.json gave a page of "every rule tangle runs is an error".
 - Checked: 321 tests pass with `TANGLE_FETCH_TESTS=1`, `tangle check .` clean with the baseline untouched, dry runs on copies of three real repositories.
+- Compared with `prettier.resolveConfig` on about 1,170 generated layouts (Prettier 1.19, 2.8, 3.10): what is left differs only where Prettier 2 and 3 disagree on contradictory `.editorconfig` keys, or where Prettier 1 ignores a `.cjs` config.
+- Prettier takes `indent_size` only with `indent_style = space`; Biome 2.6.11 takes only `indent_size`, and neither `tab_width` nor `quote_type`.

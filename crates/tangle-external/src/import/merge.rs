@@ -101,11 +101,10 @@ pub fn plan(config: &Config, root: &Path, files: &[PathBuf], cited: bool) -> Res
         }));
     }
     count_lent(&mut out.rows, lent);
-    let unread = sources.unread.into_iter().chain(
-        files
-            .iter()
-            .filter_map(|f| Some((f.clone(), named::unread(root, f)?.to_string()))),
-    );
+    let unread = sources.unread.into_iter().chain(files.iter().filter_map(|f| {
+        let why = named::unread(root, f)?.to_string();
+        Some((f.clone(), sources.shadowed.get(f).cloned().unwrap_or(why)))
+    }));
     out.rows.extend(unread.map(|(source, why)| Row {
         source,
         key: Vec::new(),
@@ -137,7 +136,11 @@ fn is_absent(layer: &super::chain::Layer) -> bool {
 fn count_lent(rows: &mut [Row], lent: Vec<Row>) {
     for l in lent.into_iter().filter(|l| matches!(l.outcome, Outcome::Imported(_))) {
         let its = |r: &&mut Row| (&r.source, &r.key, &r.item) == (&l.source, &l.key, &l.item);
-        if let Some(row) = rows.iter_mut().find(its) {
+        if let Some(row) = rows
+            .iter_mut()
+            .find(its)
+            .filter(|r| !matches!(r.outcome, Outcome::Imported(_)))
+        {
             row.outcome = l.outcome;
         }
     }

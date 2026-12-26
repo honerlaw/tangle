@@ -62,7 +62,7 @@ fn on_their_own(
         .filter(|f| f.extension().and_then(|e| e.to_str()).is_some_and(|e| lints(kind, e)))
         .filter_map(|f| {
             let mut above = f.ancestors().skip(1).map(crate::tools::slash);
-            let dir = above.find(|d| live.contains_key(d) || blocked.iter().any(|(_, b)| b == d))?;
+            let dir = above.find(|d| live.contains_key(d) || blocked.iter().any(|(k, b)| *k == kind.name && b == d))?;
             live.get_key_value(&dir).map(|(d, _)| d.as_str())
         })
         .collect();

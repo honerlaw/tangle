@@ -43,14 +43,24 @@ const NAMES: &[(&[&str], &str)] = &[
     ),
 ];
 
+/// Whether a file name is of a Prettier config that is a program.
+fn is_program(name: &str) -> bool {
+    [".prettierrc.", "prettier.config."]
+        .iter()
+        .find_map(|p| name.strip_prefix(p))
+        .is_some_and(|e| ["js", "cjs", "mjs", "ts", "cts", "mts"].contains(&e))
+}
+
+/// Whether `rel` is a Prettier config that is not read.
+pub fn is_unread_prettier(rel: &Path) -> bool {
+    let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    is_program(name) || name == ".prettierrc.json5"
+}
+
 /// Why `rel` is not read, when it is a config tangle recognizes.
 pub fn unread(root: &Path, rel: &Path) -> Option<&'static str> {
     let name = rel.file_name()?.to_str()?;
-    let program = [".prettierrc.", "prettier.config."]
-        .iter()
-        .find_map(|p| name.strip_prefix(p))
-        .is_some_and(|e| ["js", "cjs", "mjs", "ts", "cts", "mts"].contains(&e));
-    if program {
+    if is_program(name) {
         return Some(PRETTIER_PROGRAM);
     }
     if ["setup.cfg", "tox.ini"].contains(&name) {

@@ -47,13 +47,23 @@ fn option(name: &str, value: &Value) -> What {
     }
 }
 
-/// What Prettier does unasked where Biome differs, given its major version.
-pub fn defaults(major: Option<u64>) -> Vec<Found> {
+/// What Prettier does unasked where Biome differs, given its major version; not carried unless
+/// its config is `known`, as that may say otherwise.
+pub fn defaults(major: Option<u64>, known: bool) -> Vec<Found> {
     let mut out = vec![("useTabs", style("indent-style", json!("space")))];
-    if major == Some(2) {
-        out.push(("trailingComma", style("trailing-commas", json!("es5"))));
+    match major {
+        Some(1) => {
+            out.push(("trailingComma", style("trailing-commas", json!("none"))));
+            out.push(("arrowParens", style("arrow-parentheses", json!("asNeeded"))));
+        }
+        Some(2) => out.push(("trailingComma", style("trailing-commas", json!("es5")))),
+        _ => {}
     }
+    let unknown = "Prettier's config was not read and may say otherwise: write its style to [external.biome.format]";
     out.into_iter()
-        .map(|(option, what)| Found::item(&[], &format!("Prettier's default {option}"), what))
+        .map(|(option, what)| {
+            let what = if known { what } else { not_carried(unknown) };
+            Found::item(&[], &format!("Prettier's default {option}"), what)
+        })
         .collect()
 }

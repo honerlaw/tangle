@@ -10,6 +10,7 @@ use tangle_core::config::Ratchet;
 mod format;
 mod import;
 mod import_doc;
+mod import_inline;
 mod plugins;
 mod tools;
 

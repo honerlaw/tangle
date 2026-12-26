@@ -4,28 +4,21 @@
 use super::chain::Layer;
 use super::ctx::Repo;
 use super::kinds::{Chain, KINDS, Sources};
-use super::{biome, editorconfig, load, prettier};
+use super::{biome, editorconfig, load, named, prettier};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
-/// Whether some Biome config formats, and the first of those that reads `.editorconfig`.
-fn biome_formats(repo: &Repo<'_>, chains: &[Chain]) -> (bool, Option<usize>) {
-    let mut formats = false;
-    let mut takes = None;
-    for (n, chain) in chains.iter().enumerate().filter(|(_, c)| c.kind.name == "biome") {
-        let docs: Vec<Value> = chain
-            .layers
-            .iter()
-            .filter_map(|l| load::file(repo.root, &l.source).ok())
-            .collect();
-        if biome::formats(&docs) {
-            formats = true;
-            if takes.is_none() && biome::uses_editorconfig(&docs) {
-                takes = Some(n);
-            }
-        }
-    }
-    (formats, takes)
+/// The documents of each Biome config that formats, with its place among the chains.
+fn formatting(repo: &Repo<'_>, chains: &[Chain]) -> Vec<(usize, Vec<Value>)> {
+    let biome = chains.iter().enumerate().filter(|(_, c)| c.kind.name == "biome");
+    let docs = |c: &Chain| -> Vec<Value> {
+        let read = c.layers.iter().filter_map(|l| load::file(repo.root, &l.source).ok());
+        read.collect()
+    };
+    biome
+        .map(|(n, c)| (n, docs(c)))
+        .filter(|(_, docs)| biome::formats(docs))
+        .collect()
 }
 
 fn editorconfig(repo: &Repo<'_>) -> Option<Layer> {
@@ -39,12 +32,14 @@ fn editorconfig(repo: &Repo<'_>) -> Option<Layer> {
 
 /// Adds them to the config of the formatter in use.
 pub fn add(repo: &Repo<'_>, out: &mut Sources) {
-    let (formats, takes) = biome_formats(repo, &out.chains);
-    if formats {
-        if let Some(n) = takes {
-            out.chains[n].layers.extend(editorconfig(repo));
-        }
-        return;
+    let biome = formatting(repo, &out.chains);
+    let at_root = biome.iter().any(|(n, _)| out.chains[*n].dir.is_empty());
+    let takes = biome
+        .iter()
+        .find(|(_, docs)| biome::uses_editorconfig(docs))
+        .map(|(n, _)| *n);
+    if let Some(n) = takes {
+        out.chains[n].layers.extend(editorconfig(repo));
     }
     let own = out.chains.iter().position(|c| c.kind.name == "prettier");
     let (source, major) = match (prettier_dependency(repo), own) {
@@ -52,9 +47,25 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
         (None, Some(n)) => (out.chains[n].layers[0].source.clone(), None),
         (None, None) => return,
     };
+    let home = own.map_or_else(
+        || crate::tools::slash(source.parent().unwrap_or(Path::new(""))),
+        |n| out.chains[n].dir.clone(),
+    );
+    // Prettier formats the root when no Biome config there does, whatever nested ones do.
+    if at_root || (!biome.is_empty() && !home.is_empty()) {
+        return;
+    }
     let mut layers: Vec<Layer> = editorconfig(repo).into_iter().collect();
+    for l in &mut layers {
+        l.lent = takes.is_some();
+    }
+    let known = own.is_none_or(|n| out.chains[n].layers[0].found.iter().all(|f| !f.key.is_empty()))
+        && !repo
+            .files
+            .iter()
+            .any(|f| named::is_unread_prettier(f) && f.parent() == Some(Path::new(&home)));
     layers.push(Layer {
-        found: prettier::defaults(major),
+        found: prettier::defaults(major, known),
         ..Layer::of(&source)
     });
     if let Some(n) = own {
@@ -62,7 +73,7 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
     } else if let Some(kind) = KINDS.iter().find(|k| k.name == "prettier") {
         out.chains.push(Chain {
             kind,
-            dir: String::new(),
+            dir: home,
             layers,
         });
     }

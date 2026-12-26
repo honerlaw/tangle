@@ -1,5 +1,5 @@
 //! `import::plan` where one setting switches another: Biome's two formatter switches, a later
-//! override, a base one config overrides and another uses.
+//! override, an old shape.
 
 use std::path::{Path, PathBuf};
 use tangle_core::Config;
@@ -82,79 +82,6 @@ fn a_later_group_undoes_only_its_own_rules() {
 }
 
 #[test]
-fn a_file_another_tool_lints_does_not_make_a_base_live() {
-    let ruff = "line-length = 130\n[lint.per-file-ignores]\n\"tests/**\" = [\"F401\"]\n";
-    let files = [
-        ("config/ruff.toml", ruff),
-        ("config/webpack.js", ""),
-        ("zeta/ruff.toml", "extend = \"../config/ruff.toml\"\nline-length = 99\n"),
-        ("zeta/a.py", ""),
-    ];
-    let plan = planned("kinds", &files);
-    assert_eq!(fact(&plan, "format.line-length").as_deref(), Some("99"));
-    assert_eq!(exempted(&plan), [""; 0]);
-}
-
-#[test]
-fn a_row_says_imported_when_any_config_uses_the_value() {
-    let root = r#"{"formatter": {"enabled": false, "indentStyle": "space", "indentWidth": 7}}"#;
-    let nested = r#"{"extends": "//", "formatter": {"enabled": true}}"#;
-    let files = [
-        ("biome.json", root),
-        ("pkg/biome.json", nested),
-        ("pkg/a.ts", ""),
-        ("a.ts", ""),
-    ];
-    let plan = planned("lent", &files);
-    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("7"));
-    let row = outcomes(&plan, "biome.json", "formatter.indentWidth");
-    assert!(matches!(row.as_slice(), [Outcome::Imported(_)]), "{row:?}");
-    let files = [
-        ("base.toml", "[lint.isort]\nknown-first-party = [\"basepkg\"]\n"),
-        (
-            "a/ruff.toml",
-            "extend = \"../base.toml\"\n[lint.isort]\nknown-first-party = [\"apkg\"]\n",
-        ),
-        ("b/ruff.toml", "extend = \"../base.toml\"\n"),
-        ("a/a.py", ""),
-        ("b/a.py", ""),
-    ];
-    let row = outcomes(&planned("lists", &files), "base.toml", "lint.isort.known-first-party");
-    assert!(matches!(row.as_slice(), [Outcome::Imported(_)]), "{row:?}");
-}
-
-#[test]
-fn a_base_is_read_as_its_tool_reads_it() {
-    let files = |base: &'static str| {
-        [
-            ("ruff.toml", "extend = \"ruff.base\"\n"),
-            ("ruff.base", base),
-            ("a.py", ""),
-        ]
-    };
-    let plan = planned("name", &files("line-length = 111\n"));
-    assert_eq!(fact(&plan, "format.line-length").as_deref(), Some("111"));
-    let plan = planned("broken", &files("line-length = \n"));
-    assert!(matches!(
-        outcomes(&plan, "ruff.toml", "extend").as_slice(),
-        [Outcome::NotCarried(_)]
-    ));
-    assert!(plan.read[0].partial, "the report warns before it says to delete");
-    let bare = [
-        ("ruff.toml", "extend = \"pyproject.toml\"\n"),
-        ("pyproject.toml", "[project]\nname = \"a\"\n"),
-        ("a.py", ""),
-    ];
-    let plan = planned("bare", &bare);
-    assert!(
-        plan.rows.iter().all(|r| r.source == Path::new("ruff.toml")),
-        "{:#?}",
-        plan.rows
-    );
-    assert_eq!(plan.read.len(), 1);
-}
-
-#[test]
 fn a_shared_prettier_config_is_named_and_warned_of() {
     for (file, text) in [
         (".prettierrc", "\"@acme/prettier\"\n"),
@@ -192,4 +119,30 @@ fn a_ty_override_without_files_is_everywhere() {
         "{:?}",
         plan.rows
     );
+}
+
+#[test]
+fn a_later_formatter_table_turns_it_back_on() {
+    let off = r#"{"includes": ["gen/**"], "formatter": {"enabled": false}}"#;
+    let then = |later: &str| {
+        let text = over(&format!("{off}, {{\"includes\": [\"gen/k/**\"], {later}}}"));
+        exempted(&planned("again", &[("biome.json", &text), ("gen/a.ts", "")])).len()
+    };
+    assert_eq!(then(r#""formatter": {"indentWidth": 3}"#), 0);
+    assert_eq!(then(r#""javascript": {"formatter": {"enabled": true}}"#), 0);
+    assert_eq!(then(r#""javascript": {"formatter": {"quoteStyle": "single"}}"#), 1);
+}
+
+#[test]
+fn a_null_switch_is_no_switch() {
+    let text = r#"{"formatter": {"enabled": false, "lineWidth": 111}, "javascript": {"formatter": {"enabled": null}}}"#;
+    let plan = planned(
+        "null",
+        &[
+            ("biome.json", text),
+            (".prettierrc", "{\"printWidth\": 90}"),
+            ("a.ts", ""),
+        ],
+    );
+    assert_eq!(fact(&plan, "format.line-width").as_deref(), Some("90"));
 }

@@ -150,9 +150,14 @@ fn print_next(plan: &Plan, synced: &[PathBuf]) {
     }
     if !unneeded.is_empty() {
         steps.push(format!(
-            "tangle does not need {}, and writes nothing in their place: delete them unless something else reads them \
-(Prettier also formats CSS, JSON and Markdown, which tangle does not).",
-            listed(&unneeded)
+            "tangle does not need {}, and writes nothing in their place: delete them unless something else reads \
+them{}.",
+            listed(&unneeded),
+            if unneeded.iter().any(|r| is_prettier(r)) {
+                " (Prettier also formats CSS, JSON and Markdown, which tangle does not)"
+            } else {
+                ""
+            }
         ));
     }
     if !plan.exemptions.is_empty() {
@@ -181,6 +186,10 @@ leave `tangle sync --check` out of CI: {}",
             println!("  {}. {s}", n + 1);
         }
     }
+}
+
+fn is_prettier(read: &Read) -> bool {
+    read.table == "prettier" || read.source.to_string_lossy().contains(".prettierrc")
 }
 
 /// The first few files that stay, and how many more there are.

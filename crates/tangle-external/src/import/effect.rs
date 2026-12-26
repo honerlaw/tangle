@@ -11,6 +11,23 @@ pub type Settings = BTreeMap<String, (String, String)>;
 /// The formatter options they come to.
 pub type Style = BTreeMap<String, Value>;
 
+/// What a formatter does where nothing says otherwise.
+pub fn unasked(reader: Reader) -> Style {
+    let (indent, ending) = match reader {
+        Reader::Biome => ("tab", "lf"),
+        Reader::Prettier { major: 1 } => ("space", "auto"),
+        Reader::Prettier { .. } => ("space", "lf"),
+    };
+    let options = [
+        ("indent-style", json!(indent)),
+        ("indent-width", json!(2)),
+        ("line-width", json!(80)),
+        ("quote-style", json!("double")),
+        ("line-ending", json!(ending)),
+    ];
+    options.map(|(option, value)| (option.to_string(), value)).into()
+}
+
 /// Only what comes to something: a key that is refused or outweighed is no style.
 pub fn style_of(settings: &Settings, reader: Reader) -> Style {
     let facts = settings.keys().filter_map(|key| match effect(settings, key, reader)? {
@@ -21,11 +38,17 @@ pub fn style_of(settings: &Settings, reader: Reader) -> Style {
 }
 
 /// A value as Prettier takes it: quotes around a word are none, and around a number make it no
-/// number.
-pub fn plain(value: &str, reader: Reader) -> String {
+/// number. Only the name of a quote is told apart by its case.
+pub fn plain(key: &str, value: &str, reader: Reader) -> String {
     let quoted = value.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
     let word = quoted.filter(|v| reader != Reader::Biome && v.parse::<u64>().is_err());
-    word.unwrap_or(value).to_lowercase()
+    let word = word.unwrap_or(value);
+    let lower = word.to_lowercase();
+    if key == "quote_type" && lower != "unset" {
+        word.to_string()
+    } else {
+        lower
+    }
 }
 
 /// What a setting comes to beside the others.
@@ -49,9 +72,9 @@ fn sized_by_tabs(settings: &Settings, reader: Reader) -> What {
     if reader == Reader::Biome {
         return style("indent-width", "4");
     }
-    let other = ["indent_style", "tab_width"]
-        .into_iter()
-        .find(|k| settings.contains_key(*k));
+    // An `indent_style` that is unset is not there; a `tab_width` that is still counts.
+    let there = |k: &&str| settings.get(*k).is_some_and(|(_, v)| *k == "tab_width" || v != "unset");
+    let other = ["indent_style", "tab_width"].into_iter().find(there);
     other.map_or_else(
         || style("indent-style", "tab"),
         |k| What::Kept(format!("`{k}` says what an indent is here")),

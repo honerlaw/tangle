@@ -81,7 +81,7 @@ fn nested<'a>(repo: &'a Repo<'_>, reader: Reader) -> Vec<Nested<'a>> {
         Some(Nested {
             dir: f.parent()?,
             sections: keys::parse(&text, reader)?,
-            root: keys::is_root(&text),
+            root: keys::is_root(&text, reader),
         })
     };
     let mut out: Vec<Nested<'a>> = repo.files.iter().filter(there).filter_map(read).collect();

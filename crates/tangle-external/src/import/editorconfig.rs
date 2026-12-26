@@ -1,7 +1,7 @@
 //! The root `.editorconfig`, which Prettier reads beneath its own config and Biome does when
 //! told to: its settings for the repository's scripts, as each of the two takes them.
 
-use super::effect::{Settings, Style, effect, plain, style_of};
+use super::effect::{Settings, Style, effect, plain, style_of, unasked};
 use super::found::{Found, What, already, not_carried};
 use super::keys::{PRETTIER, Reader, option, parse};
 use super::prettier;
@@ -37,7 +37,7 @@ pub fn read(text: &str, scripts: &[Script<'_>], reader: Reader, config: &[Found]
             let why = match option(key, reader) {
                 None if option(key, PRETTIER).is_some() => already("Biome does not read it"),
                 Some(_) if !section.names(script.path) => elsewhere(section, scripts, || {
-                    let same = settings.get(key).is_some_and(|(_, v)| *v == plain(value, reader));
+                    let same = settings.get(key).is_some_and(|(_, v)| *v == plain(key, value, reader));
                     same.then(|| outcome(key))?
                 }),
                 _ => continue,
@@ -66,7 +66,11 @@ pub fn read(text: &str, scripts: &[Script<'_>], reader: Reader, config: &[Found]
 /// counts.
 fn outcome(key: &str, settings: &Settings, merged: &Settings, reader: Reader, config: &[Found]) -> Option<What> {
     let alone = effect(settings, key, reader)?;
-    if says(config, option(key, reader)?) {
+    let comes_to = match &alone {
+        What::Fact { at, .. } => at.last()?.as_str(),
+        _ => option(key, reader)?,
+    };
+    if says(config, comes_to) {
         return Some(alone);
     }
     let style = style_of(merged, reader);
@@ -87,7 +91,7 @@ fn outcome(key: &str, settings: &Settings, merged: &Settings, reader: Reader, co
 fn merged(settings: &Settings, script: &Script<'_>, reader: Reader) -> Settings {
     let mut out = if script.cut { Settings::new() } else { settings.clone() };
     for (key, value) in &script.nested {
-        out.insert(key.clone(), (String::new(), plain(value, reader)));
+        out.insert(key.clone(), (String::new(), plain(key, value, reader)));
     }
     out
 }
@@ -113,7 +117,7 @@ fn resolved(sections: &[Section], script: &Path, reader: Reader) -> (Settings, V
     let mut lost = Vec::new();
     for section in sections.iter().filter(|s| s.names(script)) {
         for (key, value) in section.pairs.iter().filter(|(k, _)| option(k, reader).is_some()) {
-            let held = settings.insert(key.clone(), (section.name.clone(), plain(value, reader)));
+            let held = settings.insert(key.clone(), (section.name.clone(), plain(key, value, reader)));
             let later = What::Kept(format!("`[{}]` comes later", section.name));
             lost.extend(held.map(|(earlier, _)| Found::new(&[earlier, key.clone()], later)));
         }
@@ -121,20 +125,23 @@ fn resolved(sections: &[Section], script: &Path, reader: Reader) -> (Settings, V
     (settings, lost)
 }
 
-/// A script with the style most have; one named `a.ts` if there is none.
+/// A script with the style most have, by the fewest nested keys; one named `a.ts` if there is none.
 fn most_common<'a>(sections: &[Section], scripts: &[Script<'a>], reader: Reader, config: &[Found]) -> Script<'a> {
     let mut alike: BTreeMap<Vec<String>, Vec<&Script<'a>>> = BTreeMap::new();
     for script in scripts {
-        let style = style_of(
+        // To say what the formatter does unasked is no other style.
+        let mut style = unasked(reader);
+        style.extend(style_of(
             &merged(&resolved(sections, script.path, reader).0, script, reader),
             reader,
-        );
+        ));
         let open = style.iter().filter(|(option, _)| !says(config, option));
         let open = open.map(|(option, value)| format!("{option} {value}"));
         alike.entry(open.collect()).or_default().push(script);
     }
-    let most = alike.into_values().max_by_key(Vec::len);
-    most.map_or_else(Script::default, |scripts| scripts[0].clone())
+    let most = alike.into_values().max_by_key(Vec::len).unwrap_or_default();
+    let plainest = most.into_iter().min_by_key(|s| s.nested.len());
+    plainest.cloned().unwrap_or_default()
 }
 
 /// What the config above it says already stands, whichever section says otherwise.

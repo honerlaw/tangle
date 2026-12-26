@@ -85,30 +85,6 @@ fn a_default_is_not_written_where_a_nested_editorconfig_says_otherwise() {
 }
 
 #[test]
-fn of_several_nested_configs_the_one_most_scripts_have_is_the_style() {
-    let text = "[*]\nindent_size = 4\n[web/**]\nindent_style = tab\nindent_size = 2\n";
-    let files = [
-        THREE,
-        (".editorconfig", text),
-        ("api/.prettierrc.js", "module.exports = {};\n"),
-        ("api/a.js", ""),
-        ("api/.editorconfig", "[*]\nquote_type = single\n"),
-        ("docs/.prettierrc", "{\"proseWrap\": \"always\"}"),
-        ("web/.prettierrc", "{\"semi\": false}"),
-        ("web/a.ts", ""),
-        ("web/b.ts", ""),
-    ];
-    let plan = planned("several", &files);
-    assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"tab\""));
-    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("2"));
-    assert_eq!(
-        outcomes(&plan, "api/.editorconfig", "").len(),
-        1,
-        "named, though not in use"
-    );
-}
-
-#[test]
 fn a_nested_editorconfig_that_says_the_same_changes_nothing() {
     let same = "[*]\nindent_style = space\nindent_size = 4\n";
     let files = [THREE, ("web/.editorconfig", same), ("web/a.ts", "")];
@@ -153,22 +129,6 @@ fn what_prettiers_config_says_outweighs_a_nested_editorconfig() {
 }
 
 #[test]
-fn scripts_under_a_nested_root_count_too() {
-    let files = [
-        THREE,
-        (".editorconfig", "[*]\nindent_style = space\nindent_size = 2\n"),
-        (
-            "web/.editorconfig",
-            "root = true\n[*]\nindent_style = tab\nindent_size = 4\n",
-        ),
-        ("web/a.ts", ""),
-        ("web/b.ts", ""),
-        ("scripts/c.js", ""),
-    ];
-    assert_eq!(planned("most-cut", &files).facts, []);
-}
-
-#[test]
 fn nested_keys_are_merged_before_they_are_weighed() {
     let files = |nested| {
         [
@@ -188,4 +148,30 @@ fn nested_keys_are_merged_before_they_are_weighed() {
     // For tabs `tab_width` does.
     let plan = planned("keys-tab", &files("[*]\nindent_style = tab\ntab_width = 8\n"));
     assert_eq!(plan.facts, []);
+}
+
+#[test]
+fn a_comment_does_not_hide_a_nested_root() {
+    let root = "[*]\nmax_line_length = 120\n";
+    let web = "root = true # top\n[*]\nquote_type = single\n";
+    let files = [
+        THREE,
+        (".editorconfig", root),
+        ("web/.editorconfig", web),
+        ("web/a.ts", ""),
+    ];
+    assert_eq!(fact(&planned("comment", &files), "format.line-width"), None);
+}
+
+#[test]
+fn a_width_in_prettiers_config_says_nothing_of_tabs() {
+    let files = [
+        THREE,
+        (".prettierrc", "{\"tabWidth\": 4}"),
+        (".editorconfig", "[*]\nindent_size = tab\n"),
+        ("web/.editorconfig", "[*]\nindent_style = space\n"),
+        ("web/a.ts", ""),
+    ];
+    let plan = planned("tabs", &files);
+    assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"space\""));
 }

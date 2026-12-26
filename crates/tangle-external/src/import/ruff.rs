@@ -2,10 +2,10 @@
 //! reads them, at the top level.
 
 use super::ctx::Ctx;
+use super::found::{EVERYWHERE, EXCLUDE, Found, What, already, not_carried};
 use super::overrides::Scope;
 use super::scope::Dialect;
 use super::walk::{Answer, parts, strings, walk};
-use super::{EVERYWHERE, EXCLUDE, Found, What, already, not_carried};
 use crate::ruff::{EXCLUDED, FORMAT_KEYS, RULE_OPTIONS};
 use serde_json::Value;
 use std::path::Path;

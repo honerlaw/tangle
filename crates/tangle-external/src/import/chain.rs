@@ -1,7 +1,7 @@
 //! One config with the bases it extends, settled into what the config says as a whole: the tools
 //! merge a base beneath its child key by key.
 
-use super::{Found, What, not_carried};
+use super::found::{Found, What, not_carried};
 use std::collections::BTreeMap;
 use std::path::PathBuf;
 

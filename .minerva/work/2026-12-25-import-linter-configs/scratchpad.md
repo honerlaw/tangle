@@ -11,3 +11,9 @@
 - [rechecked — residual folded] whole-proposal: C1–C5 addressed; restored the refusal of Ruff `!` patterns that a rewording had dropped, and refused directory entries of `[format] exclude`
 
 ## Work notes
+
+- The comparison test against the pinned tools found a real widening: Ruff reads `./gen.py` as the file beside the config, `gen.py` as any file of that name. `scope.rs` now tells them apart.
+- Biome's `--only` makes it ignore the config's rule-offs, so the comparison test turns `recommended` off instead. ty refuses a pattern with braces.
+- tangle's own `cycle-runtime` caught a 19-module cycle in `import/`: shared types moved to `found.rs`, places to `places.rs`.
+- Report rows with the same outcome are grouped: seekless's biome.json gave a page of "every rule tangle runs is an error".
+- Checked: 321 tests pass with `TANGLE_FETCH_TESTS=1`, `tangle check .` clean with the baseline untouched, dry runs on copies of three real repositories.

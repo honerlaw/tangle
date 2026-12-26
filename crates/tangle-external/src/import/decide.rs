@@ -1,8 +1,8 @@
 //! One setting's outcome, weighed against `tangle.toml` and the configs before it.
 
-use super::sources::Chain;
+use super::found::{Exempt, Found, Outcome, What};
+use super::kinds::Chain;
 use super::weigh::{brief, covers, union};
-use super::{Exempt, Found, Outcome, What};
 use crate::detect::Resolved;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};

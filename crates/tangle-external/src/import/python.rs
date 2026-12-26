@@ -1,8 +1,8 @@
 //! `[tool.black]` and `[tool.isort]`: Ruff formats and sorts imports in their place.
 
 use super::ctx::Ctx;
+use super::found::{EXCLUDE, Found, What, already, not_carried};
 use super::walk::{strings, walk};
-use super::{Found, What, already, not_carried};
 use serde_json::{Value, json};
 
 fn ruff(at: &[&str], value: Value) -> What {
@@ -22,7 +22,7 @@ pub fn black(_: &Ctx<'_>, doc: &Value) -> Vec<Found> {
             "skip-magic-trailing-comma" => ruff(&["format", "skip-magic-trailing-comma"], value.clone()),
             "skip-string-normalization" => already("`ruff format` normalizes quotes unless told not to"),
             "target-version" => not_carried("the Python version comes from requires-python"),
-            "include" | "exclude" | "extend-exclude" | "force-exclude" => not_carried(super::EXCLUDE),
+            "include" | "exclude" | "extend-exclude" | "force-exclude" => not_carried(EXCLUDE),
             _ => not_carried("`ruff format` has no such option"),
         };
         Some(vec![Found::new(key, what)])
@@ -45,9 +45,7 @@ pub fn isort(_: &Ctx<'_>, doc: &Value) -> Vec<Found> {
             None if name == "profile" && value == "black" => {
                 already("Ruff sorts imports the way `ruff format` expects")
             }
-            None if ["skip", "skip_glob", "extend_skip", "extend_skip_glob"].contains(&name) => {
-                not_carried(super::EXCLUDE)
-            }
+            None if ["skip", "skip_glob", "extend_skip", "extend_skip_glob"].contains(&name) => not_carried(EXCLUDE),
             None => not_carried("Ruff sorts imports in its default style"),
         };
         Some(vec![Found::new(key, what)])

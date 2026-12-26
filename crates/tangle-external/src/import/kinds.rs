@@ -1,9 +1,12 @@
 //! The tools whose configs are read, and where each keeps one.
 
+use super::chain::Layer;
 use super::ctx::Ctx;
-use super::{Found, biome, outside, prettier, python, ruff, rust, ty};
+use super::found::Found;
+use super::places::{self, Places};
+use super::{biome, outside, prettier, python, ruff, rust, ty};
 use serde_json::Value;
-use std::path::Path;
+use std::path::PathBuf;
 
 type Reader = fn(&Ctx<'_>, &Value) -> Vec<Found>;
 
@@ -13,7 +16,7 @@ pub struct Kind {
     /// Whether `tangle sync` writes a config in this one's place.
     pub synced: bool,
     /// Where one lives, the tool's own order: a file name, and the table inside a manifest.
-    pub places: &'static [(&'static str, &'static [&'static str])],
+    pub places: Places,
     pub read: Reader,
 }
 
@@ -21,86 +24,81 @@ pub const KINDS: &[Kind] = &[
     Kind {
         name: "ruff",
         synced: true,
-        places: &[
-            (".ruff.toml", &[]),
-            ("ruff.toml", &[]),
-            ("pyproject.toml", &["tool", "ruff"]),
-        ],
+        places: places::RUFF,
         read: ruff::read,
     },
     Kind {
         name: "biome",
         synced: true,
-        places: &[
-            ("biome.json", &[]),
-            ("biome.jsonc", &[]),
-            (".biome.json", &[]),
-            (".biome.jsonc", &[]),
-        ],
+        places: places::BIOME,
         read: biome::read,
     },
     Kind {
         name: "ty",
         synced: true,
-        places: &[("ty.toml", &[]), ("pyproject.toml", &["tool", "ty"])],
+        places: places::TY,
         read: ty::read,
     },
     Kind {
         name: "rustfmt",
         synced: true,
-        places: &[(".rustfmt.toml", &[]), ("rustfmt.toml", &[])],
+        places: places::RUSTFMT,
         read: rust::rustfmt,
     },
     Kind {
         name: "clippy",
         synced: true,
-        places: &[(".clippy.toml", &[]), ("clippy.toml", &[])],
+        places: places::CLIPPY,
         read: rust::clippy,
     },
     Kind {
         name: "black",
         synced: false,
-        places: &[("pyproject.toml", &["tool", "black"])],
+        places: places::BLACK,
         read: python::black,
     },
     Kind {
         name: "isort",
         synced: false,
-        places: &[("pyproject.toml", &["tool", "isort"])],
+        places: places::ISORT,
         read: python::isort,
     },
     Kind {
         name: "prettier",
         synced: false,
-        places: &[
-            ("package.json", &["prettier"]),
-            (".prettierrc", &[]),
-            (".prettierrc.json", &[]),
-            (".prettierrc.yaml", &[]),
-            (".prettierrc.yml", &[]),
-            (".prettierrc.toml", &[]),
-        ],
+        places: places::PRETTIER,
         read: prettier::read,
     },
     Kind {
         name: "actionlint",
         synced: false,
-        places: &[("actionlint.yaml", &[]), ("actionlint.yml", &[])],
+        places: places::ACTIONLINT,
         read: outside::actionlint,
     },
     Kind {
         name: "squawk",
         synced: false,
-        places: &[(".squawk.toml", &[])],
+        places: places::SQUAWK,
         read: outside::squawk,
     },
 ];
 
-/// Whether a tool finds a file of this name by itself.
-pub fn is_live_name(rel: &Path) -> bool {
-    let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    KINDS
-        .iter()
-        .flat_map(|k| k.places)
-        .any(|(n, table)| *n == name && table.is_empty())
+/// One live config.
+pub struct Chain {
+    pub kind: &'static Kind,
+    /// Its directory, root-relative.
+    pub dir: String,
+    /// The table it is inside a manifest (`tool.ruff`), or empty.
+    pub table: String,
+    /// The config, then the bases it extends, then what the tool reads beneath them.
+    pub layers: Vec<Layer>,
+}
+
+/// Everything found, before configs are weighed against each other.
+#[derive(Default)]
+pub struct Sources {
+    /// From the root down.
+    pub chains: Vec<Chain>,
+    /// Files that were not read, and why.
+    pub unread: Vec<(PathBuf, String)>,
 }

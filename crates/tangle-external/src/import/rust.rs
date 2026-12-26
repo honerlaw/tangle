@@ -1,8 +1,8 @@
 //! `rustfmt.toml` and `clippy.toml`.
 
 use super::ctx::Ctx;
+use super::found::{Found, What, already, not_carried};
 use super::walk::walk;
-use super::{Found, What, already, not_carried};
 use crate::rust::{CLIPPY_FACTS, RUSTFMT_STYLE};
 use serde_json::Value;
 

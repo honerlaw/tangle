@@ -74,7 +74,7 @@ fn label(outcome: &Outcome) -> (&'static str, &str) {
     }
 }
 
-/// One block per config; entries of one list with one outcome share a line.
+/// One block per config; settings with the same outcome share an entry.
 fn print_rows(rows: &[Row]) {
     let mut sources: Vec<&PathBuf> = Vec::new();
     for r in rows {
@@ -84,21 +84,26 @@ fn print_rows(rows: &[Row]) {
     }
     for source in sources {
         println!("{}", source.display());
-        let mut lines: BTreeMap<(&Outcome, String), Vec<&str>> = BTreeMap::new();
+        let mut entries: BTreeMap<&Outcome, BTreeMap<String, Vec<&str>>> = BTreeMap::new();
         for r in rows.iter().filter(|r| &r.source == source) {
-            let items = lines.entry((&r.outcome, r.key.join("."))).or_default();
-            items.extend(r.item.as_deref());
+            let settings = entries.entry(&r.outcome).or_default();
+            settings.entry(r.key.join(".")).or_default().extend(r.item.as_deref());
         }
-        for ((outcome, key), items) in lines {
+        for (outcome, settings) in entries {
             let (label, detail) = label(outcome);
-            let what: Vec<String> = [key, items.join(", ")].into_iter().filter(|s| !s.is_empty()).collect();
-            let what = if what.is_empty() {
-                "the file".to_string()
-            } else {
-                what.join(": ")
-            };
-            println!("  {label:<14}  {what}\n  {:<14}    {detail}", "");
+            let named: Vec<String> = settings.iter().map(|(key, items)| setting(key, items)).collect();
+            println!("  {label:<14}  {}\n  {:<14}    {detail}", named.join("; "), "");
         }
+    }
+}
+
+/// A setting's name, with the entries of its list the row is about.
+fn setting(key: &str, items: &[&str]) -> String {
+    match (key, items) {
+        ("", []) => "the file".to_string(),
+        ("", _) => items.join(", "),
+        (_, []) => key.to_string(),
+        _ => format!("{key}: {}", items.join(", ")),
     }
 }
 

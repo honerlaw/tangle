@@ -1,7 +1,7 @@
 //! What a reader may ask about the repository.
 
-use super::kinds::is_live_name;
-use super::{What, already, not_carried};
+use super::found::{What, already, not_carried};
+use super::places::is_live_name;
 use crate::owned::requires_python;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -47,4 +47,12 @@ impl Ctx<'_> {
             not_carried("the Python version comes from requires-python in pyproject.toml: set it there")
         }
     }
+}
+
+/// Facts about the repository the readers need.
+pub struct Repo<'a> {
+    pub root: &'a Path,
+    pub files: BTreeSet<&'a Path>,
+    pub tsc: bool,
+    pub domains: BTreeSet<&'static str>,
 }

@@ -1,11 +1,13 @@
 //! Where a repository uses Prettier, and which directories have a config of their own.
 
 use super::ctx::Repo;
+use super::found::{What, not_carried};
 use super::keys::Reader;
-use super::kinds::Sources;
+use super::kinds::{Chain, Sources};
 use super::version::Version;
 use super::voters::Governed;
 use super::{named, version, voters};
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// Where Prettier is used.
@@ -35,14 +37,8 @@ pub fn home(repo: &Repo<'_>, out: &Sources) -> Option<Home> {
     let depth = |dir: &str| Path::new(dir).components().count();
     let (dir, source) = match manifest {
         Some((dir, _)) if configured_below(repo, &dir, &configured) => {
-            let scripts = voters::formatted(repo, &everything(&dir));
-            let nearest = |f: &Path| {
-                f.ancestors()
-                    .skip(1)
-                    .map(crate::tools::slash)
-                    .find(|d| configured.contains(d))
-            };
-            let has = |dir: &str| scripts.iter().filter(|f| nearest(f).as_deref() == Some(dir)).count();
+            let has = governed(repo, &dir, &configured);
+            let has = |dir: &str| has.get(dir).copied().unwrap_or(0);
             configs.min_by_key(|(dir, _)| (std::cmp::Reverse(has(dir)), depth(dir)))
         }
         manifest => manifest.into_iter().chain(configs).min_by_key(|(dir, _)| depth(dir)),
@@ -56,6 +52,43 @@ pub fn home(repo: &Repo<'_>, out: &Sources) -> Option<Home> {
         version,
         top,
     })
+}
+
+/// How many of Prettier's files under `dir` each config is the nearest to; those that have none
+/// are under no name.
+fn governed(repo: &Repo<'_>, dir: &str, configured: &[String]) -> BTreeMap<String, usize> {
+    let configured: BTreeSet<&str> = configured.iter().map(String::as_str).collect();
+    let mut out = BTreeMap::new();
+    for f in voters::formatted(repo, &everything(dir)) {
+        let mut above = f.ancestors().skip(1).map(crate::tools::slash);
+        if let Some(d) = above.find(|d| configured.contains(d.as_str())) {
+            *out.entry(d).or_insert(0) += 1;
+        }
+    }
+    out
+}
+
+/// Gives no style from a config beneath the root that is no script's (`docs/.prettierrc`), unless
+/// there are no scripts to say so.
+pub fn of_no_script(repo: &Repo<'_>, out: &mut Sources) {
+    if voters::formatted(repo, &everything("")).is_empty() {
+        return;
+    }
+    let governed = governed(repo, "", &configured(repo, out, "prettier"));
+    let idle = |c: &&mut Chain| c.kind.name == "prettier" && !c.dir.is_empty() && !governed.contains_key(&c.dir);
+    let found = out.chains.iter_mut().filter(idle).flat_map(|c| &mut c.layers);
+    for f in found
+        .flat_map(|l| &mut l.found)
+        .filter(|f| matches!(f.what, What::Fact { .. }))
+    {
+        f.what = not_carried("no script takes its style from this config");
+    }
+}
+
+/// Whether Prettier's scripts are all outside `dir`.
+pub fn is_idle(repo: &Repo<'_>, dir: &str) -> bool {
+    let scripts = |dir| voters::formatted(repo, &everything(dir)).len();
+    scripts(dir) == 0 && scripts("") > 0
 }
 
 /// Prettier's files under `dir`.

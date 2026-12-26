@@ -77,6 +77,9 @@ fn biome_puts_what_names_files_first_and_then_its_config() {
     let text = "[*.ts]\nindent_style = space\n[web/**]\nindent_style = tab\n[*.ts]\nindent_style = space\n";
     let plan = biome("twice", "", text, &["web/a.ts"]);
     assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"space\""));
+    // To Biome a width of 0 is one.
+    let plan = biome("zero", "", "[*]\nindent_size = 0\n", &["a.ts"]);
+    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("0"));
     // There `unset` is Biome's default, and not what its config says.
     let plan = biome("unset", SPACES, "[*.ts]\nindent_style = unset\n", &["a.ts"]);
     assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"tab\""));
@@ -129,5 +132,38 @@ fn a_width_in_the_config_is_not_said_to_settle_tabs() {
     assert!(
         matches!(rows.as_slice(), [Outcome::NotCarried(w)] if w.contains("nested")),
         "{rows:?}"
+    );
+}
+
+#[test]
+fn a_config_of_no_script_gives_no_style() {
+    let docs = ("docs/.prettierrc", "{\"tabWidth\": 4, \"singleQuote\": true}");
+    let plan = planned("none", &[THREE, docs, ("docs/a.md", ""), ("src/a.ts", "")]);
+    assert_eq!(fact(&plan, "format.indent-width"), None);
+    assert_eq!(fact(&plan, "format.indent-style").as_deref(), Some("\"space\""));
+    let rows = outcomes(&plan, "docs/.prettierrc", "tabWidth");
+    assert!(matches!(rows.as_slice(), [Outcome::NotCarried(_)]), "{rows:?}");
+    // Nor do Prettier's defaults, if it is used only there.
+    assert_eq!(planned("only", &[docs, ("docs/a.md", ""), ("src/a.ts", "")]).facts, []);
+    // With no scripts to go by, it is all there is.
+    let plan = planned("all", &[THREE, docs, ("docs/a.md", ""), ("src/a.json", "{}")]);
+    assert_eq!(outcomes(&plan, "docs/.prettierrc", "tabWidth").len(), 1);
+}
+
+#[test]
+fn sections_that_say_the_same_have_the_same_outcome() {
+    let text = "[*]\nindent_size = 4\n[*.{ts,tsx}]\nindent_size = 4\n";
+    let of = |config: (&str, &str)| {
+        let scripts = [("a.js", ""), ("b.ts", "")];
+        let mut files = vec![THREE, (".editorconfig", text), config];
+        files.extend(scripts);
+        let plan = planned("sections", &files);
+        ["*.indent_size", "*.{ts,tsx}.indent_size"].map(|key| outcomes(&plan, ".editorconfig", key).remove(0))
+    };
+    assert!(matches!(of(("x.md", "")), [Outcome::Imported(_), Outcome::Imported(_)]));
+    let unread = of(("prettier.config.mjs", "export default {};\n"));
+    assert!(
+        matches!(unread, [Outcome::NotCarried(_), Outcome::NotCarried(_)]),
+        "{unread:?}"
     );
 }

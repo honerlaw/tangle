@@ -41,11 +41,19 @@ pub fn settle(mut layers: Vec<Layer>, dir: &str) -> Vec<Layer> {
         }
     }
     let best = winners(&layers);
+    let all: BTreeMap<(usize, usize), What> = best
+        .values()
+        .map(|(_, l, n)| ((*l, *n), layers[*l].found[*n].what.clone()))
+        .collect();
     let names: Vec<PathBuf> = layers.iter().map(|l| l.source.clone()).collect();
     for (l, layer) in layers.iter_mut().enumerate() {
         for (n, f) in layer.found.iter_mut().enumerate() {
             let winner = fact(f).and_then(|k| best.get(&k)).copied();
-            if let Some((_, wl, _)) = winner.filter(|(_, wl, wn)| (*wl, *wn) != (l, n)) {
+            // Sections of an `.editorconfig` that say the same are all imported.
+            let same = |(_, wl, wn): &(u8, usize, usize)| *wl == l && all[&(l, *wn)] == f.what;
+            let sections = layer.source == Path::new(".editorconfig");
+            let beaten = winner.filter(|w| (w.1, w.2) != (l, n) && !(sections && same(w)));
+            if let Some((_, wl, _)) = beaten {
                 f.what = What::Kept(if wl == l {
                     "another key of this file wins over it".to_string()
                 } else {

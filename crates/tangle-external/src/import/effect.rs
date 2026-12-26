@@ -106,7 +106,9 @@ fn number(value: &str) -> Option<u64> {
 fn style(option: &str, value: &str, reader: Reader) -> What {
     let value: Value = match (option, number(value)) {
         (_, _) if value == "unset" => return already("it is unset"),
-        (_, Some(0)) if !reader.is_old() => return already("the formatter passes over a width of 0"),
+        (_, Some(0)) if matches!(reader, Reader::Prettier { major: 3.. }) => {
+            return already("Prettier passes over a width of 0");
+        }
         ("indent-width" | "line-width", Some(n)) => json!(n),
         ("indent-style", _) if ["tab", "space"].contains(&value) => json!(value),
         ("quote-style", _) if ["single", "double"].contains(&value) => json!(value),

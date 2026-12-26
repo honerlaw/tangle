@@ -7,7 +7,7 @@ use super::keys::{PRETTIER, Reader, option, parse};
 use super::prettier;
 use super::vote::{Alike, By, alike, most_common};
 use super::voters::Script;
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 /// What an `.editorconfig` comes to.
 pub struct Reading {
@@ -44,7 +44,11 @@ pub fn read(text: &str, scripts: &[Script<'_>], reader: Reader, config: &Style) 
     let style = most_common(&alike);
     let mut outcomes = outcomes(by, &alike, &style);
     let mut open = style;
-    once(by, &mut outcomes, &mut open);
+    for (place, (_, what)) in &outcomes {
+        if let What::Fact { at, .. } = what {
+            open.retain(|option, _| at.last() != Some(option) || by.outweighs(*place, option));
+        }
+    }
     let mut found = Vec::new();
     if parsed.is_none() {
         let why = "a line of it is not `key = value` or `[section]`, for which the formatter ignores the file";
@@ -129,23 +133,6 @@ fn beside(a: &Alike, what: What, style: &Style) -> (Weight, What) {
         (false, false) => {
             let why = "tangle has one style, and another is more common here";
             (Weight::Rarer, not_carried(why))
-        }
-    }
-}
-
-/// Imports each option once, from the setting that tells most, and leaves the others `open`.
-fn once(by: By<'_>, outcomes: &mut BTreeMap<Place, (Weight, What)>, open: &mut Style) {
-    let mut taken = BTreeSet::new();
-    for weight in [Weight::Stands, Weight::Same] {
-        for (place, (_, what)) in outcomes.iter_mut().filter(|(_, (w, _))| *w == weight) {
-            let What::Fact { at, .. } = &*what else { continue };
-            let Some(option) = at.last().filter(|o| !by.outweighs(*place, o)).cloned() else {
-                continue;
-            };
-            open.remove(&option);
-            if !taken.insert(option) {
-                *what = already("it is the style imported");
-            }
         }
     }
 }

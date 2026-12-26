@@ -10,6 +10,8 @@ use super::ctx::Repo;
 use super::editorconfig::{self, Reader};
 use super::found::{Found, What, not_carried};
 use super::kinds::{Chain, KINDS, Sources};
+use super::version::Version;
+use super::voters::Governed;
 use super::{biome, load, named, prettier, version, voters};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
@@ -24,45 +26,56 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
         c.kind.name == "biome" && biome::formats(&docs) && biome::uses_editorconfig(&docs)
     });
     if let Some(n) = takes {
-        let includes = biome::includes(&documents(repo, &out.chains[n]));
-        let layer = editorconfig(repo, &out.chains[n].dir, Reader::Biome, &includes);
+        let governed = Governed {
+            dir: &out.chains[n].dir,
+            reader: Reader::Biome,
+            includes: biome::includes(&documents(repo, &out.chains[n])),
+            others: configured_beneath(&out.chains, "biome", &out.chains[n].dir),
+        };
+        let layer = editorconfig(repo, &governed, &[]);
         out.chains[n].layers.extend(layer);
     }
-    let Some((home, source, major)) = home(repo, &out.chains) else {
+    let Some((home, source, version)) = home(repo, &out.chains) else {
         return;
     };
+    for c in out.chains.iter_mut().filter(|c| c.kind.name == "prettier") {
+        c.layers
+            .iter_mut()
+            .for_each(|l| prettier::of_version(&mut l.found, version));
+    }
     let biome = nearest(&home, |dir| chain_in(&out.chains, "biome", dir));
     if biome.is_some_and(|n| biome::formats(&documents(repo, &out.chains[n]))) {
         return;
     }
     out.unread.extend(nested_editorconfigs(repo, &home));
-    for c in out.chains.iter_mut().filter(|c| c.kind.name == "prettier") {
-        c.layers
-            .iter_mut()
-            .for_each(|l| prettier::of_version(&mut l.found, major));
-    }
     let own = nearest(&home, |dir| {
         let unread = unread_in(repo, dir).map(|_| None);
         chain_in(&out.chains, "prettier", dir).map(Some).or(unread)
     });
     let read = |n: &usize| out.chains[*n].layers[0].found.iter().all(|f| !f.key.is_empty());
     let known = own.is_none_or(|n| n.as_ref().is_some_and(read));
-    let mut beneath = editorconfig(repo, &home, Reader::Prettier { major }, &[]);
+    let said: Vec<Found> = own
+        .as_ref()
+        .copied()
+        .flatten()
+        .map_or_else(Vec::new, |n| out.chains[n].layers[0].found.clone());
+    let governed = Governed {
+        dir: &home,
+        reader: Reader::Prettier { major: version.0 },
+        includes: Vec::new(),
+        others: configured_beneath(&out.chains, "prettier", &home),
+    };
+    let mut beneath = editorconfig(repo, &governed, &said);
+    if let Some(l) = &mut beneath {
+        editorconfig::under(&mut l.found, &said);
+    }
     let mut defaults = Layer {
-        found: prettier::defaults(major),
+        found: prettier::defaults(version.0),
         ..Layer::of(&source)
     };
-    if let Some(n) = own.flatten() {
-        let said = &out.chains[n].layers[0].found;
-        if let Some(l) = &mut beneath {
-            editorconfig::under(&mut l.found, said);
-        }
-        defaults
-            .found
-            .retain(|d| !prettier::says_endings(d) || !said.iter().any(prettier::says_endings));
-    }
-    let endings = beneath.iter().flat_map(|l| &l.found).any(prettier::says_endings);
-    defaults.found.retain(|d| !endings || !prettier::says_endings(d));
+    let sets = |f: &&Found| prettier::says_endings(f) && matches!(f.what, What::Fact { .. });
+    let settled = beneath.iter().flat_map(|l| &l.found).find(sets).is_some() || said.iter().any(prettier::says_endings);
+    defaults.found.retain(|d| !settled || !prettier::says_endings(d));
     if !known {
         let layers = beneath.iter_mut().chain([&mut defaults]);
         for f in layers
@@ -94,10 +107,10 @@ fn alone(dir: String, layer: Layer) -> Option<Chain> {
     })
 }
 
-/// Where Prettier is used, the file that shows it, and the major version asked for.
-fn home(repo: &Repo<'_>, chains: &[Chain]) -> Option<(String, PathBuf, u64)> {
+/// Where Prettier is used, the file that shows it, and the newest version asked for.
+fn home(repo: &Repo<'_>, chains: &[Chain]) -> Option<(String, PathBuf, Version)> {
     let depends = version::dependency(repo);
-    let major = depends.as_ref().map_or(version::NEWEST, |(_, major)| *major);
+    let version = depends.as_ref().map_or(version::NEWEST, |(_, version)| *version);
     let unread = repo.files.iter().filter(|f| named::is_unread_prettier(f));
     let unread = unread.map(|f| (parent(f), f.to_path_buf()));
     let configured = chains.iter().filter(|c| c.kind.name == "prettier");
@@ -105,7 +118,7 @@ fn home(repo: &Repo<'_>, chains: &[Chain]) -> Option<(String, PathBuf, u64)> {
     let manifest = depends.map(|(m, _)| (parent(&m), m));
     let all = manifest.into_iter().chain(configs).chain(unread);
     let (dir, source) = all.min_by_key(|(dir, _)| Path::new(dir).components().count())?;
-    Some((dir, source, major))
+    Some((dir, source, version))
 }
 
 fn parent(file: &Path) -> String {
@@ -115,6 +128,12 @@ fn parent(file: &Path) -> String {
 /// What `find` gives for `dir` or the nearest directory above it.
 fn nearest<T>(dir: &str, find: impl Fn(&str) -> Option<T>) -> Option<T> {
     Path::new(dir).ancestors().find_map(|a| find(&crate::tools::slash(a)))
+}
+
+/// The directories beneath `dir` with a config of the tool's own.
+fn configured_beneath(chains: &[Chain], tool: &str, dir: &str) -> Vec<String> {
+    let beneath = |c: &&Chain| c.kind.name == tool && c.dir != dir && Path::new(&c.dir).starts_with(dir);
+    chains.iter().filter(beneath).map(|c| c.dir.clone()).collect()
 }
 
 fn chain_in(chains: &[Chain], tool: &str, dir: &str) -> Option<usize> {
@@ -155,10 +174,10 @@ fn documents(repo: &Repo<'_>, chain: &Chain) -> Vec<Value> {
     read.collect()
 }
 
-fn editorconfig(repo: &Repo<'_>, dir: &str, reader: Reader, includes: &[Vec<String>]) -> Option<Layer> {
+fn editorconfig(repo: &Repo<'_>, of: &Governed<'_>, config: &[Found]) -> Option<Layer> {
     let rel = Path::new(".editorconfig");
     let text = repo.files.contains(rel).then(|| load::read(repo.root, rel).ok())??;
-    let found: Vec<Found> = editorconfig::read(&text, &voters::scripts(repo, dir, reader, includes), reader);
+    let found: Vec<Found> = editorconfig::read(&text, &voters::scripts(repo, of, &text), of.reader, config);
     Some(Layer {
         found,
         ..Layer::of(rel)

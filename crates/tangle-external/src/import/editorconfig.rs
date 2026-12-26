@@ -4,7 +4,7 @@
 use super::found::{Found, What, already, not_carried};
 use super::sections::{self, Section};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
 /// The formatter that reads it. Biome takes only `indent_size` for a width, and no quotes.
@@ -14,12 +14,15 @@ pub enum Reader {
     Prettier { major: u64 },
 }
 
+/// Any version: they take the same keys.
+const PRETTIER: Reader = Reader::Prettier { major: 3 };
+
 /// One setting's section and value.
 type Settings = BTreeMap<String, (String, String)>;
 
 /// The settings that matter to `reader`. tangle has one style, so it is the most common one of
-/// `scripts`.
-pub fn read(text: &str, scripts: &[&Path], reader: Reader) -> Vec<Found> {
+/// `scripts`, in what the formatter's own `config` does not say.
+pub fn read(text: &str, scripts: &[&Path], reader: Reader, config: &[Found]) -> Vec<Found> {
     let sections = match reader {
         Reader::Prettier { major: 1 | 2 } => Some(sections::lenient(text)),
         Reader::Prettier { .. } => sections::strict(text),
@@ -29,7 +32,7 @@ pub fn read(text: &str, scripts: &[&Path], reader: Reader) -> Vec<Found> {
         let why = "a line of it is not `key = value` or `[section]`, for which the formatter ignores the file";
         return vec![Found::new(&[], not_carried(why))];
     };
-    let script = most_common(&sections, scripts, reader);
+    let script = most_common(&sections, scripts, reader, config);
     let (settings, mut out) = resolved(&sections, script, reader);
     for section in sections.iter().filter(|s| !s.names(script)) {
         for (key, value) in section.pairs.iter().filter(|(k, _)| option(k, reader).is_some()) {
@@ -37,7 +40,7 @@ pub fn read(text: &str, scripts: &[&Path], reader: Reader) -> Vec<Found> {
             let why = if !section.is_read() {
                 not_carried("tangle does not read such a pattern")
             } else if !scripts.iter().any(|f| section.names(f)) {
-                already("no script here is in this section")
+                already("no script that takes its style from here is in this section")
             } else if same {
                 match effect(&settings, key, reader) {
                     Some(What::Fact { .. }) | None => already("it is the style imported"),
@@ -71,13 +74,13 @@ fn resolved(sections: &[Section], file: &Path, reader: Reader) -> (Settings, Vec
 }
 
 /// A script with the style most have; one named `a.ts` if there is none.
-fn most_common<'a>(sections: &[Section], scripts: &[&'a Path], reader: Reader) -> &'a Path {
+fn most_common<'a>(sections: &[Section], scripts: &[&'a Path], reader: Reader, config: &[Found]) -> &'a Path {
     let mut alike: BTreeMap<Vec<String>, Vec<&'a Path>> = BTreeMap::new();
     for f in scripts {
         let settings = resolved(sections, f, reader).0;
         // Only what comes to something: a key that is refused or outweighed is no style.
         let style = settings.keys().filter_map(|key| match effect(&settings, key, reader)? {
-            What::Fact { at, value, .. } => Some(format!("{} {value}", at.join("."))),
+            What::Fact { at, value, .. } => (!says(config, at.last()?)).then(|| format!("{} {value}", at.join("."))),
             _ => None,
         });
         let mut style: Vec<String> = style.collect();
@@ -90,17 +93,30 @@ fn most_common<'a>(sections: &[Section], scripts: &[&'a Path], reader: Reader) -
 
 /// What the config above it says already stands, whichever section says otherwise.
 pub fn under(found: &mut [Found], config: &[Found]) {
-    let says = |option: &str| {
-        config
-            .iter()
-            .any(|f| matches!(&f.what, What::Fact { at, .. } if at.last().is_some_and(|k| k == option)))
-    };
     for f in found.iter_mut().filter(|f| matches!(f.what, What::NotCarried(_))) {
-        let option = f.key.last().and_then(|k| option(k, Reader::Prettier { major: 0 }));
-        if option.is_some_and(says) {
+        let option = f.key.last().and_then(|k| option(k, PRETTIER));
+        if option.is_some_and(|o| says(config, o)) {
             f.what = What::Kept("Prettier's config says it for every file".into());
         }
     }
+}
+
+/// Whether a config sets one of the formatter's options.
+fn says(config: &[Found], option: &str) -> bool {
+    let sets = |f: &Found| matches!(&f.what, What::Fact { at, .. } if at.last().is_some_and(|k| k == option));
+    config.iter().any(sets)
+}
+
+/// Whether Prettier takes a file's style from the nested `.editorconfig` and not the root one:
+/// it is a root of its own, or sets what the other does.
+pub fn replaces(nested: &str, root: &str) -> bool {
+    let options = |text: &str| -> BTreeSet<&'static str> {
+        let sections = sections::lenient(text);
+        let keys = sections.iter().flat_map(|s| &s.pairs);
+        keys.filter_map(|(k, _)| option(k, PRETTIER)).collect()
+    };
+    let is_root = |l: &str| l.to_lowercase().split_whitespace().collect::<String>() == "root=true";
+    nested.lines().any(is_root) || !options(nested).is_disjoint(&options(root))
 }
 
 /// A value as Prettier takes it: quotes around a word are none, and around a number make it no

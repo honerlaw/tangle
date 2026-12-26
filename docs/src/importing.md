@@ -47,7 +47,9 @@ A line Prettier 3 or Biome cannot parse, such as a comment after a section's nam
 the whole file, and the import does the same. Biome matches a few patterns with an empty choice
 (`*.[jt]s{,x}`) to fewer files than Prettier; the import goes by Prettier's reading.
 
-`endOfLine: "auto"` keeps each file's own line endings, which Biome cannot do, so it is not carried.
+`endOfLine: "auto"` keeps each file's own line endings, which Biome cannot do, so it is not carried. Nor are
+options tangle has no setting for, such as `singleAttributePerLine`: files that rely on one are
+formatted anew.
 
 ESLint's config and the `tsconfig.json` files stay where they are, and stay committed: tangle
 reads them in place.

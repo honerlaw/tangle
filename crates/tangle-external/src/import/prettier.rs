@@ -2,6 +2,7 @@
 
 use super::ctx::Ctx;
 use super::found::{Found, What, already, not_carried};
+use super::version::Version;
 use super::walk::walk;
 use serde_json::{Value, json};
 
@@ -45,15 +46,18 @@ fn option(name: &str, value: &Value) -> What {
         ("endOfLine", Some("lf" | "crlf" | "cr")) => style("line-ending", value.clone()),
         ("endOfLine", Some("auto")) => not_carried(OWN_ENDINGS),
         ("overrides", _) => not_carried("tangle has one style per repository, not one per path"),
+        ("singleAttributePerLine" | "objectWrap" | "experimentalOperatorPosition", _) => {
+            not_carried("tangle has no setting for it")
+        }
         ("plugins", _) => not_carried("Biome runs no Prettier plugins"),
         _ => not_carried(FORMAT_ONLY),
     }
 }
 
 /// Settles what depends on the version: `jsxBracketSameLine` became `bracketSameLine` in 2.4.
-pub fn of_version(found: &mut [Found], major: u64) {
-    let (gone, why) = if major == 1 {
-        ("bracketSameLine", "Prettier 1 has no such option")
+pub fn of_version(found: &mut [Found], version: Version) {
+    let (gone, why) = if version < (2, 4) {
+        ("bracketSameLine", "Prettier has no such option before 2.4")
     } else {
         (
             "jsxBracketSameLine",

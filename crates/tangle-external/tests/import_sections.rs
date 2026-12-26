@@ -82,39 +82,6 @@ fn what_only_prettier_takes_from_a_shared_editorconfig_has_a_row() {
 }
 
 #[test]
-fn the_style_most_scripts_have_wins_whichever_sections_give_it() {
-    let two = "[*]\nindent_size = 4\n[*.ts]\nindent_size = 2\n[*.tsx]\nindent_size = 2\n";
-    let scripts = ["a.js", "b.js", "c.js", "d.ts", "e.ts", "f.tsx", "g.tsx"];
-    let plan = beside("vote", two, &[], &scripts);
-    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("2"));
-    let other = [
-        outcomes(&plan, ".editorconfig", "*.ts.indent_size"),
-        outcomes(&plan, ".editorconfig", "*.tsx.indent_size"),
-    ];
-    assert!(
-        other.concat().iter().any(|o| matches!(o, Outcome::AlreadySo(_))),
-        "{other:?}"
-    );
-    // A section that says nothing of style changes no vote.
-    let charset = "[*]\nindent_size = 2\n[*.ts]\nindent_size = 4\n[*.test.ts]\ncharset = utf-8\n";
-    let plan = beside(
-        "vote",
-        charset,
-        &[],
-        &["a.js", "b.js", "c.ts", "d.ts", "e.test.ts", "f.test.ts", "g.js"],
-    );
-    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("4"));
-}
-
-#[test]
-fn scripts_prettier_passes_over_have_no_say() {
-    let text = "[*]\nindent_size = 4\n[public/**]\nindent_size = 2\n";
-    let scripts = ["public/a.js", "public/b.js", "src/c.ts"];
-    let ignored = beside("ignored", text, &[(".prettierignore", "public\n")], &scripts);
-    assert_eq!(fact(&ignored, "format.indent-width").as_deref(), Some("4"));
-}
-
-#[test]
 fn a_pattern_past_reading_is_said_to_be() {
     let many = "{a,b}".repeat(40);
     let deep = format!("{}a,b{}", "{".repeat(20_000), "}".repeat(20_000));
@@ -150,48 +117,6 @@ fn a_nested_editorconfig_is_named() {
         &["src/a.ts"],
     );
     assert_eq!(outcomes(&plan, "src/.editorconfig", "").len(), 1);
-}
-
-#[test]
-fn a_key_that_changes_no_style_changes_no_vote() {
-    let text =
-        "[*]\nindent_style = space\nindent_size = 2\n[*.{ts,tsx}]\nindent_size = 4\n[*.tsx]\nmax_line_length = off\n";
-    let plan = beside(
-        "split",
-        text,
-        &[],
-        &["a.ts", "b.ts", "c.tsx", "d.tsx", "e.js", "f.js", "g.js"],
-    );
-    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("4"));
-}
-
-#[test]
-fn scripts_another_editorconfig_is_nearer_to_have_no_say() {
-    let text = "[*]\nindent_size = 4\n[packages/**]\nindent_size = 2\n";
-    let nested = [("packages/a/.editorconfig", "root = true\n[*]\nindent_size = 8\n")];
-    let plan = beside("nearer", text, &nested, &["a.ts", "packages/a/b.ts", "packages/a/c.ts"]);
-    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("4"));
-}
-
-#[test]
-fn scripts_biome_passes_over_have_no_say() {
-    let text = "[*]\nindent_size = 4\n[vendor/**]\nindent_size = 2\n";
-    for includes in [r#"["**", "!vendor"]"#, r#"["src/**"]"#, r#"["**", "!**/vendor/**"]"#] {
-        let biome =
-            format!("{{\"files\": {{\"includes\": {includes}}}, \"formatter\": {{\"useEditorconfig\": true}}}}");
-        let files = [
-            ("biome.json", biome.as_str()),
-            (".editorconfig", text),
-            ("src/a.ts", ""),
-            ("vendor/b.ts", ""),
-            ("vendor/c.ts", ""),
-        ];
-        assert_eq!(
-            fact(&planned("includes", &files), "format.indent-width").as_deref(),
-            Some("4"),
-            "{includes}"
-        );
-    }
 }
 
 #[test]

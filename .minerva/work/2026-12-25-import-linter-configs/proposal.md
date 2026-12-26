@@ -120,7 +120,8 @@ are reused, never copied. New direct dependencies: `json-strip-comments` and `ig
    No exemption is written for a rule tangle leaves off or a rule off everywhere.
 4. A second run changes nothing. Comments, order and values in an existing tangle.toml survive.
 5. `--dry-run` writes nothing.
-6. Files formatted the way Prettier does under a fixture's options pass the imported Biome format check.
+6. Files formatted the way Prettier does under a fixture's options pass the imported Biome format check, for the
+   options `[external.biome.format]` has a key for; a row says of each other one that it is not carried.
 7. A table test compares every carried Ruff, Biome and ty shape with that tool's own matching over sample paths,
    including directories named like files (`a/test_dir/foo.py`, `x.test.d/y.ts`): none is wider. Overrides that
    subtract files (all three forms) and Ruff's `!` patterns give no exemption, and every exemption written survives `tangle sync`.

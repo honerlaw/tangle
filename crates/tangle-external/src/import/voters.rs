@@ -3,16 +3,26 @@
 
 use super::ctx::Repo;
 use super::editorconfig::Reader;
-use super::{load, named};
+use super::{editorconfig, load, named};
 use crate::biome::EXTENSIONS;
 use globset::GlobBuilder;
 use ignore::gitignore::{Gitignore, GitignoreBuilder};
 use std::path::Path;
 
-/// The scripts under `dir`, less a tool's own config, what the formatter passes over, and what
-/// another `.editorconfig` is nearer to. `includes` are Biome's own lists, if it has any.
-pub fn scripts<'a>(repo: &'a Repo<'_>, dir: &str, reader: Reader, includes: &[Vec<String>]) -> Vec<&'a Path> {
-    let ignored = ignored(repo, reader);
+/// The files one config speaks for.
+pub struct Governed<'a> {
+    pub dir: &'a str,
+    pub reader: Reader,
+    /// Biome's own lists, if it has any: each must take a file.
+    pub includes: Vec<Vec<String>>,
+    /// The directories beneath with a config of their own.
+    pub others: Vec<String>,
+}
+
+/// The scripts it speaks for, less a tool's own config and what the formatter passes over; and
+/// of those, the ones that take their style from the root `.editorconfig`, whose text is `root`.
+pub fn scripts<'a>(repo: &'a Repo<'_>, of: &Governed<'_>, root: &str) -> Vec<&'a Path> {
+    let ignored = ignored(repo, of.reader);
     let formats = |f: &Path| {
         let own = f.to_string_lossy().contains(".config.") || named::is_unread_prettier(f);
         let script = f
@@ -20,18 +30,25 @@ pub fn scripts<'a>(repo: &'a Repo<'_>, dir: &str, reader: Reader, includes: &[Ve
             .and_then(|e| e.to_str())
             .is_some_and(|e| EXTENSIONS.contains(&e));
         let passed = ignored.matched_path_or_any_parents(f, false).is_ignore();
-        let below = f.strip_prefix(dir).ok();
-        script && !own && !passed && below.is_some_and(|b| includes.iter().all(|i| included(i, b)))
+        let below = f.strip_prefix(of.dir).ok();
+        script && !own && !passed && below.is_some_and(|b| of.includes.iter().all(|i| included(i, b)))
     };
     let all: Vec<&Path> = repo.files.iter().copied().filter(|f| formats(f)).collect();
-    let nearer = |f: &Path| {
-        let above = f.ancestors().skip(1).filter(|d| !d.as_os_str().is_empty());
-        above
-            .map(|d| d.join(".editorconfig"))
-            .any(|e| repo.files.contains(e.as_path()))
-    };
-    let by_root: Vec<&Path> = all.iter().copied().filter(|f| !nearer(f)).collect();
-    if by_root.is_empty() { all } else { by_root }
+    let others = nested(repo, of.reader, root);
+    let elsewhere = |f: &Path| of.others.iter().any(|d| f.starts_with(d)) || others.iter().any(|d| f.starts_with(d));
+    let here: Vec<&Path> = all.iter().copied().filter(|f| !elsewhere(f)).collect();
+    if here.is_empty() { all } else { here }
+}
+
+/// The directories whose own `.editorconfig` gives their style. Biome reads only the root one.
+fn nested<'a>(repo: &'a Repo<'_>, reader: Reader, root: &str) -> Vec<&'a Path> {
+    let configs = repo
+        .files
+        .iter()
+        .filter(|f| f.ends_with(".editorconfig") && reader != Reader::Biome);
+    let dirs = configs.filter_map(|f| Some((f.parent()?, load::read(repo.root, f).ok()?)));
+    let own = dirs.filter(|(dir, text)| !dir.as_os_str().is_empty() && editorconfig::replaces(text, root));
+    own.map(|(dir, _)| dir).collect()
 }
 
 /// What `.prettierignore` names, for Prettier.

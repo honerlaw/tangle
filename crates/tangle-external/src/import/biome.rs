@@ -40,7 +40,19 @@ pub fn uses_editorconfig(docs: &[Value]) -> bool {
 /// The lists that must each take a file for Biome to format it.
 pub fn includes(docs: &[Value]) -> Vec<Vec<String>> {
     let at = ["/files/includes", "/formatter/includes"];
-    at.iter().filter_map(|at| first(docs, at)).map(strings).collect()
+    let listed = at.iter().filter_map(|at| first(docs, at)).map(strings);
+    let overrides = docs.iter().filter_map(|d| d["overrides"].as_array()).flatten();
+    let off = overrides.filter(|o| !formats(std::slice::from_ref(o))).filter_map(|o| {
+        let named = strings(&o["includes"]);
+        // One that names files by exception is left to vote.
+        let plain = named.iter().all(|p| !p.starts_with('!'));
+        plain.then(|| {
+            std::iter::once("**".to_string())
+                .chain(named.iter().map(|p| format!("!{p}")))
+                .collect()
+        })
+    });
+    listed.chain(off).collect()
 }
 
 pub fn read(ctx: &Ctx<'_>, doc: &Value) -> Vec<Found> {

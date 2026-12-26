@@ -118,6 +118,7 @@ fn a_renamed_ruff_code_is_exempted_by_its_name_now() {
     // `TC006` is another rule, which the config leaves on.
     assert_eq!(old("TCH006"), ["ruff/TC010 **/a.py"]);
     assert_eq!(old("PGH001"), ["ruff/S307 **/a.py"]);
+    assert_eq!(old("M001"), ["ruff/RUF100 **/a.py"]);
 }
 
 #[test]
@@ -132,7 +133,8 @@ fn an_option_is_carried_where_the_version_has_it() {
         fact(&plan, "format.bracket-same-line")
     };
     assert_eq!(read("^1.19.0").as_deref(), Some("true"));
-    assert_eq!(read("^2.8.0").as_deref(), Some("false"));
+    assert_eq!(read("2.3.2").as_deref(), Some("true"));
+    assert_eq!(read("^2.3.0").as_deref(), Some("false"));
     assert_eq!(read("^3.0.0").as_deref(), Some("false"));
 }
 
@@ -147,4 +149,21 @@ fn prettier_1_line_endings_that_are_set_are_settled() {
     assert_eq!(left((".prettierrc", "{\"endOfLine\": \"lf\"}")), 0);
     assert_eq!(left((".editorconfig", "[*]\nend_of_line = lf\n")), 0);
     assert_eq!(left((".prettierrc", "{\"semi\": false}")), 1);
+    assert_eq!(left((".editorconfig", "[*.bat]\nend_of_line = crlf\n")), 1);
+}
+
+#[test]
+fn an_option_no_formatter_here_has_is_not_carried_beside_biome_either() {
+    let biome = ("biome.json", r#"{"formatter": {"indentStyle": "space"}}"#);
+    let old = (
+        ".prettierrc",
+        r#"{"jsxBracketSameLine": true, "singleAttributePerLine": true}"#,
+    );
+    let plan = planned("both", &[THREE, biome, old, ("a.tsx", "")]);
+    assert_eq!(fact(&plan, "format.bracket-same-line"), None);
+    let rows = outcomes(&plan, ".prettierrc", "singleAttributePerLine");
+    assert!(
+        matches!(rows.as_slice(), [Outcome::NotCarried(w)] if w.starts_with("tangle has no")),
+        "{rows:?}"
+    );
 }

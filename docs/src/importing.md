@@ -94,7 +94,7 @@ delete it.
 - **One style for the repository.** tangle has no style per directory, so a nested config's value
   applies everywhere, and its row says so. That goes for a `docs/.prettierrc` meant only for Markdown
   too: write your scripts' own style in its place in `tangle.toml`. If they have a config, its rows
-  marked "kept" show what that is.
+  marked "kept" show what that is; an option it leaves out is Prettier's default.
 - **A base config** (`extend`, `extends`) that is a file in the repository gives its style beneath
   the config that names it. The rules it turns off are listed, not exempted, unless it is itself
   the config of some files: a `ruff.toml` or `biome.json` at the root, or in a directory whose files

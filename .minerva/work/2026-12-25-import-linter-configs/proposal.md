@@ -1,7 +1,7 @@
 # Proposal: import-linter-configs
 
 **Date**: 2026-12-25
-**Status**: Draft
+**Status**: Shipped (2026-12-26)
 
 ## Goal
 `tangle import` reads the linter and formatter configs a repository already has, writes every setting
@@ -47,7 +47,7 @@ nothing is written; it applies to every per-path rule-off of that run.
 **What is read.**
 | Source | Goes to |
 |---|---|
-| `.ruff.toml`, `ruff.toml`, `[tool.ruff]` (lint settings at top level too) | `external.ruff`, exemptions |
+| `.ruff.toml`, `ruff.toml`, `[tool.ruff]` (lint settings at top level too; renamed rule codes by their new name) | `external.ruff`, exemptions |
 | `[tool.black]`, `[tool.isort]` | `external.ruff` format / isort |
 | `biome.json(c)` (Biome 2; from 1.x its renamed format keys and overrides' `include`) | `external.biome`, exemptions |
 | `prettier` in package.json, `.prettierrc` (JSON, YAML), `.prettierrc.{json,yaml,yml,toml}` | `external.biome.format` |
@@ -64,17 +64,22 @@ nothing is written; it applies to every per-path rule-off of that run.
   `[*]` and sections naming JS/TS files. Only those get rows, and it is never listed as replaced.
 - Prettier's defaults are written where they differ from Biome's: spaces, and `trailingComma` `es5` when the
   repository's Prettier is version 2. `.editorconfig` sits between them and Prettier's own keys.
+- What an `.editorconfig` means is worked out per script, as the script's own formatter reads it (Prettier 1, 2 or
+  3, or Biome, with nested files merged in), and the most common style is the one imported (`vote.rs`). A setting
+  is judged by what it comes to, not by its name. Nested files are named, never imported.
+- A value the formatter tangle runs cannot take, or fails on (an indent width of 0), is not carried (`limits.rs`).
 
 **Inheritance (the user's decision).** A Biome `extends` or Ruff `extend` naming a file in the repository gives
 its format and facts, resolved into the child first: a key the child writes replaces the base's, and a later
 base in a list beats an earlier one. The base's rule-offs are listed "not carried", never exempted. `"//"` is
-the root config, read already. A package, URL or missing base is a "not carried" row, and the "replaced" list
+the root config, read already. A file that is a base and also governs files is both (replan.md). A package, URL or missing base is a "not carried" row, and the "replaced" list
 warns beside that config.
 
 **Precedence.** tangle.toml, then configs from the root down (path order within a depth), and per directory the
 tool's own config before Black, isort and Prettier. A biome.json whose formatter is disabled gives no format
 facts. Scalars: first wins. Lists of facts: union across directories. tangle has one style per repository, so a
-nested config's row says it now applies everywhere.
+nested config's row says it now applies everywhere. That holds for a config with no scripts beneath it too: where a
+config sits does not say who uses it (`prettier --config`).
 
 **Exemptions are never wider than their source.** tangle's `*` crosses `/`.
 - Ruff patterns with a slash cross too (measured, 0.17.7): carried as written. A slash-less one matches a

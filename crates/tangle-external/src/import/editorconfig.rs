@@ -39,7 +39,10 @@ pub fn read(text: &str, scripts: &[&Path], reader: Reader) -> Vec<Found> {
             } else if !scripts.iter().any(|f| section.names(f)) {
                 already("no script here is in this section")
             } else if same {
-                already("it is the style imported")
+                match effect(&settings, key, reader) {
+                    Some(What::Fact { .. }) | None => already("it is the style imported"),
+                    Some(other) => other,
+                }
             } else {
                 not_carried("tangle has one style, and another is more common here")
             };
@@ -67,16 +70,37 @@ fn resolved(sections: &[Section], file: &Path, reader: Reader) -> (Settings, Vec
     (settings, lost)
 }
 
-/// A script with the settings most have; one named `a.ts` if there is none.
+/// A script with the style most have; one named `a.ts` if there is none.
 fn most_common<'a>(sections: &[Section], scripts: &[&'a Path], reader: Reader) -> &'a Path {
-    let mut alike: BTreeMap<Vec<(String, String)>, Vec<&'a Path>> = BTreeMap::new();
+    let mut alike: BTreeMap<Vec<String>, Vec<&'a Path>> = BTreeMap::new();
     for f in scripts {
         let settings = resolved(sections, f, reader).0;
-        let values = settings.into_iter().map(|(key, (_, value))| (key, value));
-        alike.entry(values.collect()).or_default().push(f);
+        // Only what comes to something: a key that is refused or outweighed is no style.
+        let style = settings.keys().filter_map(|key| match effect(&settings, key, reader)? {
+            What::Fact { at, value, .. } => Some(format!("{} {value}", at.join("."))),
+            _ => None,
+        });
+        let mut style: Vec<String> = style.collect();
+        style.sort();
+        alike.entry(style).or_default().push(f);
     }
     let most = alike.into_values().max_by_key(Vec::len);
     most.map_or(Path::new("a.ts"), |files| files[0])
+}
+
+/// What the config above it says already stands, whichever section says otherwise.
+pub fn under(found: &mut [Found], config: &[Found]) {
+    let says = |option: &str| {
+        config
+            .iter()
+            .any(|f| matches!(&f.what, What::Fact { at, .. } if at.last().is_some_and(|k| k == option)))
+    };
+    for f in found.iter_mut().filter(|f| matches!(f.what, What::NotCarried(_))) {
+        let option = f.key.last().and_then(|k| option(k, Reader::Prettier { major: 0 }));
+        if option.is_some_and(says) {
+            f.what = What::Kept("Prettier's config says it for every file".into());
+        }
+    }
 }
 
 /// A value as Prettier takes it: quotes around a word are none, and around a number make it no

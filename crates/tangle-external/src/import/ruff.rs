@@ -4,6 +4,7 @@
 use super::ctx::Ctx;
 use super::found::{EVERYWHERE, EXCLUDE, Found, What, already, not_carried};
 use super::overrides::Scope;
+use super::renamed::today;
 use super::scope::Dialect;
 use super::walk::{Answer, entries, parts, walk};
 use crate::ruff::{EXCLUDED, FORMAT_KEYS, RULE_OPTIONS};
@@ -104,7 +105,7 @@ fn rules(ctx: &Ctx<'_>, key: &[String], p: &[&str], value: &Value) -> Answer {
         ["external"] => each(&|_| not_carried("tangle has no setting for it")),
         ["per-file-ignores" | "extend-per-file-ignores", pattern] => {
             let scope = Scope::new(&[(*pattern).to_string()], false, ctx.dir, Dialect::Ruff);
-            each(&|c| match left_off(c) {
+            each(&|c| match left_off(today(c)) {
                 Some(why) => already(&format!("tangle leaves it off: {why}")),
                 None if !is_code(c) => {
                     not_carried("it names a group of rules, and an exemption names one: list the codes you mean")
@@ -119,12 +120,6 @@ fn rules(ctx: &Ctx<'_>, key: &[String], p: &[&str], value: &Value) -> Answer {
 /// Why tangle never runs `code`.
 fn left_off(code: &str) -> Option<&'static str> {
     EXCLUDED.iter().find(|(c, _, _)| *c == code).map(|(_, _, why)| *why)
-}
-
-/// flake8-type-checking's codes as Ruff names them now; it still takes the old ones in a config.
-fn today(code: &str) -> String {
-    code.strip_prefix("TCH")
-        .map_or_else(|| code.to_string(), |n| format!("TC{n}"))
 }
 
 /// Whether `code` is one rule rather than a prefix of several: letters and three digits, four

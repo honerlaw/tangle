@@ -10,9 +10,7 @@ use super::ctx::Repo;
 use super::editorconfig::{self, Reader};
 use super::found::{Found, What, not_carried};
 use super::kinds::{Chain, KINDS, Sources};
-use super::{biome, load, named, prettier, version};
-use crate::biome::EXTENSIONS;
-use ignore::gitignore::{Gitignore, GitignoreBuilder};
+use super::{biome, load, named, prettier, version, voters};
 use serde_json::Value;
 use std::path::{Path, PathBuf};
 
@@ -26,7 +24,8 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
         c.kind.name == "biome" && biome::formats(&docs) && biome::uses_editorconfig(&docs)
     });
     if let Some(n) = takes {
-        let layer = editorconfig(repo, &out.chains[n].dir, Reader::Biome);
+        let includes = biome::includes(&documents(repo, &out.chains[n]));
+        let layer = editorconfig(repo, &out.chains[n].dir, Reader::Biome, &includes);
         out.chains[n].layers.extend(layer);
     }
     let Some((home, source, major)) = home(repo, &out.chains) else {
@@ -37,17 +36,33 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
         return;
     }
     out.unread.extend(nested_editorconfigs(repo, &home));
+    for c in out.chains.iter_mut().filter(|c| c.kind.name == "prettier") {
+        c.layers
+            .iter_mut()
+            .for_each(|l| prettier::of_version(&mut l.found, major));
+    }
     let own = nearest(&home, |dir| {
         let unread = unread_in(repo, dir).map(|_| None);
         chain_in(&out.chains, "prettier", dir).map(Some).or(unread)
     });
     let read = |n: &usize| out.chains[*n].layers[0].found.iter().all(|f| !f.key.is_empty());
     let known = own.is_none_or(|n| n.as_ref().is_some_and(read));
-    let mut beneath = editorconfig(repo, &home, Reader::Prettier { major });
+    let mut beneath = editorconfig(repo, &home, Reader::Prettier { major }, &[]);
     let mut defaults = Layer {
         found: prettier::defaults(major),
         ..Layer::of(&source)
     };
+    if let Some(n) = own.flatten() {
+        let said = &out.chains[n].layers[0].found;
+        if let Some(l) = &mut beneath {
+            editorconfig::under(&mut l.found, said);
+        }
+        defaults
+            .found
+            .retain(|d| !prettier::says_endings(d) || !said.iter().any(prettier::says_endings));
+    }
+    let endings = beneath.iter().flat_map(|l| &l.found).any(prettier::says_endings);
+    defaults.found.retain(|d| !endings || !prettier::says_endings(d));
     if !known {
         let layers = beneath.iter_mut().chain([&mut defaults]);
         for f in layers
@@ -140,38 +155,14 @@ fn documents(repo: &Repo<'_>, chain: &Chain) -> Vec<Value> {
     read.collect()
 }
 
-fn editorconfig(repo: &Repo<'_>, dir: &str, reader: Reader) -> Option<Layer> {
+fn editorconfig(repo: &Repo<'_>, dir: &str, reader: Reader, includes: &[Vec<String>]) -> Option<Layer> {
     let rel = Path::new(".editorconfig");
     let text = repo.files.contains(rel).then(|| load::read(repo.root, rel).ok())??;
-    let found: Vec<Found> = editorconfig::read(&text, &scripts(repo, dir, reader), reader);
+    let found: Vec<Found> = editorconfig::read(&text, &voters::scripts(repo, dir, reader, includes), reader);
     Some(Layer {
         found,
         ..Layer::of(rel)
     })
-}
-
-/// The scripts under `dir`, less a tool's own config and what Prettier is told to pass over.
-fn scripts<'a>(repo: &'a Repo<'_>, dir: &str, reader: Reader) -> Vec<&'a Path> {
-    let mut ignored = GitignoreBuilder::new("");
-    if reader != Reader::Biome
-        && let Ok(text) = load::read(repo.root, Path::new(".prettierignore"))
-    {
-        for line in text.lines() {
-            // A line it cannot parse ignores nothing.
-            let _ = ignored.add_line(None, line);
-        }
-    }
-    let ignored = ignored.build().unwrap_or_else(|_| Gitignore::empty());
-    let script = |f: &Path| {
-        f.extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| EXTENSIONS.contains(&e))
-    };
-    let config = |f: &Path| f.to_string_lossy().contains(".config.") || named::is_unread_prettier(f);
-    let passed = |f: &Path| ignored.matched_path_or_any_parents(f, false).is_ignore();
-    let all = repo.files.iter().copied();
-    all.filter(|f| f.starts_with(dir) && script(f) && !config(f) && !passed(f))
-        .collect()
 }
 
 /// The others are named, where Prettier would read them.

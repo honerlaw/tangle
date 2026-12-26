@@ -110,9 +110,41 @@ fn line_endings_left_as_they_are_cannot_be_carried() {
 
 #[test]
 fn a_renamed_ruff_code_is_exempted_by_its_name_now() {
-    let ruff = ("ruff.toml", "[lint.per-file-ignores]\n\"a.py\" = [\"TCH003\"]\n");
-    assert_eq!(
-        exempted(&planned("renamed", &[ruff, ("a.py", "")])),
-        ["ruff/TC003 **/a.py"]
-    );
+    let old = |code: &str| {
+        let ruff = format!("[lint.per-file-ignores]\n\"a.py\" = [\"{code}\"]\n");
+        exempted(&planned("renamed", &[("ruff.toml", &ruff), ("a.py", "")]))
+    };
+    assert_eq!(old("TCH003"), ["ruff/TC003 **/a.py"]);
+    // `TC006` is another rule, which the config leaves on.
+    assert_eq!(old("TCH006"), ["ruff/TC010 **/a.py"]);
+    assert_eq!(old("PGH001"), ["ruff/S307 **/a.py"]);
+}
+
+#[test]
+fn an_option_is_carried_where_the_version_has_it() {
+    let both = "{\"jsxBracketSameLine\": true, \"bracketSameLine\": false}";
+    let read = |version: &str| {
+        let package = format!("{{\"devDependencies\": {{\"prettier\": \"{version}\"}}}}");
+        let plan = planned(
+            "bracket",
+            &[("package.json", &package), (".prettierrc", both), ("a.tsx", "")],
+        );
+        fact(&plan, "format.bracket-same-line")
+    };
+    assert_eq!(read("^1.19.0").as_deref(), Some("true"));
+    assert_eq!(read("^2.8.0").as_deref(), Some("false"));
+    assert_eq!(read("^3.0.0").as_deref(), Some("false"));
+}
+
+#[test]
+fn prettier_1_line_endings_that_are_set_are_settled() {
+    let one = ("package.json", r#"{"devDependencies": {"prettier": "^1.19.0"}}"#);
+    let left = |config: (&str, &str)| {
+        let plan = planned("settled", &[one, config, ("a.ts", "")]);
+        let said = plan.rows.iter().filter_map(|r| r.item.as_deref());
+        said.filter(|i| i.contains("endOfLine")).count()
+    };
+    assert_eq!(left((".prettierrc", "{\"endOfLine\": \"lf\"}")), 0);
+    assert_eq!(left((".editorconfig", "[*]\nend_of_line = lf\n")), 0);
+    assert_eq!(left((".prettierrc", "{\"semi\": false}")), 1);
 }

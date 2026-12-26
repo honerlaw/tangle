@@ -151,3 +151,65 @@ fn a_nested_editorconfig_is_named() {
     );
     assert_eq!(outcomes(&plan, "src/.editorconfig", "").len(), 1);
 }
+
+#[test]
+fn a_key_that_changes_no_style_changes_no_vote() {
+    let text =
+        "[*]\nindent_style = space\nindent_size = 2\n[*.{ts,tsx}]\nindent_size = 4\n[*.tsx]\nmax_line_length = off\n";
+    let plan = beside(
+        "split",
+        text,
+        &[],
+        &["a.ts", "b.ts", "c.tsx", "d.tsx", "e.js", "f.js", "g.js"],
+    );
+    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("4"));
+}
+
+#[test]
+fn scripts_another_editorconfig_is_nearer_to_have_no_say() {
+    let text = "[*]\nindent_size = 4\n[packages/**]\nindent_size = 2\n";
+    let nested = [("packages/a/.editorconfig", "root = true\n[*]\nindent_size = 8\n")];
+    let plan = beside("nearer", text, &nested, &["a.ts", "packages/a/b.ts", "packages/a/c.ts"]);
+    assert_eq!(fact(&plan, "format.indent-width").as_deref(), Some("4"));
+}
+
+#[test]
+fn scripts_biome_passes_over_have_no_say() {
+    let text = "[*]\nindent_size = 4\n[vendor/**]\nindent_size = 2\n";
+    for includes in [r#"["**", "!vendor"]"#, r#"["src/**"]"#, r#"["**", "!**/vendor/**"]"#] {
+        let biome =
+            format!("{{\"files\": {{\"includes\": {includes}}}, \"formatter\": {{\"useEditorconfig\": true}}}}");
+        let files = [
+            ("biome.json", biome.as_str()),
+            (".editorconfig", text),
+            ("src/a.ts", ""),
+            ("vendor/b.ts", ""),
+            ("vendor/c.ts", ""),
+        ];
+        assert_eq!(
+            fact(&planned("includes", &files), "format.indent-width").as_deref(),
+            Some("4"),
+            "{includes}"
+        );
+    }
+}
+
+#[test]
+fn a_section_the_config_above_it_overrules_leaves_nothing_to_settle() {
+    let config = [(".prettierrc", "{\"tabWidth\": 4}")];
+    let plan = beside("under", "[*.js]\nindent_size = 8\n", &config, &["a.ts", "b.ts", "c.js"]);
+    let rows = outcomes(&plan, ".editorconfig", "*.js.indent_size");
+    assert!(matches!(rows.as_slice(), [Outcome::Kept(_)]), "{rows:?}");
+}
+
+#[test]
+fn one_formatters_reading_does_not_hide_what_the_other_loses() {
+    let biome = [(
+        "packages/a/biome.json",
+        r#"{"root": false, "formatter": {"useEditorconfig": true}}"#,
+    )];
+    let text = "[*]\nindent_size = 4\n[*.tsx]\nindent_size = 2\n";
+    let plan = beside("hides", text, &biome, &["b.ts", "c.ts", "d.tsx", "packages/a/x.js"]);
+    let rows = outcomes(&plan, ".editorconfig", "*.tsx.indent_size");
+    assert!(matches!(rows.as_slice(), [Outcome::NotCarried(_)]), "{rows:?}");
+}

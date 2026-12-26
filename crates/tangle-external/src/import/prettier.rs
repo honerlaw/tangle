@@ -39,6 +39,7 @@ fn option(name: &str, value: &Value) -> What {
         ("trailingComma", Some("none" | "es5" | "all")) => style("trailing-commas", value.clone()),
         ("quoteProps", Some("as-needed")) => style("quote-properties", json!("asNeeded")),
         ("quoteProps", Some("preserve")) => style("quote-properties", json!("preserve")),
+        ("quoteProps", _) => not_carried("Biome's formatter has no such value"),
         ("arrowParens", Some("always")) => style("arrow-parentheses", json!("always")),
         ("arrowParens", Some("avoid")) => style("arrow-parentheses", json!("asNeeded")),
         ("endOfLine", Some("lf" | "crlf" | "cr")) => style("line-ending", value.clone()),
@@ -47,6 +48,27 @@ fn option(name: &str, value: &Value) -> What {
         ("plugins", _) => not_carried("Biome runs no Prettier plugins"),
         _ => not_carried(FORMAT_ONLY),
     }
+}
+
+/// Settles what depends on the version: `jsxBracketSameLine` became `bracketSameLine` in 2.4.
+pub fn of_version(found: &mut [Found], major: u64) {
+    let (gone, why) = if major == 1 {
+        ("bracketSameLine", "Prettier 1 has no such option")
+    } else {
+        (
+            "jsxBracketSameLine",
+            "Prettier ignores it since 2.4, for `bracketSameLine`",
+        )
+    };
+    for f in found.iter_mut().filter(|f| f.key.last().is_some_and(|k| k == gone)) {
+        f.what = already(why);
+    }
+}
+
+/// Whether a setting is about line endings.
+pub fn says_endings(found: &Found) -> bool {
+    let of = |k: &str| ["endOfLine", "end_of_line"].contains(&k) || k == "Prettier's default endOfLine";
+    found.key.last().or(found.item.as_ref()).is_some_and(|k| of(k))
 }
 
 /// What Prettier does unasked where Biome differs, given its major version.

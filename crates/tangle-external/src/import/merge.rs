@@ -139,13 +139,25 @@ fn count_lent(rows: &mut Vec<Row>, lent: Vec<Row>) {
         let its = |r: &&mut Row| (&r.source, &r.key, &r.item) == (&l.source, &l.key, &l.item);
         match rows.iter_mut().find(its) {
             Some(row) => {
-                if matches!(l.outcome, Outcome::Imported(_)) && !matches!(row.outcome, Outcome::Imported(_)) {
+                if says_more(&l.outcome, &row.outcome) {
                     row.outcome = l.outcome;
                 }
             }
             None => rows.push(l),
         }
     }
+}
+
+/// Whether one reader's outcome tells more than another's of the same setting.
+fn says_more(one: &Outcome, other: &Outcome) -> bool {
+    let rank = |o: &Outcome| match o {
+        Outcome::Imported(_) => 3,
+        Outcome::NotCarried(_) => 2,
+        Outcome::Kept(_) => 1,
+        _ => 0,
+    };
+    // A base's row stands until its value is imported; `.editorconfig` has two readers.
+    rank(one) > rank(other) && (rank(one) == 3 || rank(other) == 0)
 }
 
 /// Whether a row is of a base or shared config that was not read.

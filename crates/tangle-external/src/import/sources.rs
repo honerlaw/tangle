@@ -2,41 +2,15 @@
 //! bases it extends.
 
 use super::chain::{Layer, settle};
-use super::ctx::Ctx;
-use super::kinds::{KINDS, Kind, is_live_name};
-use super::{Found, beneath, biome, load, not_carried, walk};
+use super::ctx::{Ctx, Repo};
+use super::found::{Found, not_carried};
+use super::kinds::{Chain, KINDS, Kind, Sources};
+use super::places::is_live_name;
+use super::{beneath, biome, load, walk};
 use crate::owned::GENERATED;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
-
-/// One live config.
-pub struct Chain {
-    pub kind: &'static Kind,
-    /// Its directory, root-relative.
-    pub dir: String,
-    /// The table it is inside a manifest (`tool.ruff`), or empty.
-    pub table: String,
-    /// The config, then the bases it extends, then what the tool reads beneath them.
-    pub layers: Vec<Layer>,
-}
-
-/// Everything found, before configs are weighed against each other.
-#[derive(Default)]
-pub struct Sources {
-    /// From the root down.
-    pub chains: Vec<Chain>,
-    /// Files that were not read, and why.
-    pub unread: Vec<(PathBuf, String)>,
-}
-
-/// Facts about the repository the readers need.
-pub struct Repo<'a> {
-    pub root: &'a Path,
-    pub files: BTreeSet<&'a Path>,
-    pub tsc: bool,
-    pub domains: BTreeSet<&'static str>,
-}
 
 /// A config as loaded: its file, its directory and what it says.
 struct Doc {

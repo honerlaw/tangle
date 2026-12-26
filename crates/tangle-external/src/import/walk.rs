@@ -2,7 +2,7 @@
 //! rule list: a reader answers for a key and everything under it, or passes and is asked again
 //! about each key below; what nobody answers for is not carried.
 
-use super::{Found, already, not_carried};
+use super::found::{Found, already, not_carried};
 use serde_json::Value;
 
 /// A reader's answer for the setting at a key: `None` to be asked about the keys below it.

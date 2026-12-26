@@ -1,10 +1,10 @@
 //! `ty.toml` and `[tool.ty]`: ty's levels are tangle's, so only per-path rule-offs carry over.
 
 use super::ctx::Ctx;
+use super::found::{EVERYWHERE, EXCLUDE, Found, LEVEL, What, already, not_carried};
 use super::overrides::Scope;
 use super::scope::TY;
 use super::walk::{Answer, parts, strings, walk};
-use super::{EVERYWHERE, EXCLUDE, Found, LEVEL, What, already, not_carried};
 use serde_json::Value;
 
 pub fn read(ctx: &Ctx<'_>, doc: &Value) -> Vec<Found> {

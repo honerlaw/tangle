@@ -1,7 +1,7 @@
 //! The root `.editorconfig`, which Prettier reads beneath its own config and Biome does when
 //! told to: its settings for JavaScript and TypeScript files.
 
-use super::{Found, What, not_carried};
+use super::found::{Found, What, not_carried};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 

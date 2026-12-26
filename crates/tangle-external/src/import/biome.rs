@@ -2,10 +2,11 @@
 //! an override's `include`).
 
 use super::biome_override::in_override;
+use super::biome_rules::{is_off, known, left_off, level, unknown};
 use super::ctx::Ctx;
+use super::found::{EVERYWHERE, EXCLUDE, Found, What, already, not_carried};
 use super::walk::{Answer, parts, strings, walk};
-use super::{EVERYWHERE, EXCLUDE, Found, LEVEL, What, already, not_carried};
-use crate::biome::{CONTRADICTS_TSC, EXCLUDED, FORMAT, RULE_OPTIONS, RuleData};
+use crate::biome::{FORMAT, RULE_OPTIONS};
 use serde_json::Value;
 
 const FORMATTER_OFF: &str = "Biome's formatter is off in this config, so it is not the style in use";
@@ -113,24 +114,6 @@ fn style(ctx: &Ctx<'_>, key: &[String], p: &[&str], value: &Value) -> Answer {
     }])
 }
 
-/// The pinned release's stable rule called `name`.
-pub fn known(name: &str) -> Option<&'static RuleData> {
-    crate::biome::rules().rules.iter().find(|r| r.name == name)
-}
-
-/// Why tangle does not run a rule here.
-pub fn left_off(ctx: &Ctx<'_>, rule: &RuleData) -> Option<&'static str> {
-    if ctx.tsc && rule.name == CONTRADICTS_TSC.0 {
-        return Some(CONTRADICTS_TSC.2);
-    }
-    let unused = !rule.domains.is_empty() && !rule.domains.iter().any(|d| ctx.domains.contains(d.as_str()));
-    let excluded = EXCLUDED
-        .iter()
-        .find(|(r, _, _)| *r == rule.name)
-        .map(|(_, _, why)| *why);
-    excluded.or(unused.then_some("no package.json depends on its framework"))
-}
-
 /// A setting under `linter.rules`: `p` is `<group>`, `<group>.<rule>` or deeper.
 fn rule(ctx: &Ctx<'_>, key: &[String], p: &[&str], value: &Value) -> Answer {
     let (name, option) = match p {
@@ -163,13 +146,6 @@ fn rule(ctx: &Ctx<'_>, key: &[String], p: &[&str], value: &Value) -> Answer {
     }
 }
 
-pub fn unknown() -> What {
-    not_carried(&format!(
-        "Biome {} has no stable rule of this name: look up its new name",
-        crate::biome::rules().version
-    ))
-}
-
 fn rule_option(rule: &str, option: &str, value: &Value) -> What {
     if RULE_OPTIONS
         .iter()
@@ -182,18 +158,5 @@ fn rule_option(rule: &str, option: &str, value: &Value) -> What {
         }
     } else {
         not_carried("thresholds and allow-lists stay at Biome's defaults")
-    }
-}
-
-/// A rule's level, written plainly or in a table.
-pub fn is_off(value: &Value) -> bool {
-    value == "off" || value["level"] == "off"
-}
-
-pub fn level(value: &Value, off: What) -> What {
-    match value.as_str() {
-        Some("off") => off,
-        Some("error" | "on") => already(LEVEL),
-        _ => not_carried(LEVEL),
     }
 }

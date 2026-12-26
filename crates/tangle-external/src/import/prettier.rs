@@ -1,8 +1,8 @@
 //! Prettier's options as Biome's: Biome formats JavaScript and TypeScript in its place.
 
 use super::ctx::Ctx;
+use super::found::{Found, What, already, not_carried};
 use super::walk::walk;
-use super::{Found, What, already, not_carried};
 use serde_json::{Value, json};
 
 const FORMAT_ONLY: &str = "Biome's formatter has no such option";

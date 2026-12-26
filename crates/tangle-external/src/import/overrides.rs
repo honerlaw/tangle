@@ -1,8 +1,8 @@
 //! An override block (Biome's `overrides`, ty's `[[overrides]]`): which files it takes, and the
 //! rules it turns off there.
 
+use super::found::{What, not_carried};
 use super::scope::{Dialect, carry};
-use super::{What, not_carried};
 
 /// The files one override applies to, as tangle can say them.
 pub struct Scope {

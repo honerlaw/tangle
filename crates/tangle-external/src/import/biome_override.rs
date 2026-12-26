@@ -1,11 +1,11 @@
 //! Biome's `overrides`: rules and the formatter turned off for some paths.
 
-use super::biome::{is_off, known, left_off, level, unknown};
+use super::biome_rules::{is_off, known, left_off, level, unknown};
 use super::ctx::Ctx;
+use super::found::{Found, already, not_carried};
 use super::overrides::Scope;
 use super::scope::BIOME;
 use super::walk::{Answer, strings};
-use super::{Found, already, not_carried};
 use serde_json::Value;
 
 /// A setting of the override at `n`; `p` is its keys inside it.

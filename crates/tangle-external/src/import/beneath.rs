@@ -2,8 +2,8 @@
 //! `.editorconfig`, and Prettier's defaults.
 
 use super::chain::Layer;
-use super::kinds::KINDS;
-use super::sources::{Chain, Repo, Sources};
+use super::ctx::Repo;
+use super::kinds::{Chain, KINDS, Sources};
 use super::{biome, editorconfig, load, prettier};
 use serde_json::Value;
 use std::path::{Path, PathBuf};

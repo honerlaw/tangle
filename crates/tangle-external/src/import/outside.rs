@@ -1,8 +1,8 @@
 //! The two outside linters whose configs hold facts tangle asks for: actionlint and squawk.
 
 use super::ctx::Ctx;
+use super::found::{EVERYWHERE, Found, What, not_carried};
 use super::walk::{parts, walk};
-use super::{EVERYWHERE, Found, What, not_carried};
 use serde_json::Value;
 
 fn fact(tool: &'static str, at: &str, value: &Value) -> What {

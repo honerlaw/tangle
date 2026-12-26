@@ -1,7 +1,5 @@
 //! Where each tool keeps its config, in the order it looks.
 
-use std::path::Path;
-
 /// File names, each with the table it is inside a manifest (empty when the file is the config).
 pub type Places = &'static [(&'static str, &'static [&'static str])];
 
@@ -31,15 +29,3 @@ pub const PRETTIER: Places = &[
 ];
 pub const ACTIONLINT: Places = &[("actionlint.yaml", &[]), ("actionlint.yml", &[])];
 pub const SQUAWK: Places = &[(".squawk.toml", &[])];
-
-const ALL: &[Places] = &[
-    RUFF, BIOME, TY, RUSTFMT, CLIPPY, BLACK, ISORT, PRETTIER, ACTIONLINT, SQUAWK,
-];
-
-/// Whether a tool finds a file of this name by itself.
-pub fn is_live_name(rel: &Path) -> bool {
-    let name = rel.file_name().and_then(|n| n.to_str()).unwrap_or_default();
-    ALL.iter()
-        .flat_map(|p| p.iter())
-        .any(|(n, table)| *n == name && table.is_empty())
-}

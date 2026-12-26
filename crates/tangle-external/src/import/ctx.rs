@@ -1,7 +1,6 @@
 //! What a reader may ask about the repository.
 
 use super::found::{What, already, not_carried};
-use super::places::is_live_name;
 use crate::owned::requires_python;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
@@ -26,7 +25,6 @@ impl Ctx<'_> {
             return already("the root config is read on its own");
         }
         match self.base_file(name) {
-            Some(f) if is_live_name(&f) => already("it is read on its own"),
             Some(_) => already("it is read beneath this config"),
             None => not_carried("it is not a file git shows here, so what it sets was not read: import it by hand"),
         }

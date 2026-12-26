@@ -59,7 +59,9 @@ copy, and the report gives every setting one of these:
 | not carried | tangle has no place for it: why, and what to do instead |
 
 Not carried are levels, thresholds, one tool's excludes, groups of rules (`D`, `suspicious`), and a
-rule turned off everywhere: fix its findings, or accept them with `tangle baseline`. A Biome rule
+rule turned off everywhere, by one pattern or several: fix its findings, or accept them with
+`tangle baseline`. Nor is a value the formatter tangle runs would refuse, such as a `printWidth` above
+Biome's 320. A Biome rule
 that has since been renamed is reported by its old name.
 
 `--reason` must cite a record, as every exemption's does, or nothing is written. It goes on every
@@ -74,8 +76,10 @@ delete it.
 - **One style for the repository.** tangle has no style per directory, so a nested config's value
   applies everywhere, and its row says so.
 - **A base config** (`extend`, `extends`) that is a file in the repository gives its style beneath
-  the config that names it. The rules it turns off are listed, not exempted. A base from a package
-  or a URL is not read.
+  the config that names it. The rules it turns off are listed, not exempted, unless it is itself
+  the config of some files: a `ruff.toml` or `biome.json` at the root, or in a directory whose files
+  use it, is imported like any other. A base from a package or a URL is not read, and the report
+  says so before it tells you to delete anything.
 
 ## Exemptions are never wider
 
@@ -87,7 +91,8 @@ where it covers no file the old config still checked:
   with a `/` in them do carry over, because Ruff's `*` crosses `/` too.
 - An override that leaves some files out (`exclude`, `!generated/**`), or that a later one undoes,
   carries nothing.
-- Nor does a pattern that reaches into a directory with a config of its own.
+- Nor does a pattern that reaches into a directory with a config of its own, even one that does not
+  parse.
 
 Write those by hand, with a glob that says what you mean.
 

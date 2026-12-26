@@ -7,6 +7,9 @@ use toml_edit::{Array, ArrayOfTables, DocumentMut, InlineTable, Item, Table, Tab
 
 /// `text` with everything `plan` writes added, each exemption for `reason`.
 pub fn edited(text: &str, plan: &Plan, reason: Option<&str>) -> Result<String> {
+    if plan.facts.is_empty() && (plan.exemptions.is_empty() || reason.is_none()) {
+        return Ok(text.to_string());
+    }
     let mut doc: DocumentMut = text.parse().context("invalid tangle.toml")?;
     for fact in &plan.facts {
         add_fact(&mut doc, fact)?;
@@ -16,7 +19,20 @@ pub fn edited(text: &str, plan: &Plan, reason: Option<&str>) -> Result<String> {
             add_exemption(&mut doc, e, reason)?;
         }
     }
-    Ok(doc.to_string())
+    Ok(as_before(text, &doc.to_string()))
+}
+
+/// `after` with the line ends and byte order mark `before` has, which the parser drops.
+fn as_before(before: &str, after: &str) -> String {
+    const MARK: char = '\u{feff}';
+    let mut out = after.replace("\r\n", "\n");
+    if before.contains("\r\n") {
+        out = out.replace('\n', "\r\n");
+    }
+    if before.starts_with(MARK) && !out.starts_with(MARK) {
+        out.insert(0, MARK);
+    }
+    out
 }
 
 /// The table at `keys`, made where there is none; only the last one made gets a header.
@@ -65,7 +81,17 @@ fn add_exemption(doc: &mut DocumentMut, e: &Exempt, reason: &str) -> Result<()> 
         }
         tables.push(table);
     } else if let Some(array) = item.as_array_mut() {
-        array.push(InlineTable::from_iter(fields));
+        let mut entry = toml_edit::Value::from(InlineTable::from_iter(fields));
+        let after = array.trailing().as_str().unwrap_or_default().to_string();
+        if after.contains('\n') {
+            // One entry per line: a comment behind the last one stays there.
+            entry.decor_mut().set_prefix(format!("{}\n  ", after.trim_end()));
+            array.set_trailing("\n");
+            array.set_trailing_comma(true);
+            array.push_formatted(entry);
+        } else {
+            array.push(entry);
+        }
     } else {
         bail!("`exemptions` in tangle.toml is not a list");
     }

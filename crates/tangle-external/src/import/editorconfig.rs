@@ -18,13 +18,18 @@ pub fn read(text: &str) -> Vec<Found> {
             settings.insert(key.trim().to_lowercase(), (name.clone(), value.trim().to_lowercase()));
         }
     }
-    let size = |k: &str| settings.get(k).filter(|(_, v)| v != "tab" && v != "unset");
-    // `indent_size = tab` means "as wide as `tab_width`".
-    let width = if size("indent_size").is_some() {
-        "indent_size"
+    let sized = |k: &str| settings.get(k).is_some_and(|(_, v)| v.parse::<u64>().is_ok());
+    let tabs = settings.get("indent_style").is_some_and(|(_, v)| v == "tab");
+    // A tab is `tab_width` wide, and `indent_size` when nothing says.
+    let (width, other) = if (tabs && sized("tab_width")) || !sized("indent_size") {
+        ("tab_width", "indent_size")
     } else {
-        "tab_width"
+        ("indent_size", "tab_width")
     };
+    let unused = settings.get(other).map(|(section, _)| {
+        let why = format!("`{width}` says how wide an indent is here");
+        Found::new(&[section.clone(), other.to_string()], What::Kept(why))
+    });
     [
         ("indent_style", "indent-style"),
         (width, "indent-width"),
@@ -37,6 +42,7 @@ pub fn read(text: &str) -> Vec<Found> {
         let key = [section.clone(), key.to_string()];
         Some(Found::new(&key, style(option, value)))
     })
+    .chain(unused)
     .collect()
 }
 

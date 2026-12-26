@@ -40,7 +40,11 @@ pub fn file(root: &Path, rel: &Path) -> Result<Value> {
 }
 
 pub fn read(root: &Path, rel: &Path) -> Result<String> {
-    std::fs::read_to_string(root.join(rel)).map_err(|e| anyhow!("cannot read {}: {e}", rel.display()))
+    let text = std::fs::read_to_string(root.join(rel)).map_err(|e| anyhow!("cannot read {}: {e}", rel.display()))?;
+    // Some editors put a byte order mark first, which the tools skip.
+    Ok(text
+        .strip_prefix('\u{feff}')
+        .map_or_else(|| text.clone(), str::to_string))
 }
 
 /// The table at `path` inside a manifest (`tool`, `ruff`), or `None` without one.

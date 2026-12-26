@@ -1,14 +1,29 @@
 //! One config with the bases it extends, settled into what the config says as a whole: the tools
 //! merge a base beneath its child key by key.
 
-use super::found::{Found, What, not_carried};
+use super::found::{EVERYWHERE, Found, What, not_carried};
+use super::scope::take_all;
 use std::collections::BTreeMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// One file's settings.
+#[derive(Default)]
 pub struct Layer {
     pub source: PathBuf,
+    /// The table it is inside a manifest (`tool.ruff`), or empty.
+    pub table: String,
     pub found: Vec<Found>,
+    /// Whether another chain reports this file, so here it only lends its values.
+    pub lent: bool,
+}
+
+impl Layer {
+    pub fn of(source: &Path) -> Layer {
+        Layer {
+            source: source.to_path_buf(),
+            ..Layer::default()
+        }
+    }
 }
 
 const BASE_OFF: &str = "a base config's rule-offs are not imported, because each tool applies them to paths its own \
@@ -16,7 +31,10 @@ way: write a cited [[exemptions]] entry for the files you mean";
 
 /// Keep one value per fact: the higher rank, then the layer nearest the config. A base turns no
 /// rule off (the user's decision: `.minerva/work/2026-12-25-import-linter-configs`).
-pub fn settle(mut layers: Vec<Layer>) -> Vec<Layer> {
+pub fn settle(mut layers: Vec<Layer>, dir: &str) -> Vec<Layer> {
+    if let Some(own) = layers.first_mut() {
+        off_everywhere(&mut own.found, dir);
+    }
     for f in layers.iter_mut().skip(1).flat_map(|l| &mut l.found) {
         if matches!(f.what, What::Off { .. }) {
             f.what = not_carried(BASE_OFF);
@@ -37,6 +55,23 @@ pub fn settle(mut layers: Vec<Layer>) -> Vec<Layer> {
         }
     }
     layers
+}
+
+/// A rule that several entries of one config turn off for some files each, and together for all,
+/// is off everywhere.
+fn off_everywhere(found: &mut [Found], dir: &str) {
+    let mut all: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    for f in found.iter() {
+        if let What::Off { rule, globs, .. } = &f.what {
+            all.entry(rule.clone()).or_default().extend(globs.clone());
+        }
+    }
+    all.retain(|rule, globs| take_all(globs, dir, rule.starts_with("biome/"), false));
+    for f in found {
+        if matches!(&f.what, What::Off { rule, .. } if all.contains_key(rule)) {
+            f.what = not_carried(EVERYWHERE);
+        }
+    }
 }
 
 type Key = (&'static str, Vec<String>);

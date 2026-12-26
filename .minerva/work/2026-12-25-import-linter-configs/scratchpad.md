@@ -9,6 +9,9 @@
 - [escalated to user] approach: a base gives style and facts, its rule-offs are only listed; a rule name the pinned Biome does not know is reported, no rename list
 - [reviewed — folded] whole-proposal (restart): criteria rewritten by the folds above; overrides that subtract files carry nothing, classes for nested/format/group switches, per-rule row count (tier: reviewer; parallel wave restart)
 - [rechecked — residual folded] whole-proposal: C1–C5 addressed; restored the refusal of Ruff `!` patterns that a rewording had dropped, and refused directory entries of `[format] exclude`
+- [reviewed — folded] completion verification: Verifier said revise; criteria 2, 3 and 8 unmet on bases named like configs, spellings of "everywhere" and empty lists (tier: reviewer floor; goes to replan)
+- [reviewed — folded] new-plan acceptance: Skeptic accepted with 4 non-blocking concerns; C1 (precedence wording), C3 (per rule across entries) and C4 (all script extensions) folded, C2 already held and is now tested (tier: reviewer floor)
+- [solo] review triage: 15 findings, 14 FIX, 1 part IGNORE (a Ruff code of the right shape that no rule has: `suppression-unused` names it); none had two defensible dispositions
 
 ## Work notes
 

@@ -32,8 +32,8 @@ fn editorconfig(repo: &Repo<'_>) -> Option<Layer> {
     let rel = Path::new(".editorconfig");
     let text = repo.files.contains(rel).then(|| load::read(repo.root, rel).ok())??;
     Some(Layer {
-        source: rel.to_path_buf(),
         found: editorconfig::read(&text),
+        ..Layer::of(rel)
     })
 }
 
@@ -54,8 +54,8 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
     };
     let mut layers: Vec<Layer> = editorconfig(repo).into_iter().collect();
     layers.push(Layer {
-        source,
         found: prettier::defaults(major),
+        ..Layer::of(&source)
     });
     if let Some(n) = own {
         out.chains[n].layers.extend(layers);
@@ -63,18 +63,16 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
         out.chains.push(Chain {
             kind,
             dir: String::new(),
-            table: String::new(),
             layers,
         });
     }
 }
 
-/// The first `package.json` that depends on Prettier, and the major version it asks for.
+/// The `package.json` nearest the root that depends on Prettier, and the major version it asks for.
 fn prettier_dependency(repo: &Repo<'_>) -> Option<(PathBuf, Option<u64>)> {
-    let manifests = repo
-        .files
-        .iter()
-        .filter(|f| f.file_name().is_some_and(|n| n == "package.json"));
+    let named = |f: &&&Path| f.file_name().is_some_and(|n| n == "package.json");
+    let mut manifests: Vec<&&Path> = repo.files.iter().filter(named).collect();
+    manifests.sort_by_key(|f| f.components().count());
     manifests.into_iter().find_map(|rel| {
         let doc = load::file(repo.root, rel).ok()?;
         let wanted = ["dependencies", "devDependencies"]

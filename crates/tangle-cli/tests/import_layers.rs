@@ -106,3 +106,51 @@ fn an_exemption_stops_where_a_nested_config_starts() {
         "{toml}"
     );
 }
+
+#[test]
+fn the_report_deletes_only_what_tangle_replaces() {
+    let css = project("css", &[("biome.json", "{\"css\": {}}\n"), ("a.css", "a {}\n")]);
+    let report = import(&css, &[]);
+    assert!(
+        report.contains("Keep biome.json: tangle does not run the tool here"),
+        "{report}"
+    );
+    assert!(!report.contains("Delete"), "{report}");
+    let files = [
+        ("biome.json", "{\"extends\": [\"@acme/biome\"]}\n"),
+        ("a.ts", "export const a = 1;\n"),
+    ];
+    let report = import(&project("package-base", &files), &[]);
+    assert!(report.contains("Before deleting biome.json"), "{report}");
+}
+
+#[test]
+fn tangle_toml_keeps_its_line_ends_and_comments() {
+    let mine = "\u{feff}[external.ruff]\r\nformat = { line-length = 100 }\r\n";
+    let files = [
+        ("ruff.toml", "line-length = 100\n"),
+        ("tangle.toml", mine),
+        ("a.py", "\n"),
+    ];
+    let dir = project("crlf", &files);
+    assert!(import(&dir, &[]).contains("nothing new"));
+    assert_eq!(read(&dir, "tangle.toml"), mine);
+    write(&dir, "ruff.toml", "indent-width = 2\n");
+    import(&dir, &[]);
+    let after = read(&dir, "tangle.toml");
+    assert!(
+        after.starts_with('\u{feff}') && after.contains("indent-width = 2"),
+        "{after:?}"
+    );
+    assert_eq!(after.matches('\n').count(), after.matches("\r\n").count(), "{after:?}");
+
+    let list = "exemptions = [\n  { rule = \"ruff/F401\", path = \"b.py\", reason = \"it re-exports names (.minerva/knowledge/k.md)\" }, # keep\n]\n";
+    let ignores = "[lint.per-file-ignores]\n\"a.py\" = [\"F401\", \"E402\"]\n";
+    let dir = project("list", &[("ruff.toml", ignores), ("tangle.toml", list), ("a.py", "\n")]);
+    import(&dir, &["--reason", REASON]);
+    let after = read(&dir, "tangle.toml");
+    let lines: Vec<&str> = after.lines().collect();
+    assert_eq!(lines.len(), 5, "{after}");
+    assert!(lines[1].contains("b.py") && lines[1].ends_with("# keep"), "{after}");
+    assert!(lines[2].contains("**/a.py") && lines[3].contains("**/a.py"), "{after}");
+}

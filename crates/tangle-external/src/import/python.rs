@@ -37,11 +37,22 @@ const KNOWN: &[(&str, &str)] = &[
     ("extra_standard_library", "extra-standard-library"),
 ];
 
+/// A list, or a string isort splits at commas and line ends.
+fn names(value: &Value) -> Vec<String> {
+    let all = strings(value);
+    let split = all.iter().flat_map(|s| s.split([',', '\n']));
+    split
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_string)
+        .collect()
+}
+
 pub fn isort(_: &Ctx<'_>, doc: &Value) -> Vec<Found> {
     walk(doc, &|key, value| {
         let name = key[0].as_str();
         let what = match KNOWN.iter().find(|(isort, _)| *isort == name) {
-            Some((_, option)) => ruff(&["rule-options", "isort", option], json!(strings(value))),
+            Some((_, option)) => ruff(&["rule-options", "isort", option], json!(names(value))),
             None if name == "profile" && value == "black" => {
                 already("Ruff sorts imports the way `ruff format` expects")
             }

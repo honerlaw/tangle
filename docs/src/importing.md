@@ -38,8 +38,9 @@ Prettier's own defaults are written too where Biome's differ (spaces rather than
 versions 1 and 2 do with trailing commas and arrow functions). Neither they nor `.editorconfig` are
 where a Biome config already formats the directory Prettier is set up in, or where Prettier's config
 is one tangle does not read, as that may say otherwise. Where Prettier is a dependency at the root
-and most scripts are under a config further down (`web/.prettierrc`), that config is the style, and the
-defaults fill in only what it leaves out. The version is the newest your manifest
+and most scripts are under a config further down (`web/.prettierrc`), the defaults fill in only what
+that config leaves out. A nested config that is no script's, such as a `docs/.prettierrc` for Markdown,
+gives no style. The version is the newest your manifest
 allows, by way of a pnpm, Yarn or Bun `catalog:` too, and the newest there is when it names none.
 
 An `.editorconfig` can say different things for different files, and tangle has one style. The import
@@ -87,7 +88,8 @@ delete it.
 
 ## Several configs
 
-- **Values in `tangle.toml` win**, then the config nearest the root. In one directory, a tool's own
+- **Values in `tangle.toml` win**, then the config nearest the root, and of two as
+  near, the first by path. In one directory, a tool's own
   config comes before Black's, isort's or Prettier's. Lists, such as first-party packages, are
   joined.
 - **One style for the repository.** tangle has no style per directory, so a nested config's value

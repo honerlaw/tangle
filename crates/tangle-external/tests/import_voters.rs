@@ -56,7 +56,7 @@ fn the_style_most_scripts_have_wins_whichever_sections_give_it() {
         outcomes(&plan, ".editorconfig", "*.tsx.indent_size"),
     ];
     assert!(
-        other.concat().iter().any(|o| matches!(o, Outcome::AlreadySo(_))),
+        other.concat().iter().all(|o| matches!(o, Outcome::Imported(_))),
         "{other:?}"
     );
     // A section that says nothing of style changes no vote.

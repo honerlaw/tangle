@@ -133,15 +133,13 @@ fn is_absent(layer: &super::chain::Layer) -> bool {
 
 /// A setting its own config does not use is still imported when a config that extends it does:
 /// its row says so.
-fn count_lent(rows: &mut [Row], lent: Vec<Row>) {
+fn count_lent(rows: &mut Vec<Row>, lent: Vec<Row>) {
     for l in lent.into_iter().filter(|l| matches!(l.outcome, Outcome::Imported(_))) {
         let its = |r: &&mut Row| (&r.source, &r.key, &r.item) == (&l.source, &l.key, &l.item);
-        if let Some(row) = rows
-            .iter_mut()
-            .find(its)
-            .filter(|r| !matches!(r.outcome, Outcome::Imported(_)))
-        {
-            row.outcome = l.outcome;
+        match rows.iter_mut().find(its) {
+            Some(row) if matches!(row.outcome, Outcome::Imported(_)) => {}
+            Some(row) => row.outcome = l.outcome,
+            None => rows.push(l),
         }
     }
 }

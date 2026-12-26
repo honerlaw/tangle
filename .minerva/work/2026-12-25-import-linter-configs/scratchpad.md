@@ -18,6 +18,8 @@
 - [solo] review triage, round 3: 8 findings and 4 observations, all reproduced or read, 12 FIX; none load-bearing or with two defensible dispositions
 - [reviewed — folded] completion verification, round 4: Verifier met 9 of 10; criterion 6 failed on Prettier's config lookup and `.editorconfig` reading; both rewritten from Prettier's source, a defect against the approved design, no replan (tier: reviewer floor)
 - [solo] review triage, round 4: 5 findings and 6 observations; 9 FIX, 2 IGNORE (comments move among interleaved dotted keys of a multi-line inline table, where toml_edit regroups them and none is lost; a repository path containing `**`, which predates this unit)
+- [reviewed — folded] completion verification, round 5: Verifier met 8 of 10; criterion 10 failed on a racy test added in round 4, criterion 6 on `.editorconfig` sections, syntax and pnpm catalogs; a defect against the approved design, no replan (tier: reviewer floor)
+- [solo] review triage, round 5: 7 findings, all FIX; 1 observation IGNORE (`max_line_length = off` stays not carried: Biome has no such value)
 
 ## Work notes
 
@@ -28,3 +30,5 @@
 - Checked: 321 tests pass with `TANGLE_FETCH_TESTS=1`, `tangle check .` clean with the baseline untouched, dry runs on copies of three real repositories.
 - Compared with `prettier.resolveConfig` on about 1,170 generated layouts (Prettier 1.19, 2.8, 3.10): what is left differs only where Prettier 2 and 3 disagree on contradictory `.editorconfig` keys, or where Prettier 1 ignores a `.cjs` config.
 - Prettier takes `indent_size` only with `indent_style = space`; Biome 2.6.11 takes only `indent_size`, and neither `tab_width` nor `quote_type`.
+- `.editorconfig` syntax: Prettier 1 and 2 take inline comments and `:`; Prettier 3 and Biome ignore the whole file over either. Sections are matched against the repository's scripts, and the set of sections most of them share decides.
+- The comparison with `prettier.resolveConfig` now covers odd syntax, path sections and version ranges: what differs is Prettier 1 beside a `.cjs` config, where nothing is written and the row says why.

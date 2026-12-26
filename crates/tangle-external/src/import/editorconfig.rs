@@ -2,64 +2,98 @@
 //! told to: its settings for the repository's scripts, as each of the two takes them.
 
 use super::found::{Found, What, already, not_carried};
+use super::sections::{self, Section};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
+use std::path::Path;
 
 /// The formatter that reads it. Biome takes only `indent_size` for a width, and no quotes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Reader {
     Biome,
-    Prettier,
+    Prettier { major: u64 },
 }
 
 /// One setting's section and value.
 type Settings = BTreeMap<String, (String, String)>;
 
-/// The settings that matter to `reader`, for files of the extension `script`: tangle has one
-/// style, so it is that of the kind of script the repository has most of. A later section wins
-/// over an earlier one.
-pub fn read(text: &str, script: &str, reader: Reader) -> Vec<Found> {
-    let mut section = String::new();
+/// The settings that matter to `reader`. tangle has one style, so it is that of most of `scripts`.
+pub fn read(text: &str, scripts: &[&Path], reader: Reader) -> Vec<Found> {
+    let sections = match reader {
+        Reader::Prettier { major: 1 | 2 } => Some(sections::lenient(text)),
+        _ => sections::strict(text),
+    };
+    let Some(sections) = sections else {
+        let why = "a line of it is not `key = value` or `[section]`, for which the formatter ignores the file";
+        return vec![Found::new(&[], not_carried(why))];
+    };
     let mut settings = Settings::new();
-    let mut others = Vec::new();
-    for line in text.lines().map(str::trim) {
-        if let Some(name) = line.strip_prefix('[').and_then(|l| l.strip_suffix(']')) {
-            section = name.to_string();
-        } else if let Some((key, value)) = line.split_once('=')
-            && !line.starts_with(['#', ';'])
-            && names_scripts(&section)
-        {
-            let key = key.trim().to_lowercase();
-            if names(&section, script) {
-                settings.insert(key, (section.clone(), value.trim().to_lowercase()));
-            } else if option(&key, reader).is_some() {
-                let why = format!("tangle has one style, and most scripts here are `.{script}`");
-                others.push(Found::new(&[section.clone(), key], not_carried(&why)));
+    let mut out = Vec::new();
+    for (section, applies) in sections.iter().zip(applied(&sections, scripts)) {
+        let pairs = section.pairs.iter().filter(|(k, _)| option(k, reader).is_some());
+        if applies {
+            for (key, value) in pairs {
+                let held = settings.insert(key.clone(), (section.name.clone(), plain(value, reader)));
+                let later = What::Kept(format!("`[{}]` comes later", section.name));
+                out.extend(held.map(|(earlier, _)| Found::new(&[earlier, key.clone()], later)));
             }
+        } else {
+            out.extend(
+                pairs.map(|(key, _)| Found::new(&[section.name.clone(), key.clone()], elsewhere(section, scripts))),
+            );
         }
     }
-    let width = width(&settings, reader);
-    let mut out: Vec<Found> = settings
-        .iter()
-        .filter_map(|(key, (section, value))| {
-            let option = option(key, reader)?;
-            let what = if reader == Reader::Prettier && key == "indent_size" && value == "tab" {
-                // To Prettier that asks for tabs, unless `indent_style` says otherwise.
-                if settings.contains_key("indent_style") {
-                    What::Kept("`indent_style` says what an indent is here".into())
-                } else {
-                    style("indent-style", value)
-                }
-            } else if option == "indent-width" && key != width {
-                What::Kept(format!("`{width}` says how wide an indent is here"))
-            } else {
-                style(option, value)
-            };
-            Some(Found::new(&[section.clone(), key.clone()], what))
-        })
-        .collect();
-    out.extend(others);
-    out
+    let effective = settings.iter().filter_map(|(key, (section, _))| {
+        let what = effect(&settings, key, reader)?;
+        Some(Found::new(&[section.clone(), key.clone()], what))
+    });
+    effective.chain(out).collect()
+}
+
+/// Why a section's settings are not those of most scripts.
+fn elsewhere(section: &Section, scripts: &[&Path]) -> What {
+    if scripts.iter().any(|f| section.names(f)) {
+        not_carried("tangle has one style, and most scripts here are not in this section")
+    } else {
+        already("no script here is in this section")
+    }
+}
+
+/// Which sections name the scripts that most have in common; those of one named `a.ts` if none.
+fn applied(sections: &[Section], scripts: &[&Path]) -> Vec<bool> {
+    let of = |f: &Path| -> Vec<bool> { sections.iter().map(|s| s.names(f)).collect() };
+    let mut counts: BTreeMap<Vec<bool>, usize> = BTreeMap::new();
+    for f in scripts {
+        *counts.entry(of(f)).or_default() += 1;
+    }
+    let most = counts.into_iter().max_by_key(|(_, n)| *n);
+    most.map_or_else(|| of(Path::new("a.ts")), |(applied, _)| applied)
+}
+
+/// A value as Prettier takes it, without quotes around it.
+fn plain(value: &str, reader: Reader) -> String {
+    let quoted = value.strip_prefix('"').and_then(|v| v.strip_suffix('"'));
+    let value = quoted.filter(|_| reader != Reader::Biome).unwrap_or(value);
+    value.to_lowercase()
+}
+
+/// What a setting comes to beside the others.
+fn effect(settings: &Settings, key: &str, reader: Reader) -> Option<What> {
+    let (_, value) = settings.get(key)?;
+    let option = option(key, reader)?;
+    let width = width(settings, reader);
+    Some(if reader != Reader::Biome && key == "indent_size" && value == "tab" {
+        // To Prettier that asks for tabs, unless `indent_style` says otherwise.
+        if settings.contains_key("indent_style") {
+            What::Kept("`indent_style` says what an indent is here".into())
+        } else {
+            style("indent-style", value)
+        }
+    } else if option == "indent-width" && key != width {
+        What::Kept(format!("`{width}` says how wide an indent is here"))
+    } else {
+        style(option, value)
+    })
 }
 
 /// Which key says how wide an indent is. Prettier takes `indent_size` only for spaces, or when
@@ -67,7 +101,7 @@ pub fn read(text: &str, script: &str, reader: Reader) -> Vec<Found> {
 fn width(settings: &Settings, reader: Reader) -> &'static str {
     let sized = |k: &str| settings.get(k).is_some_and(|(_, v)| v.parse::<u64>().is_ok());
     let spaces = settings.get("indent_style").is_some_and(|(_, v)| v == "space");
-    if reader == Reader::Prettier && sized("tab_width") && !(spaces && sized("indent_size")) {
+    if reader != Reader::Biome && sized("tab_width") && !(spaces && sized("indent_size")) {
         "tab_width"
     } else {
         "indent_size"
@@ -79,8 +113,8 @@ fn option(key: &str, reader: Reader) -> Option<&'static str> {
     Some(match key {
         "indent_style" => "indent-style",
         "indent_size" => "indent-width",
-        "tab_width" if reader == Reader::Prettier => "indent-width",
-        "quote_type" if reader == Reader::Prettier => "quote-style",
+        "tab_width" if reader != Reader::Biome => "indent-width",
+        "quote_type" if reader != Reader::Biome => "quote-style",
         "max_line_length" => "line-width",
         "end_of_line" => "line-ending",
         _ => return None,
@@ -102,15 +136,4 @@ fn style(option: &str, value: &str) -> What {
         at: vec!["format".into(), option.into()],
         value,
     }
-}
-
-/// Whether a section names files of an extension wherever they are (`*`, `*.ts`, `*.{js,ts}`).
-fn names(section: &str, extension: &str) -> bool {
-    let name = section.trim_start_matches("**/");
-    let glob = globset::Glob::new(name);
-    !name.contains('/') && glob.is_ok_and(|g| g.compile_matcher().is_match(format!("a.{extension}")))
-}
-
-fn names_scripts(section: &str) -> bool {
-    crate::biome::EXTENSIONS.iter().any(|e| names(section, e))
 }

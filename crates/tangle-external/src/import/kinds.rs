@@ -108,10 +108,8 @@ pub struct Chain {
 impl Chain {
     /// Whether it is only what a tool does unasked.
     pub fn is_default(&self) -> bool {
-        self.layers[0]
-            .found
-            .iter()
-            .all(|f| f.key.is_empty() && f.item.is_some())
+        let found = &self.layers[0].found;
+        !found.is_empty() && found.iter().all(|f| f.key.is_empty() && f.item.is_some())
     }
 }
 

@@ -140,6 +140,17 @@ fn a_rule_off_needs_a_reason_that_cites_a_record() {
     );
     // Not a rule tangle leaves off, a group of rules, or one ignored everywhere.
     assert_eq!(toml.matches("[[exemptions]]").count(), 2, "{toml}");
+    // Both survive the way back out, as each tool's own ignores.
+    for old in ["ruff.toml", "biome.json", ".rustfmt.toml", "clippy.toml"] {
+        std::fs::remove_file(dir.join(old)).unwrap();
+    }
+    assert_eq!(tangle(&dir, &["sync"]).status.code(), Some(0));
+    let ruff: toml_edit::DocumentMut = read(&dir, "ruff.toml").parse().unwrap();
+    let ignores = ruff["lint"]["per-file-ignores"].to_string();
+    assert!(ignores.contains("S101"), "{ruff}");
+    let text = read(&dir, "biome.jsonc");
+    let biome: serde_json::Value = serde_json::from_str(text.split_once('\n').unwrap().1).unwrap();
+    assert!(biome["overrides"].to_string().contains("noExplicitAny"), "{biome}");
 }
 
 #[test]

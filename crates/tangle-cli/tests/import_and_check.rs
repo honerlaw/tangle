@@ -96,6 +96,25 @@ fn a_git_ignored_synced_config_is_judged_only_when_it_is_stale() {
     assert!(String::from_utf8_lossy(&text).contains("run `tangle sync`"));
 }
 
+#[test]
+fn an_imported_exemption_is_cited_and_exempts() {
+    if !fetches() {
+        return;
+    }
+    let files = [
+        ("ruff.toml", "[lint.per-file-ignores]\n\"tests/*\" = [\"S101\"]\n"),
+        ("tests/test_a.py", "assert True\n"),
+    ];
+    let dir = project("cited", &files);
+    let has = |found: &[(String, String)], rule: &str| found.iter().any(|(r, _)| r == rule);
+    assert!(has(&check(&dir, "ruff/"), "ruff/S101"));
+    import(&dir, &["--reason", "tests may assert freely (.minerva/knowledge/k.md)"]);
+    std::fs::remove_file(dir.join("ruff.toml")).unwrap();
+    assert!(!has(&check(&dir, "ruff/"), "ruff/S101"));
+    assert_eq!(check(&dir, "suppression-uncited"), []);
+    assert_eq!(check(&dir, "suppression-unused"), []);
+}
+
 /// What Prettier itself wrote for one source, under each config.
 const PRETTIER_3: &str = r#"import {alpha, beta} from './x'
 export const config = {a: 1, 'b-c': "it's", nested: {list: [1, 2, 3], text: 'say "hi"'}}

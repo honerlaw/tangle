@@ -89,7 +89,7 @@ pub fn take_all(globs: &[String], dir: &str, scripts: bool, separate: bool) -> b
     let globs: Vec<globset::GlobMatcher> = compiled.collect();
     let dir = Path::new(dir);
     kinds.iter().all(|kind| {
-        let probes = [format!("qzx.{kind}"), format!("vqj/wkz/xqv/qzx.{kind}")];
+        let probes = [format!("qzx.{kind}"), format!("vqj/wkz/xqv/kwv.{kind}")];
         probes.iter().all(|p| globs.iter().any(|g| g.is_match(dir.join(p))))
     })
 }

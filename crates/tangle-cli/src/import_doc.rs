@@ -35,57 +35,45 @@ fn as_before(before: &str, after: &str) -> String {
     out
 }
 
-/// The table at `keys`, made where there is none; only the last one made gets a header.
-fn table_at<'a>(root: &'a mut dyn TableLike, keys: &[&str]) -> Result<&'a mut dyn TableLike> {
-    let Some((key, rest)) = keys.split_first() else {
-        return Ok(root);
+/// The table at `keys`, made where there is none: inside an inline table an inline one, else one
+/// whose header is written only if it gets keys of its own.
+fn table_at<'a>(item: &'a mut Item, keys: &[&str]) -> Result<&'a mut dyn TableLike> {
+    let inline = item.is_inline_table();
+    let Some(table) = item.as_table_like_mut() else {
+        bail!("tangle.toml has a value where a table belongs");
     };
-    let item = root.entry(key).or_insert_with(|| {
+    let Some((key, rest)) = keys.split_first() else {
+        return Ok(table);
+    };
+    let next = table.entry(key).or_insert_with(|| {
+        if inline {
+            return toml_edit::value(InlineTable::new());
+        }
         let mut table = Table::new();
         table.set_implicit(true);
         Item::Table(table)
     });
-    let Some(next) = item.as_table_like_mut() else {
-        bail!("`{key}` in tangle.toml is not a table");
-    };
-    table_at(next, rest)
+    table_at(next, rest).with_context(|| format!("`{key}`"))
 }
 
 fn add_fact(doc: &mut DocumentMut, fact: &Fact) -> Result<()> {
-    let Some((name, above)) = fact.at.split_last() else {
+    let keys = fact.at.iter().map(String::as_str);
+    let path: Vec<&str> = ["external", fact.tool].into_iter().chain(keys).collect();
+    let Some((name, above)) = path.split_last() else {
         bail!("a fact names no key");
     };
-    let keys: Vec<&str> = ["external", fact.tool]
-        .into_iter()
-        .chain(above.iter().map(String::as_str))
-        .collect();
-    let table = table_at(doc.as_table_mut(), &keys)?;
-    table.insert(name, Item::Value(value(&fact.value)?));
-    let parent = keys.iter().try_fold(doc.as_item_mut(), |item, k| item.get_mut(k));
-    if let Some(inline) = parent.and_then(Item::as_inline_table_mut) {
-        space(inline, name);
+    // The first key on the way that is not there yet.
+    let mut item = doc.as_item();
+    let mut there = 0;
+    while let Some(next) = path.get(there).and_then(|k| item.get(k)) {
+        item = next;
+        there += 1;
+    }
+    table_at(doc.as_item_mut(), above)?.insert(name, Item::Value(value(&fact.value)?));
+    if let Some(added) = path.get(there) {
+        crate::import_inline::place(doc.as_item_mut(), &path[..there], added);
     }
     Ok(())
-}
-
-/// Space an inline table (`format = { … }`) that `added` is new in. One written over several
-/// lines may hold comments: the new key goes on a line of its own, behind the last one's.
-fn space(inline: &mut InlineTable, added: &str) {
-    if !inline.to_string().contains(['\n', '#']) {
-        inline.fmt();
-        return;
-    }
-    let after = inline.trailing().as_str().unwrap_or_default().to_string();
-    if let Some(mut key) = inline.key_mut(added) {
-        key.leaf_decor_mut().set_prefix(format!("{}\n  ", after.trim_end()));
-        key.leaf_decor_mut().set_suffix(" ");
-    }
-    if let Some(value) = inline.get_mut(added) {
-        value.decor_mut().set_prefix(" ");
-        value.decor_mut().set_suffix("");
-    }
-    inline.set_trailing("\n");
-    inline.set_trailing_comma(true);
 }
 
 fn add_exemption(doc: &mut DocumentMut, e: &Exempt, reason: &str) -> Result<()> {

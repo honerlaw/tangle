@@ -23,11 +23,7 @@ pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&
             already("its `javascript.formatter` stays on")
         }
         ["formatter", "enabled"] | ["javascript", "formatter", "enabled"] if value == &Value::Bool(false) => {
-            let again = later.iter().any(|o| {
-                ["/formatter/enabled", "/javascript/formatter/enabled"]
-                    .iter()
-                    .any(|at| o.pointer(at) == Some(&Value::Bool(true)))
-            });
+            let again = later.iter().any(formats_again);
             scope.off("biome/format".into(), again)
         }
         ["linter", "rules", "recommended" | "all"] | ["linter", "rules", _, "recommended" | "all"] => {
@@ -55,6 +51,14 @@ pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&
         _ => not_carried("tangle has one setting per repository, not one per path"),
     };
     Some(vec![Found::new(key, what)])
+}
+
+/// Whether an override turns the formatter back on. Any `formatter` table does, unless it says
+/// off: Biome reads one without `enabled` as on.
+fn formats_again(over: &Value) -> bool {
+    let general = over.get("formatter").is_some_and(Value::is_object);
+    (general && over.pointer("/formatter/enabled") != Some(&Value::Bool(false)))
+        || over.pointer("/javascript/formatter/enabled") == Some(&Value::Bool(true))
 }
 
 /// Whether an override may turn `rule` back on: it sets the rule, its group or every rule to

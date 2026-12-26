@@ -23,7 +23,7 @@ pub fn bases(doc: &Value) -> Vec<String> {
 
 /// The first of `docs` (a config, then its bases) that sets the key at `pointer`.
 fn first<'a>(docs: &'a [Value], pointer: &str) -> Option<&'a Value> {
-    docs.iter().find_map(|d| d.pointer(pointer))
+    docs.iter().find_map(|d| d.pointer(pointer).filter(|v| !v.is_null()))
 }
 
 /// Whether a config and its bases leave Biome's formatter on for JavaScript, whose own switch
@@ -47,7 +47,7 @@ pub fn read(ctx: &Ctx<'_>, doc: &Value) -> Vec<Found> {
             ["linter", "rules", rest @ ..] if !rest.is_empty() => rule(ctx, key, rest, value),
             ["formatter", "enabled"] if ctx.formats && value == &Value::Bool(false) => Some(one(
                 key,
-                already("`javascript.formatter` is on, and tangle runs Biome on nothing else"),
+                already("another setting wins over it: Biome formats JavaScript here"),
             )),
             _ => style(ctx, key, &p, value).or_else(|| top(key, &p, value)),
         }

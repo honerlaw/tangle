@@ -14,6 +14,8 @@
 - [solo] review triage: 15 findings, 14 FIX, 1 part IGNORE (a Ruff code of the right shape that no rule has: `suppression-unused` names it); none had two defensible dispositions
 - [reviewed — folded] completion verification, round 2: Verifier met 9 of 10; criterion 8 failed on one slip against replan item 2 (Python and script files counted for both tools), fixed as the plan already said, so no second replan (tier: reviewer floor)
 - [solo] review triage, round 2: 10 findings, all reproduced, 10 FIX; none load-bearing or with two defensible dispositions
+- [reviewed — folded] completion verification, round 3: Verifier met 9 of 10; criterion 6 failed where a nested Biome config suppressed Prettier's defaults for the root; a defect against the approved precedence, fixed, no replan (tier: reviewer floor)
+- [solo] review triage, round 3: 8 findings and 4 observations, all reproduced or read, 12 FIX; none load-bearing or with two defensible dispositions
 
 ## Work notes
 

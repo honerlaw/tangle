@@ -8,6 +8,9 @@ use std::process::ExitCode;
 use tangle_core::baseline::{self, Baseline, Comparison};
 use tangle_core::config::Ratchet;
 mod format;
+mod import;
+mod import_doc;
+mod import_inline;
 mod plugins;
 mod tools;
 
@@ -107,6 +110,27 @@ enum Command {
         /// Write nothing; exit 1 when a synced file is missing or differs.
         #[arg(long)]
         check: bool,
+    },
+    /// Read the linter and formatter configs the repository has (Ruff, Black, isort, Biome,
+    /// Prettier, ty, rustfmt, clippy, actionlint, squawk) and write the settings tangle takes into
+    /// tangle.toml.
+    ///
+    /// Every other setting is listed with why it was not written. Values tangle.toml already has
+    /// win. No other file is changed: delete the old configs, then `tangle sync` writes the ones
+    /// editors read.
+    Import {
+        #[arg(default_value = ".")]
+        path: PathBuf,
+        /// Config file to write (defaults to `<path>/tangle.toml`).
+        #[arg(long)]
+        config: Option<PathBuf>,
+        /// Write each rule a config turns off for some paths as an exemption with this reason,
+        /// which must cite a record: `"generated code (.minerva/knowledge/x.md)"`.
+        #[arg(long)]
+        reason: Option<String>,
+        /// Print what would be written, and write nothing.
+        #[arg(long)]
+        dry_run: bool,
     },
     /// Write the formatting `tangle check` judges: run Biome, `ruff format` and rustfmt, under
     /// the configs tangle writes, over the files whose formatting check reports.
@@ -246,10 +270,13 @@ fn run(cli: Cli) -> Result<ExitCode> {
         Command::Tools { action } => tools::run(action),
         Command::Format { paths, path, config } => format::run(&paths, &path, config.as_deref()),
         Command::Sync { path, config, check } => sync(&path, config.as_deref(), check, &lang_refs),
-        Command::Rules => {
-            list_rules()?;
-            Ok(ExitCode::SUCCESS)
-        }
+        Command::Import {
+            path,
+            config,
+            reason,
+            dry_run,
+        } => import::run(&path, config.as_deref(), reason.as_deref(), dry_run),
+        Command::Rules => list_rules().map(|()| ExitCode::SUCCESS),
     }
 }
 

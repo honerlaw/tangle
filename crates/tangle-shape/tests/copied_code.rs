@@ -3,6 +3,7 @@
 //! the read-order guarantee.
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use tangle_core::baseline::Baseline;
 use tangle_core::config::Ratchet;
 use tangle_core::{Finding, Project, Rule, RuleContext, Severity, Site, Span, Workspace, fingerprint};
@@ -341,14 +342,10 @@ fn a_total_that_differs_from_the_ceiling_fails() {
 // --- Trust floors, through the rule on a workspace. ---
 
 fn check(files: &[(&str, &str)], options: &str) -> anyhow::Result<Vec<Finding>> {
-    let dir = std::env::temp_dir().join(format!(
-        "tangle-copied-{}-{}",
-        std::process::id(),
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .unwrap()
-            .as_nanos()
-    ));
+    // Counted, not timed: tests running together can read the same time.
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    let n = NEXT.fetch_add(1, Ordering::Relaxed);
+    let dir = std::env::temp_dir().join(format!("tangle-copied-{}-{n}", std::process::id()));
     for (p, t) in files {
         let path = dir.join(p);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();

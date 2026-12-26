@@ -119,7 +119,7 @@ tangle writes.
    (`ruff format --check` always runs).
 3. Delete `ruff.toml`, `.ruff.toml`, `[tool.ruff]`, `[tool.ty]`, `ty.toml` and
    `biome.json(c)`, drop `ruff`, `ty` and `@biomejs/biome` from the repository's dependencies,
-   and run `tangle sync`.
+   and run `tangle sync`. Since 5.1, [`tangle import`](importing.md) does the moving.
 4. Run `tangle check`, fix what the stricter rules find, and `tangle baseline` the rest.
 
 ## Upgrading the pin

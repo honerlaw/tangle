@@ -37,7 +37,7 @@ pub const EXCLUDED: &[(&str, &str, &str)] = &[
 /// `[external.ruff.format]` keys: Ruff's own top-level settings for the first two, `[format]`
 /// settings for the rest.
 const FORMAT_TOP: &[&str] = &["line-length", "indent-width"];
-const FORMAT_KEYS: &[&str] = &[
+pub(crate) const FORMAT_KEYS: &[&str] = &[
     "line-length",
     "indent-width",
     "quote-style",
@@ -50,7 +50,7 @@ const FORMAT_KEYS: &[&str] = &[
 /// `[external.ruff.rule-options.<plugin>]` keys tangle accepts: each names repository entities
 /// or can only add findings. Thresholds (`max-args`, `max-complexity`), ignore lists and
 /// pydocstyle's `convention` (which turns rules off) are not on it.
-const RULE_OPTIONS: &[(&str, &[&str])] = &[
+pub(crate) const RULE_OPTIONS: &[(&str, &[&str])] = &[
     (
         "isort",
         &[

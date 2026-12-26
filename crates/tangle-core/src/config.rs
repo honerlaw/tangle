@@ -141,7 +141,16 @@ pub enum SeveritySetting {
 impl Config {
     pub fn load(path: &Path) -> Result<Self> {
         let text = std::fs::read_to_string(path).with_context(|| format!("cannot read config {}", path.display()))?;
-        toml::from_str(&text).with_context(|| format!("invalid config {}", path.display()))
+        Self::parse(&text).with_context(|| format!("invalid config {}", path.display()))
+    }
+
+    /// The config `text` says.
+    ///
+    /// # Errors
+    ///
+    /// When it is not TOML, or has a key no config takes.
+    pub fn parse(text: &str) -> Result<Self> {
+        Ok(toml::from_str(text)?)
     }
 
     /// The `[languages.<name>]` table deserialized into a plugin's settings type.

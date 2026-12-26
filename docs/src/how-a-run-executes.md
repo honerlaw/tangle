@@ -245,5 +245,7 @@ script), may use the network in ways tangle does not control.
   linter could not evaluate its input.
 - `tangle metrics` and `tangle graph` run step 1 and build the import graph, then print its
   metrics or the graph itself.
+- `tangle import` runs step 1, reads the linter configs git shows and edits `tangle.toml`. It runs no
+  linter and fetches nothing.
 - `tangle sync` runs step 1, assembles the linters as step 2 does and writes config files.
 - `tangle format` is described on the [Formatting](linters/formatting.md) page.

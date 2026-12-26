@@ -25,13 +25,18 @@ An exemption whose glob the tool cannot express is left out and reported.
 `clippy.toml` and `rustfmt.toml` hold only the options from `[external.clippy.rule-options]`
 and `[external.rustfmt.style]`. See [Rust](#rust) below for what that leaves out.
 
-Commit the synced files.
+Commit the synced files, or git-ignore them and have each clone run `tangle sync`
+([Importing linter configs](importing.md#keeping-the-tools-configs-out-of-git)).
+
+To bring settings the other way, from configs the repository already has into `tangle.toml`, run
+[`tangle import`](importing.md) first: `tangle sync` overwrites a file at a path it writes.
 
 ## Keeping them in step
 
 - `external-config` reports a synced file that has drifted, or a config file `tangle sync` did
   not write.
-- `tangle sync --check` also catches one that is missing.
+- `tangle sync --check` also catches one that is missing, so leave it out of CI if they are
+  git-ignored.
 
 ## Pointing the editor at the same binary
 

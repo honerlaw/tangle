@@ -37,6 +37,12 @@ pub fn uses_editorconfig(docs: &[Value]) -> bool {
     first(docs, "/formatter/useEditorconfig") == Some(&Value::Bool(true))
 }
 
+/// The lists that must each take a file for Biome to format it.
+pub fn includes(docs: &[Value]) -> Vec<Vec<String>> {
+    let at = ["/files/includes", "/formatter/includes"];
+    at.iter().filter_map(|at| first(docs, at)).map(strings).collect()
+}
+
 pub fn read(ctx: &Ctx<'_>, doc: &Value) -> Vec<Found> {
     let overrides = doc["overrides"].as_array().map_or(&[][..], Vec::as_slice);
     walk(doc, &|key, value| {

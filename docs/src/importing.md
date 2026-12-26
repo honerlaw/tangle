@@ -41,7 +41,7 @@ is one tangle does not read, as that may say otherwise. The version is the newes
 allows, by way of a pnpm, Yarn or Bun `catalog:` too, and the newest there is when it names none.
 
 An `.editorconfig` can say different things for different files, and tangle has one style. The import
-takes the style most of your scripts have, not counting those `.prettierignore` names, and lists what
+takes the style most of your scripts have, not counting those the formatter is told to pass over, and lists what
 the other sections say as not carried. Only the one at the root is read; the report names the others.
 A line Prettier 3 or Biome cannot parse, such as a comment after a section's name, makes them ignore
 the whole file, and the import does the same. Biome matches a few patterns with an empty choice

@@ -45,8 +45,10 @@ fn cataloged(repo: &Repo<'_>, manifest: &Path, wanted: &str) -> Option<String> {
 
 /// The highest major version a range allows.
 fn major(range: &str) -> u64 {
-    let range = range.rsplit_once('@').map_or(range, |(_, r)| r);
-    let range = range.trim_start_matches("workspace:");
+    // Yarn's `patch:prettier@npm%3A2.8.8#<the patch>`.
+    let range = range.split('#').next().unwrap_or_default().replace("%3A", ":");
+    let range = range.rsplit_once('@').map_or(range.as_str(), |(_, r)| r);
+    let range = range.trim_start_matches("workspace:").trim_start_matches("npm:");
     range.split("||").map(highest).max().unwrap_or(NEWEST)
 }
 
@@ -92,9 +94,11 @@ mod tests {
                 "<3.x",
                 ">=2.0.0 <3.0.0-0",
                 "workspace:^2",
+                "npm:^2.8.8",
+                "patch:prettier@npm%3A2.8.8#~/a.patch",
                 "npm:prettier@^2"
             ]),
-            [2; 10]
+            [2; 12]
         );
         assert_eq!(
             of(&["3.6.2", ">=1.0.0", "*", "latest", "^1 || ^2 || ^3", "catalog:"]),

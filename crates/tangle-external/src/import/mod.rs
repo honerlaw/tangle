@@ -29,6 +29,7 @@ mod overrides;
 mod places;
 mod prettier;
 mod python;
+mod renamed;
 mod ruff;
 mod rust;
 mod scope;
@@ -36,6 +37,7 @@ mod sections;
 mod sources;
 mod ty;
 mod version;
+mod voters;
 mod walk;
 mod weigh;
 

@@ -59,7 +59,7 @@ uvx --from onerlaw-tangle tangle check      # onerlaw-tangle==<version> to pin i
 **Rust:**
 
 ```sh
-cargo install --git https://github.com/honerlaw/tangle --tag v4.0.0 tangle-cli
+cargo install --git https://github.com/honerlaw/tangle --tag v5.0.0 tangle-cli
 ```
 
 Prebuilt platforms: Linux x86_64 and arm64 (static), macOS x86_64 and arm64. Each release's
@@ -1148,11 +1148,11 @@ Qlty runs the language and outside linters through its own plugins, so detection
 [[source]]
 name = "tangle"
 repository = "https://github.com/honerlaw/tangle"
-tag = "v4.0.0"
+tag = "v5.0.0"
 
 [[plugin]]
 name = "tangle"
-version = "4.0.0"
+version = "5.0.0"
 ```
 
 Qlty downloads the binary from this repository's GitHub releases

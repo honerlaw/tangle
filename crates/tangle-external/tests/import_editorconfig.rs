@@ -171,3 +171,14 @@ fn line_endings_left_to_each_file_hide_the_ones_beneath() {
     ];
     assert_eq!(fact(&planned("auto", &files), "format.line-ending"), None);
 }
+
+#[test]
+fn biome_reads_no_line_length() {
+    let config = r#"{"formatter": {"useEditorconfig": true, "lineWidth": 200}}"#;
+    let text = "[*.js]\nmax_line_length = 70\n";
+    let plan = planned(
+        "length",
+        &[("biome.json", config), (".editorconfig", text), ("a.js", "")],
+    );
+    assert_eq!(fact(&plan, "format.line-width").as_deref(), Some("200"));
+}

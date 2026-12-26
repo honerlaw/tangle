@@ -1,7 +1,7 @@
 //! `biome.json`: Biome 2's, and what is left of 1.x's shape (`organizeImports`, `trailingComma`,
 //! an override's `include`).
 
-use super::biome_override::in_override;
+use super::biome_override::{formats_again, in_override};
 use super::biome_rules::{is_off, known, left_off, level, unknown};
 use super::ctx::Ctx;
 use super::found::{EVERYWHERE, EXCLUDE, Found, What, already, not_carried};
@@ -44,9 +44,11 @@ pub fn includes(docs: &[Value]) -> Vec<Vec<String>> {
     // A later override wins over an earlier one, and a config's over its bases'.
     let overrides = docs.iter().rev().filter_map(|d| d["overrides"].as_array()).flatten();
     let switched = overrides.filter_map(|o| {
-        let own = std::slice::from_ref(o);
-        let set = first(own, "/javascript/formatter/enabled").or_else(|| first(own, "/formatter/enabled"));
-        let to = if set?.as_bool()? { "" } else { "!" };
+        let to = match (formats(std::slice::from_ref(o)), formats_again(o)) {
+            (false, _) => "!",
+            (_, true) => "",
+            _ => return None,
+        };
         let named = strings(&o["includes"]);
         // One that names files by exception is left to vote.
         let plain = named.iter().all(|p| !p.starts_with('!'));

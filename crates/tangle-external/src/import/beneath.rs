@@ -7,13 +7,15 @@
 
 use super::chain::Layer;
 use super::ctx::Repo;
-use super::editorconfig::{self, Reader};
-use super::found::{Found, What, already, not_carried};
-use super::home::{beneath_it, configured, home};
+use super::editorconfig;
+use super::found::{Found, What, not_carried};
+use super::home::{Home, beneath_it, configured, home};
+use super::keys::Reader;
 use super::kinds::{Chain, KINDS, Sources};
 use super::voters::Governed;
 use super::{biome, load, named, prettier, voters};
 use serde_json::Value;
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 const UNREAD: &str = "Prettier's config was not read and may say otherwise: write its style to [external.biome.format]";
@@ -32,10 +34,16 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
             includes: biome::includes(&documents(repo, &out.chains[n])),
             others: beneath_it(&configured(repo, out, "biome"), &out.chains[n].dir),
         };
-        let layer = editorconfig(repo, &governed, &[]);
+        let (layer, _) = editorconfig(repo, &governed, &[]);
         out.chains[n].layers.extend(layer);
     }
-    let Some((home, source, version)) = home(repo, out) else {
+    let Some(Home {
+        dir: home,
+        source,
+        version,
+        top,
+    }) = home(repo, out)
+    else {
         return;
     };
     for c in out.chains.iter_mut().filter(|c| c.kind.name == "prettier") {
@@ -47,7 +55,7 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
     if biome.is_some_and(|n| biome::formats(&documents(repo, &out.chains[n]))) {
         return;
     }
-    out.unread.extend(nested_editorconfigs(repo, &home));
+    out.unread.extend(nested_editorconfigs(repo, &top));
     let own = nearest(&home, |dir| {
         let unread = unread_in(repo, dir).map(|_| None);
         chain_in(&out.chains, "prettier", dir).map(Some).or(unread)
@@ -65,7 +73,7 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
         includes: Vec::new(),
         others: beneath_it(&configured(repo, out, "prettier"), &home),
     };
-    let mut beneath = editorconfig(repo, &governed, &said);
+    let (mut beneath, nested) = editorconfig(repo, &governed, &said);
     if let Some(l) = &mut beneath {
         editorconfig::under(&mut l.found, &said);
     }
@@ -73,9 +81,10 @@ pub fn add(repo: &Repo<'_>, out: &mut Sources) {
         found: prettier::defaults(version.0),
         ..Layer::of(&source)
     };
-    let sets = |f: &&Found| prettier::says_endings(f) && matches!(f.what, What::Fact { .. });
-    let settled = beneath.iter().flat_map(|l| &l.found).find(sets).is_some() || said.iter().any(prettier::says_endings);
+    let sets = |f: &Found| prettier::says_endings(f) && matches!(f.what, What::Fact { .. });
+    let settled = beneath.iter().flat_map(|l| &l.found).any(sets) || said.iter().any(prettier::says_endings);
     defaults.found.retain(|d| !settled || !prettier::says_endings(d));
+    prettier::unless_nested(&mut defaults.found, &nested);
     if !known {
         let layers = beneath.iter_mut().chain([&mut defaults]);
         for f in layers
@@ -150,26 +159,26 @@ fn documents(repo: &Repo<'_>, chain: &Chain) -> Vec<Value> {
     read.collect()
 }
 
-fn editorconfig(repo: &Repo<'_>, of: &Governed<'_>, config: &[Found]) -> Option<Layer> {
+/// The root one as a layer, if there is one, and the options nested ones set for most scripts.
+fn editorconfig(repo: &Repo<'_>, of: &Governed<'_>, config: &[Found]) -> (Option<Layer>, BTreeSet<&'static str>) {
     let rel = Path::new(".editorconfig");
-    let text = repo.files.contains(rel).then(|| load::read(repo.root, rel).ok())??;
-    let scripts = voters::scripts(repo, of, &text);
-    let mut found = editorconfig::read(&text, scripts.as_deref().unwrap_or_default(), of.reader, config);
-    if scripts.is_none() {
-        let why = "a nested `.editorconfig` gives the style of every script here";
-        for f in &mut found {
-            f.what = already(why);
-        }
-    }
-    Some(Layer {
-        found,
+    let text = repo
+        .files
+        .contains(rel)
+        .then(|| load::read(repo.root, rel).ok())
+        .flatten();
+    let scripts = voters::scripts(repo, of);
+    let read = editorconfig::read(text.as_deref().unwrap_or_default(), &scripts, of.reader, config);
+    let layer = text.map(|_| Layer {
+        found: read.found,
         ..Layer::of(rel)
-    })
+    });
+    (layer, read.nested)
 }
 
 /// The others are named, where Prettier would read them.
-fn nested_editorconfigs(repo: &Repo<'_>, home: &str) -> Vec<(PathBuf, String)> {
-    let nested = |f: &&&Path| f.ends_with(".editorconfig") && f.parent() != Some(Path::new("")) && f.starts_with(home);
+fn nested_editorconfigs(repo: &Repo<'_>, top: &str) -> Vec<(PathBuf, String)> {
+    let nested = |f: &&&Path| f.ends_with(".editorconfig") && f.parent() != Some(Path::new("")) && f.starts_with(top);
     let why =
         "tangle reads only the one at the root: write its style to [external.biome.format] if it is the one in use";
     repo.files

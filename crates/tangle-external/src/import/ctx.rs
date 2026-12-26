@@ -1,7 +1,9 @@
 //! What a reader may ask about the repository.
 
 use super::found::{What, already, not_carried};
+use super::walk::strings;
 use crate::owned::requires_python;
+use serde_json::Value;
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use tangle_core::project::normalize;
@@ -38,6 +40,20 @@ impl Ctx<'_> {
     pub fn base_file(&self, name: &str) -> Option<PathBuf> {
         let rel = normalize(&Path::new(self.dir).join(name));
         self.files.contains(rel.as_path()).then_some(rel)
+    }
+
+    /// Whether tangle looks for first-party packages in each of Ruff's `src` directories itself.
+    pub fn finds_packages(&self, src: &Value) -> bool {
+        let projects = self
+            .files
+            .iter()
+            .filter(|f| f.ends_with("pyproject.toml"))
+            .filter_map(|f| f.parent());
+        let roots: BTreeSet<&Path> = projects.chain([Path::new("")]).collect();
+        strings(src).iter().all(|d| {
+            let dir = normalize(&Path::new(self.dir).join(d));
+            roots.iter().any(|r| dir == *r || dir == r.join("src"))
+        })
     }
 
     /// A Python version setting (`py311`, `3.11`): tangle's comes from `requires-python`.

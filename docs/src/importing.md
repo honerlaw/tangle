@@ -44,7 +44,8 @@ allows, by way of a pnpm, Yarn or Bun `catalog:` too, and the newest there is wh
 
 An `.editorconfig` can say different things for different files, and tangle has one style. The import
 takes the style most of your scripts have, not counting those the formatter is told to pass over, and lists what
-the other sections say as not carried. Only the one at the root is read; the report names the others.
+the other sections say as not carried. Only the one at the root is imported; the report names the others, and what they set for most
+scripts is left for you to write.
 A line Prettier 3 or Biome cannot parse, such as a comment after a section's name, makes them ignore
 the whole file, and the import does the same. Biome matches a few patterns with an empty choice
 (`*.[jt]s{,x}`) to fewer files than Prettier; the import goes by Prettier's reading.

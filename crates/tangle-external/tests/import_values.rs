@@ -123,3 +123,18 @@ fn small_spellings_carry() {
         Some("[\"a\",\"b\"]")
     );
 }
+
+#[test]
+fn ruffs_src_is_already_so_only_where_tangle_looks() {
+    let of = |src: &str| {
+        let ruff = format!("src = [{src}]\n");
+        let files = [
+            ("ruff.toml", ruff.as_str()),
+            ("api/pyproject.toml", "[project]\nname = \"a\"\n"),
+            ("a.py", ""),
+        ];
+        outcomes(&planned("src", &files), "ruff.toml", "src").remove(0)
+    };
+    assert!(matches!(of(r#"".", "src", "api", "api/src""#), Outcome::AlreadySo(_)));
+    assert!(matches!(of(r#""src", "lib""#), Outcome::NotCarried(_)));
+}

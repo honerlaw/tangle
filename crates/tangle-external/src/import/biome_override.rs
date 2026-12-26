@@ -55,7 +55,7 @@ pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&
 
 /// Whether an override turns the formatter back on. Any `formatter` table does, unless it says
 /// off: Biome reads one without `enabled` as on.
-fn formats_again(over: &Value) -> bool {
+pub fn formats_again(over: &Value) -> bool {
     let general = over.get("formatter").is_some_and(Value::is_object);
     (general && over.pointer("/formatter/enabled") != Some(&Value::Bool(false)))
         || over.pointer("/javascript/formatter/enabled") == Some(&Value::Bool(true))

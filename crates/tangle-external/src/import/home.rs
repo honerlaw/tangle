@@ -1,9 +1,8 @@
 //! Where a repository uses Prettier, and which directories have a config of their own.
 
 use super::ctx::Repo;
-use super::found::{What, not_carried};
 use super::keys::Reader;
-use super::kinds::{Chain, Sources};
+use super::kinds::Sources;
 use super::version::Version;
 use super::voters::Governed;
 use super::{named, version, voters};
@@ -66,29 +65,6 @@ fn governed(repo: &Repo<'_>, dir: &str, configured: &[String]) -> BTreeMap<Strin
         }
     }
     out
-}
-
-/// Gives no style from a config beneath the root that is no script's (`docs/.prettierrc`), unless
-/// there are no scripts to say so.
-pub fn of_no_script(repo: &Repo<'_>, out: &mut Sources) {
-    if voters::formatted(repo, &everything("")).is_empty() {
-        return;
-    }
-    let governed = governed(repo, "", &configured(repo, out, "prettier"));
-    let idle = |c: &&mut Chain| c.kind.name == "prettier" && !c.dir.is_empty() && !governed.contains_key(&c.dir);
-    let found = out.chains.iter_mut().filter(idle).flat_map(|c| &mut c.layers);
-    for f in found
-        .flat_map(|l| &mut l.found)
-        .filter(|f| matches!(f.what, What::Fact { .. }))
-    {
-        f.what = not_carried("no script takes its style from this config");
-    }
-}
-
-/// Whether Prettier's scripts are all outside `dir`.
-pub fn is_idle(repo: &Repo<'_>, dir: &str) -> bool {
-    let scripts = |dir| voters::formatted(repo, &everything(dir)).len();
-    scripts(dir) == 0 && scripts("") > 0
 }
 
 /// Prettier's files under `dir`.

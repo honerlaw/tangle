@@ -39,8 +39,7 @@ versions 1 and 2 do with trailing commas and arrow functions). Neither they nor 
 where a Biome config already formats the directory Prettier is set up in, or where Prettier's config
 is one tangle does not read, as that may say otherwise. Where Prettier is a dependency at the root
 and most scripts are under a config further down (`web/.prettierrc`), the defaults fill in only what
-that config leaves out. A nested config that is no script's, such as a `docs/.prettierrc` for Markdown,
-gives no style. The version is the newest your manifest
+that config leaves out. The version is the newest your manifest
 allows, by way of a pnpm, Yarn or Bun `catalog:` too, and the newest there is when it names none.
 
 An `.editorconfig` can say different things for different files, and tangle has one style. The import
@@ -93,7 +92,8 @@ delete it.
   config comes before Black's, isort's or Prettier's. Lists, such as first-party packages, are
   joined.
 - **One style for the repository.** tangle has no style per directory, so a nested config's value
-  applies everywhere, and its row says so.
+  applies everywhere, and its row says so. That goes for a `docs/.prettierrc` meant only for Markdown
+  too: take out of `tangle.toml` what is not your scripts' style.
 - **A base config** (`extend`, `extends`) that is a file in the repository gives its style beneath
   the config that names it. The rules it turns off are listed, not exempted, unless it is itself
   the config of some files: a `ruff.toml` or `biome.json` at the root, or in a directory whose files

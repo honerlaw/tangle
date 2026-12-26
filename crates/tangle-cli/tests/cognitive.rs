@@ -1,5 +1,5 @@
-//! End to end: `cognitive-complexity` stays off until configured, flags a function over `max`
-//! in each language, and is held to the exact ratchet by function name and score.
+//! End to end: `cognitive-complexity` flags a function over `max` in each language, at its
+//! default or the configured one, and is held to the exact ratchet by function name and score.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -53,7 +53,7 @@ fn ts(depth: usize) -> String {
 }
 
 #[test]
-fn off_until_configured_then_flags_each_language() {
+fn the_default_then_a_configured_max_in_each_language() {
     let py = "def branchy(a, b):\n    if a and b:\n        if a > 1:\n            if a > 2:\n                return 1\n    return 0\n";
     let rs = "pub fn branchy(a: i32) -> i32 {\n    if a > 0 {\n        if a > 1 {\n            for _ in 0..a {}\n        }\n    }\n    a\n}\n";
     let dir = project(
@@ -61,7 +61,7 @@ fn off_until_configured_then_flags_each_language() {
         &[("src/a.ts", &ts(3)), ("src/b.py", py), ("src/c.rs", rs)],
     );
     let (code, text) = run(&dir, &ONLY);
-    assert_eq!(code, Some(0), "off until configured: {text}");
+    assert_eq!(code, Some(0), "under the default of 15: {text}");
 
     write(&dir, &[("tangle.toml", "[rules.cognitive-complexity]\nmax = 5\n")]);
     let (code, text) = run(&dir, &ONLY);

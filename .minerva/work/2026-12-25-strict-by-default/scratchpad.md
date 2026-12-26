@@ -20,3 +20,4 @@
 - Found by measuring, beyond the proposal's list: a package.json field named after a dependency (`lint-staged`) credits it; a types-only global script is an entry; commands inside tool-config strings; `python -c "from x import y"` in a Dockerfile; SvelteKit/Nuxt aliases (their generated tsconfig is not in a checkout).
 - tangle's own tangle.toml lost its rule sections: it runs at the defaults, 62 more findings baselined.
 - `mdbook` is not installed: the docs build was not run locally, the pull request builds it.
+- Review round 1: Verifier `revise` (criteria 2 and 6) → replan; code review 9 confirmed defects, all FIX, all fixed with tests or a timing: 27,000 files 44.7 s → 1.6 s, 400 packages 9.9 s → 0.35 s. `outside.rs` split into `outside.rs`, `tool_config.rs`, `lookup.rs`. Remeasured: seekless 1,159, tryanllm 0, lorestrom 94.

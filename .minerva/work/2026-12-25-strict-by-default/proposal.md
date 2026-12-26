@@ -129,7 +129,8 @@ Released by `feat!:` through semantic-release.
    are tested for one-export, copied-code and file-length.
 2. Two-sided tests (convention file and its imports not reported, an unrelated dead file beside it
    still reported) for every bullet of B, each named framework included, and for both ways a
-   dependency is credited. Negative: a path two packages both have, named without either, is no entry.
+   dependency is credited. Negative: a path two packages both have, named without either, is no entry; nor is a
+   Python module named only by a YAML key, an image or another command's `-m`.
 3. A Next `route.ts` exporting GET and POST is not a one-export finding; an ordinary file with two
    exported functions is.
 4. Off / warning / note without a cited reason: `suppression-uncited`, and the rule still fails the

@@ -790,7 +790,8 @@ impl Extractor<'_> {
         (self.text(node.child_by_field_name("constructor")?) == "URL")
             .then(|| self.string(path))
             .flatten()
-            .filter(|p| p.starts_with('.'))
+            // A file, not a directory (`new URL('..', …)`): that loads no `index`.
+            .filter(|p| p.starts_with('.') && Path::new(p).extension().is_some())
     }
 
     /// `import('x')` (deferred, or type-only inside a type) and `require('x')`.

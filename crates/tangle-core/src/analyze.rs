@@ -131,6 +131,9 @@ fn analyze_in_pool(project: &Project, languages: &[&dyn Language]) -> Result<Gra
 fn mark_loaded(graph: &mut Graph, sessions: &Sessions, offsets: &[usize], facts: &[FileFacts]) {
     for ((_, session), offset) in sessions.iter().zip(offsets) {
         for local in 0..session.modules().len() {
+            if is_record(&graph.modules[offset + local].path) {
+                continue;
+            }
             for path in &facts[offset + local].loads {
                 if let Resolution::Internal { module, .. } = session.resolve(local, &Import::loading(path)) {
                     graph.modules[offset + module].entry = true;

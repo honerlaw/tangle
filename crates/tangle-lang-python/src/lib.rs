@@ -41,6 +41,16 @@ fn is_source(path: &Path) -> bool {
             .any(|c| c.as_os_str().to_str().is_some_and(|s| SKIP_DIRS.contains(&s)))
 }
 
+/// Every string in a TOML value that names a `.py` file.
+fn python_files<'a>(value: &'a toml::Value, out: &mut Vec<&'a str>) {
+    match value {
+        toml::Value::String(s) if Path::new(s).extension().is_some_and(|e| e == "py") => out.push(s),
+        toml::Value::Array(items) => items.iter().for_each(|v| python_files(v, out)),
+        toml::Value::Table(t) => t.values().for_each(|v| python_files(v, out)),
+        _ => {}
+    }
+}
+
 /// Directories of virtual environments inside the project.
 fn virtualenvs(project: &Project) -> Vec<PathBuf> {
     project
@@ -49,6 +59,22 @@ fn virtualenvs(project: &Project) -> Vec<PathBuf> {
         .filter(|f| f.file_name().is_some_and(|n| n == "pyvenv.cfg"))
         .filter_map(|f| f.parent().map(Path::to_path_buf))
         .collect()
+}
+
+/// The module word `i` of a command runs: `app` in `uvicorn app:main`, after `python -m`, or in
+/// `from app import x`. A YAML key (`jobs:`), an image (`image: redis:alpine`) and another
+/// command's `-m` are none.
+fn module_word(words: &[String], i: usize) -> Option<&str> {
+    let before = |n: usize| i.checked_sub(n).map_or("", |j| words[j].as_str());
+    let word = words[i].as_str();
+    if let Some((module, attribute)) = word.split_once(':') {
+        let image = matches!(before(1), "image:" | "FROM" | "pull" | "push" | "run" | "-t" | "--tag");
+        return (!image && module.split('.').all(is_identifier) && attribute.split('.').all(is_identifier))
+            .then_some(module);
+    }
+    let python = || (2..=4).any(|n| before(n).contains("python"));
+    let imported = || before(1) == "from" && words.get(i + 1).is_some_and(|w| w == "import");
+    ((before(1) == "-m" && python()) || imported()).then_some(word)
 }
 
 fn is_identifier(s: &str) -> bool {
@@ -238,12 +264,8 @@ impl PySession {
                     // `/app/worker.py` is the image's path: the directory it copied to is not ours.
                     let word = word.trim_start_matches('/');
                     at(word).or_else(|| word.split_once('/').and_then(|(_, rest)| at(rest)))
-                } else if let Some((module, _)) = word.split_once(':') {
-                    named(module)
-                } else if i > 0 && matches!(words[i - 1].as_str(), "-m" | "from") {
-                    named(word)
                 } else {
-                    None
+                    module_word(&words, i).and_then(named)
                 };
                 out.extend(found);
             }
@@ -288,6 +310,14 @@ impl LanguageSession for PySession {
             }
             let Ok(text) = project.read(f) else { continue };
             let Ok(doc) = text.parse::<toml::Table>() else { continue };
+            // A file a tool's table names (vulture's `paths = ["src", "whitelist.py"]`).
+            let dir = f.parent().unwrap_or(Path::new(""));
+            let mut named = Vec::new();
+            doc.get("tool").into_iter().for_each(|t| python_files(t, &mut named));
+            out.extend(named.iter().filter_map(|n| {
+                let path = tangle_core::project::normalize(&dir.join(n));
+                self.modules.iter().position(|m| m.path == path)
+            }));
             let Some(proj) = doc.get("project").and_then(toml::Value::as_table) else {
                 continue;
             };

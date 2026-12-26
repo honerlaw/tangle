@@ -7,7 +7,7 @@
 //! language plugins; [`crate::commands`] finds the words.
 
 use crate::frameworks::{self, globs};
-use crate::project::Project;
+use crate::project::{Project, normalize};
 use globset::GlobSet;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -36,6 +36,8 @@ pub struct Conventions {
     npm: BTreeMap<PathBuf, BTreeSet<usize>>,
     /// Every directory a manifest makes a package (`package.json`, `pyproject.toml`), and the root.
     packages: BTreeSet<PathBuf>,
+    /// The files React Router's `app/routes.ts` names, which its modules' exports serve.
+    routed: BTreeSet<PathBuf>,
     django: Vec<PathBuf>,
     alembic: Vec<PathBuf>,
 }
@@ -71,6 +73,18 @@ impl Conventions {
         for dir in own.keys() {
             let used = dir.ancestors().filter_map(|d| own.get(d)).flatten().copied().collect();
             out.npm.insert(dir.clone(), used);
+        }
+        for f in project.files() {
+            let routes = f
+                .ancestors()
+                .nth(1)
+                .filter(|d| d.file_name().is_some_and(|n| n == "app"));
+            let package = routes.and_then(Path::parent).and_then(|p| out.npm.get(p));
+            if script_stem(f) == Some("routes") && package.is_some_and(frameworks::has_route_config) {
+                let text = project.read(f).unwrap_or_default();
+                out.routed
+                    .extend(named_modules(&text).map(|p| normalize(&routes.unwrap_or(f).join(p))));
+            }
         }
         out
     }
@@ -122,6 +136,9 @@ impl Conventions {
         let Some((dir, used)) = rel.ancestors().skip(1).find_map(|d| self.npm.get_key_value(d)) else {
             return false;
         };
+        if self.routed.contains(rel) {
+            return true;
+        }
         let inside = rel.strip_prefix(dir).unwrap_or(rel).with_extension("");
         used.iter().any(|&i| frameworks::loads(i, &inside))
     }
@@ -171,6 +188,12 @@ fn is_python(rel: &Path) -> bool {
 fn script_stem(rel: &Path) -> Option<&str> {
     let ext = rel.extension()?.to_str()?;
     SCRIPT.contains(&ext).then(|| rel.file_stem()?.to_str()).flatten()
+}
+
+/// The string literals of `text` that are paths to modules.
+fn named_modules(text: &str) -> impl Iterator<Item = &str> {
+    text.split(['"', '\'', '`'])
+        .filter(|s| !s.contains(char::is_whitespace) && script_stem(Path::new(s)).is_some())
 }
 
 /// `rel` as seen from each of `dirs` it lies under.

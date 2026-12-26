@@ -136,6 +136,12 @@ pub fn declared(manifest: &serde_json::Value) -> BTreeSet<usize> {
         .collect()
 }
 
+/// Whether one of the frameworks `used` names its routes in `app/routes.ts`.
+pub fn has_route_config(used: &BTreeSet<usize>) -> bool {
+    used.iter()
+        .any(|&i| FRAMEWORKS[i].dependencies.contains(&"@react-router/dev"))
+}
+
 /// Whether framework `index` loads `inside`, a path from the package directory without its extension.
 pub fn loads(index: usize, inside: &Path) -> bool {
     FILES[index].is_match(inside)

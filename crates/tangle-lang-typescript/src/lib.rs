@@ -8,9 +8,11 @@
 //! back to its source files, so the graph is the same whether or not the repo was built.
 
 mod extract;
+mod lookup;
 mod outside;
 mod package;
 mod session;
+mod tool_config;
 mod tsconfig;
 
 use anyhow::Result;

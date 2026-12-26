@@ -33,6 +33,7 @@ Start from this map, then search, because one fact often appears on several page
 | `crates/tangle-cli/src/`, `crates/tangle-core/src/output.rs` | `cli.md`, `how-a-run-executes.md` |
 | `format.rs` in `crates/tangle-cli/src/` and `crates/tangle-external/src/` | `linters/formatting.md` |
 | `crates/tangle-rules/src/`, `crates/tangle-core/src/npm.rs` | `rules/import-graph.md`, `rules/import-bans.md`, `rules/unused-code.md` |
+| `conventions.rs`, `frameworks.rs`, `commands.rs` in `crates/tangle-core/src/`; `outside.rs`, `tool_config.rs`, `lookup.rs` in `crates/tangle-lang-typescript/src/` | `rules/unused-code.md` |
 | `crates/tangle-core/src/complexity.rs` | `rules/import-graph.md` (hotspots) |
 | `crates/tangle-shape/src/` | `rules/file-shape.md` |
 | `crates/tangle-declare/src/`, `crates/tangle-select/src/` | `rules/declarative-checks.md` |

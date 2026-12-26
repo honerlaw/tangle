@@ -314,19 +314,38 @@ fn rust_orphans(ws: &Workspace<'_>, graph: &Graph, severity: Severity) -> Vec<Fi
         .collect()
 }
 
-/// The files Rust modules paste in with `include!("x.rs")`.
+/// The files Rust modules paste in with `include!("x.rs")`, and what those include and declare.
 fn included(ws: &Workspace<'_>, modules: &BTreeSet<&Path>) -> BTreeSet<PathBuf> {
     let mut out = BTreeSet::new();
-    for m in modules.iter().filter(|m| m.extension().is_some_and(|e| e == "rs")) {
-        let Ok(text) = ws.project().read(m) else { continue };
-        let dir = m.parent().unwrap_or(Path::new(""));
-        for rest in text.split("include!(").skip(1) {
-            if let Some(path) = rest.trim_start().strip_prefix('"').and_then(|r| r.split('"').next()) {
-                out.insert(tangle_core::project::normalize(&dir.join(path)));
+    let mut todo: Vec<(PathBuf, bool)> = modules
+        .iter()
+        .filter(|m| m.extension().is_some_and(|e| e == "rs"))
+        .map(|m| (m.to_path_buf(), false))
+        .collect();
+    while let Some((file, pasted)) = todo.pop() {
+        let Ok(text) = ws.project().read(&file) else { continue };
+        let dir = file.parent().unwrap_or(Path::new(""));
+        let mut named: Vec<PathBuf> = text
+            .split("include!(")
+            .skip(1)
+            .filter_map(|rest| rest.trim_start().strip_prefix('"')?.split('"').next())
+            .map(|path| tangle_core::project::normalize(&dir.join(path)))
+            .collect();
+        // A module's own `mod` tree is known; a pasted file's is not.
+        if pasted {
+            for name in text.lines().filter_map(declared_module) {
+                named.extend([dir.join(format!("{name}.rs")), dir.join(name).join("mod.rs")]);
             }
         }
+        todo.extend(named.into_iter().filter(|p| out.insert(p.clone())).map(|p| (p, true)));
     }
     out
+}
+
+/// `x` in a line `mod x;`, whatever its visibility.
+fn declared_module(line: &str) -> Option<&str> {
+    let (before, name) = line.trim().strip_suffix(';')?.rsplit_once("mod ")?;
+    (before.is_empty() || before.starts_with("pub")).then_some(name.trim())
 }
 
 /// The module a React Native platform variant stands in for (`x.web.tsx` → `x.tsx`).
@@ -447,6 +466,11 @@ struct Manifest {
     types: BTreeSet<String>,
     /// tsconfig `compilerOptions.jsxImportSource`, when set.
     jsx_source: Option<String>,
+    /// Tools whose own config file is in the directory: `eslint` for `eslint.config.js` or
+    /// `.eslintrc.json`, `typescript` for `tsconfig.json`.
+    tools: BTreeSet<String>,
+    /// A script-language tool config is in the directory: Node runs it.
+    runs_in_node: bool,
 }
 
 impl Npm {
@@ -524,6 +548,13 @@ impl Npm {
             // What the package imports from the root's declarations needs its peers too.
             live.extend(used.into_iter().flatten().cloned());
             self.add_peers(dir, &mut live);
+            // The types of a package in use, whatever uses it (`react-dom` as Next's peer).
+            let described = manifest.declared.keys().filter(|d| {
+                let target = d.strip_prefix("@types/").map(typed_package);
+                target.is_some_and(|p| live.contains(&p)) || (d.as_str() == "@types/node" && manifest.runs_in_node)
+            });
+            let described: Vec<String> = described.cloned().collect();
+            live.extend(described);
             lives.insert(dir.as_path(), live);
         }
         self.lend_to_root(&mut lives);
@@ -723,6 +754,8 @@ impl Manifest {
             config_strings: BTreeSet::new(),
             types: BTreeSet::new(),
             jsx_source: None,
+            tools: BTreeSet::new(),
+            runs_in_node: false,
         };
         let own =
             manifest.value.as_object().into_iter().flatten().filter(|(k, _)| {
@@ -731,11 +764,17 @@ impl Manifest {
         for (_, v) in own {
             strings(v, &mut manifest.config_strings);
         }
+        let beside: Vec<&PathBuf> = files
+            .iter()
+            .filter(|c| c.parent().unwrap_or(Path::new("")) == dir)
+            .collect();
+        for file in &beside {
+            manifest.note_config(file);
+        }
         // The package directory's own JSON config files.
-        let configs = files.iter().filter(|c| {
-            c.parent().unwrap_or(Path::new("")) == dir
-                && c.file_name()
-                    .is_some_and(|n| !LOCKFILES.contains(&n.to_str().unwrap_or("")) && n != "package.json")
+        let configs = beside.into_iter().filter(|c| {
+            c.file_name()
+                .is_some_and(|n| !LOCKFILES.contains(&n.to_str().unwrap_or("")) && n != "package.json")
                 && c.extension().is_some_and(|e| e == "json")
         });
         for c in configs {
@@ -744,6 +783,19 @@ impl Manifest {
             }
         }
         Some((dir, manifest))
+    }
+
+    /// Note the tool a file beside the manifest configures.
+    fn note_config(&mut self, file: &Path) {
+        let name = file.file_name().and_then(|n| n.to_str()).unwrap_or("");
+        let config = name.split_once(".config.");
+        let rc = name
+            .strip_prefix('.')
+            .and_then(|n| n.split('.').next()?.strip_suffix("rc"));
+        self.runs_in_node |= config.is_some_and(|(_, ext)| !ext.contains("json"));
+        let typescript = name.starts_with("tsconfig").then_some("typescript");
+        let tool = config.map(|(tool, _)| tool).or(rc).or(typescript);
+        self.tools.extend(tool.map(str::to_string));
     }
 
     fn read_config(&mut self, v: &Value) {
@@ -759,13 +811,16 @@ impl Manifest {
     }
 
     /// A config string names `dep` or a path inside it, or `package.json` configures it in a field
-    /// of its name (`"lint-staged": { … }`).
+    /// of its name (`"lint-staged": { … }`), or its own config file is there.
     fn configured(&self, dep: &str) -> bool {
         let field = !matches!(dep, "name" | "version" | "scripts") && !SECTIONS.contains(&dep);
-        (field && self.value.get(dep).is_some())
+        self.tools.contains(dep)
+            || (field && self.value.get(dep).is_some())
             || self
                 .config_strings
                 .iter()
+                // `./node_modules/x/font.ttf` names `x`.
+                .map(|s| s.rsplit_once("node_modules/").map_or(s.as_str(), |(_, rest)| rest))
                 .any(|s| s == dep || s.strip_prefix(dep).is_some_and(|r| r.starts_with('/')))
     }
 
@@ -953,11 +1008,15 @@ fn types_used(dep: &str, manifest: &Manifest, imported: &dyn Fn(&str) -> bool, b
     let Some(target) = dep.strip_prefix("@types/") else {
         return false;
     };
-    let package = match target.split_once("__") {
+    imported(&typed_package(target)) || manifest.types.contains(target) || (target == "node" && builtins)
+}
+
+/// The package `@types/<target>` describes (`scope__x` → `@scope/x`).
+fn typed_package(target: &str) -> String {
+    match target.split_once("__") {
         Some((scope, name)) => format!("@{scope}/{name}"),
         None => target.to_string(),
-    };
-    imported(&package) || manifest.types.contains(target) || (target == "node" && builtins)
+    }
 }
 
 /// The `@types` package for `name` (`@scope/x` → `@types/scope__x`).

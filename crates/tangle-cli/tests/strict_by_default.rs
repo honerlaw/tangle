@@ -220,6 +220,34 @@ const PY: &str = "import used\n";
 /// Each case: files where something outside the import graph runs one of them, which imports
 /// `used`.
 const RUN_FROM_OUTSIDE: &[(&str, &[(&str, &str)])] = &[
+    (
+        "html-relative",
+        &[
+            ("index.html", "<script src=\"js/app.js\"></script>\n"),
+            ("js/app.js", "import '../used';\n"),
+        ],
+    ),
+    (
+        "html-template",
+        &[
+            ("templates/a.html", "<script src=\"/static/app.js\"></script>\n"),
+            ("static/app.js", "import '../used';\n"),
+        ],
+    ),
+    (
+        "config-glob",
+        &[
+            ("tsup.config.ts", "export default { entry: ['src/entries/*.ts'] };\n"),
+            ("src/entries/a.ts", "import '../../used';\n"),
+        ],
+    ),
+    (
+        "config-extensionless",
+        &[
+            ("tsup.config.ts", "export default { entry: ['src/a'] };\n"),
+            ("src/a.ts", "import '../used';\n"),
+        ],
+    ),
     ("tool-config", &[("package.json", "{}"), ("vite.config.ts", JS)]),
     ("rc-file", &[(".prettierrc.mjs", JS)]),
     ("shebang", &[("tool.ts", "#!/usr/bin/env node\nimport './used';\n")]),
@@ -316,6 +344,56 @@ const RUN_FROM_OUTSIDE: &[(&str, &[(&str, &str)])] = &[
     ),
     ("procfile", &[("Procfile", "worker: python -m jobs\n"), ("jobs.py", PY)]),
     ("shell", &[("run.sh", "python work.py --all\n"), ("work.py", PY)]),
+    (
+        "makefile",
+        &[("Makefile", "all:\n\tpython3 -m jobs\n"), ("jobs.py", PY)],
+    ),
+    (
+        "compose",
+        &[
+            (
+                "compose.yaml",
+                "services:\n  a:\n    command: [\"node\", \"serve.js\"]\n",
+            ),
+            ("serve.js", JS),
+        ],
+    ),
+    (
+        "python-one-liner",
+        &[
+            ("Dockerfile", "RUN python -c \"from build_it import go; go()\"\n"),
+            ("build_it.py", PY),
+        ],
+    ),
+    (
+        "pyproject-tool",
+        &[
+            ("pyproject.toml", "[tool.vulture]\npaths = [\"src\", \"allow.py\"]\n"),
+            ("allow.py", PY),
+        ],
+    ),
+    ("noxfile", &[("noxfile.py", PY)]),
+    ("sitecustomize", &[("sitecustomize.py", PY)]),
+    (
+        "wrangler-toml",
+        &[
+            ("wrangler.toml", "name = \"w\"\nmain = \"start.ts\"\n"),
+            ("start.ts", JS),
+        ],
+    ),
+    (
+        "html-public",
+        &[
+            ("index.html", "<script src=\"/boot.js\"></script>\n"),
+            ("public/boot.js", "import '../used';\n"),
+        ],
+    ),
+    (
+        "svelte",
+        &[("App.svelte", "<script>import { a } from './used';</script>\n")],
+    ),
+    ("astro-file", &[("a.astro", "---\nimport { a } from './used';\n---\n")]),
+    ("mdx", &[("a.mdx", "import { a } from './used'\n\n# hi\n")]),
     ("alembic", &[("db/script.py.mako", ""), ("db/env.py", PY)]),
     ("django", &[("manage.py", "print(1)\n"), ("shop/models.py", PY)]),
 ];
@@ -342,6 +420,134 @@ fn what_runs_a_file_from_outside_the_graph_makes_it_used() {
     }
 }
 
+/// Each framework, a file it loads, and one beside it that it does not.
+const FRAMEWORKS: &[(&str, &str, &str)] = &[
+    ("next", "src/app/a/page.tsx", "src/app/a/helper.tsx"),
+    ("expo-router", "app/(tabs)/_layout.tsx", "lib/_layout.tsx"),
+    ("@react-router/dev", "app/routes/home.tsx", "app/lib/home.tsx"),
+    ("@remix-run/react", "app/entry.server.tsx", "app/server.tsx"),
+    (
+        "@sveltejs/kit",
+        "src/routes/a/+page.server.ts",
+        "src/routes/a/helper.ts",
+    ),
+    ("nuxt", "server/api/a.get.ts", "lib/a.ts"),
+    ("astro", "src/pages/rss.xml.ts", "src/lib/rss.ts"),
+    ("gatsby", "gatsby-node.js", "gatsby-other.js"),
+    ("@tanstack/react-router", "src/routes/a.tsx", "src/lib/a.tsx"),
+    ("@docusaurus/core", "sidebars.ts", "other.ts"),
+    ("remotion", "remotion/Root.tsx", "remotion/Other.tsx"),
+    ("@storybook/react", "ui/button.stories.tsx", "ui/button.tsx"),
+];
+
+#[test]
+fn each_framework_keeps_its_files_and_what_they_import() {
+    for (dependency, loaded, dead) in FRAMEWORKS {
+        let manifest = format!(r#"{{"devDependencies": {{"{dependency}": "1"}}}}"#);
+        let up = "../".repeat(loaded.matches('/').count());
+        let import = format!("import '{}used';\n", if up.is_empty() { "./" } else { &up });
+        let dir = project(
+            &format!("framework-{}", dependency.replace(['/', '@'], "-")),
+            &[
+                ("package.json", &manifest),
+                (loaded, &import),
+                (dead, "export const a = 1;\n"),
+                ("used.ts", "export const b = 1;\n"),
+            ],
+        );
+        assert_eq!(unused_files(&dir), [dead.to_string()], "{dependency}");
+    }
+}
+
+#[test]
+fn a_route_module_react_router_names_is_loaded_and_may_export_what_it_needs() {
+    let module = "export function loader() {}\nexport function meta() {}\nexport default function P() {}\n";
+    let dir = project(
+        "route-config",
+        &[
+            ("package.json", r#"{"devDependencies": {"@react-router/dev": "7"}}"#),
+            (
+                "app/routes.ts",
+                "import { route } from './make';\nexport default [route('about', './about.tsx'), route('x', 'pages/x.tsx')];\n",
+            ),
+            ("app/make.ts", "export const route = (...a: string[]) => a;\n"),
+            ("app/about.tsx", module),
+            ("app/pages/x.tsx", module),
+            ("app/other.tsx", module),
+        ],
+    );
+    let (_, found, all) = check(&dir, "unused-file,one-export");
+    let other = |r: &str| (r.to_string(), "app/other.tsx".to_string());
+    assert_eq!(found, [other("one-export"), other("unused-file")], "{all}");
+}
+
+#[test]
+fn a_directory_url_or_a_work_record_loads_no_module() {
+    let dir = project(
+        "directory-url",
+        &[
+            ("index.ts", "import './lib/deep/p';\n"),
+            ("lib/deep/p.ts", "export const root = new URL('..', import.meta.url);\n"),
+            ("lib/index.ts", "export * from './dead';\n"),
+            ("lib/dead.ts", "export const a = 1;\n"),
+            (
+                ".minerva/work/x/p.ts",
+                "new Worker(new URL('../../../w.ts', import.meta.url));\n",
+            ),
+            ("w.ts", "export {};\n"),
+        ],
+    );
+    assert_eq!(unused_files(&dir), ["lib/dead.ts", "lib/index.ts", "w.ts"]);
+}
+
+#[test]
+fn a_fresh_next_project_is_told_to_remove_nothing_it_needs() {
+    let dir = project(
+        "next-template",
+        &[
+            (
+                "package.json",
+                r#"{"name": "p", "scripts": {"dev": "next dev"}, "dependencies": {"next": "16", "react": "19", "react-dom": "19"}, "devDependencies": {"@tailwindcss/postcss": "4", "@types/node": "20", "@types/react": "19", "@types/react-dom": "19", "autoprefixer": "10", "eslint": "9", "tailwindcss": "4", "typescript": "5", "left-pad": "1", "@types/left-pad": "1"}}"#,
+            ),
+            (
+                "package-lock.json",
+                r#"{"lockfileVersion": 3, "packages": {"node_modules/next": {"version": "16.0.0", "peerDependencies": {"react": "*", "react-dom": "*"}}}}"#,
+            ),
+            ("tsconfig.json", "{}"),
+            ("eslint.config.mjs", "export default [];\n"),
+            (
+                "postcss.config.mjs",
+                "export default { plugins: { '@tailwindcss/postcss': {}, autoprefixer: {} } };\n",
+            ),
+            ("app/globals.css", "@import \"tailwindcss\";\n"),
+            (
+                "app/page.tsx",
+                "import './globals.css';\nexport default function P() { return <p />; }\n",
+            ),
+        ],
+    );
+    let (_, found, all) = check(&dir, "unused-dependency");
+    assert_eq!(found.len(), 2, "{all}");
+    assert!(all.contains("`left-pad`") && all.contains("`@types/left-pad`"), "{all}");
+}
+
+#[test]
+fn a_yaml_key_an_image_or_another_commands_flag_runs_no_python_module() {
+    let compose = "services:\n  db:\n    image: postgres:latest\n    build: .\n";
+    let workflow = "on: push\njobs:\n  test:\n    steps:\n      - name: x\n        run: git commit -m work && docker run redis:alpine\n";
+    let modules = [
+        "db", "image", "jobs", "name", "postgres", "redis", "run", "test", "work",
+    ];
+    let dir = project(
+        "yaml-keys",
+        &[("docker-compose.yml", compose), (".github/workflows/ci.yml", workflow)],
+    );
+    for m in modules {
+        write(&dir, &[(&format!("{m}.py"), "A = 1\n")]);
+    }
+    assert_eq!(unused_files(&dir), modules.map(|m| format!("{m}.py")));
+}
+
 #[test]
 fn a_path_two_packages_have_names_neither() {
     let dir = project(
@@ -366,9 +572,10 @@ fn a_dependency_a_config_or_a_component_names_is_used() {
         &[
             (
                 "package.json",
-                r#"{"name": "p", "devDependencies": {"jsdom": "1", "pinia": "1", "lint-staged": "1", "left-pad": "1"}, "lint-staged": {"*.ts": "x"}}"#,
+                r#"{"name": "p", "devDependencies": {"jsdom": "1", "pinia": "1", "lint-staged": "1", "@fonts/inter": "1", "left-pad": "1"}, "lint-staged": {"*.ts": "x"}}"#,
             ),
             ("vitest.config.ts", "export default { environment: 'jsdom' };\n"),
+            ("app.json", r#"{"fonts": ["./node_modules/@fonts/inter/400.ttf"]}"#),
             (
                 "app.vue",
                 "<script setup>\nimport { defineStore } from 'pinia'\n</script>\n",
@@ -390,7 +597,9 @@ fn a_rust_test_fixture_or_an_included_file_is_no_orphan() {
                 "[package]\nname = \"p\"\nversion = \"0.1.0\"\nedition = \"2024\"\n",
             ),
             ("src/lib.rs", "include!(\"table.rs\");\n"),
-            ("src/table.rs", "const A: u8 = 1;\n"),
+            ("src/table.rs", "include!(\"inner.rs\");\npub mod below;\n"),
+            ("src/inner.rs", "const A: u8 = 1;\n"),
+            ("src/below.rs", "pub const B: u8 = 1;\n"),
             ("tests/ui/bad.rs", "fn main() {}\n"),
             ("src/dead.rs", "fn dead() {}\n"),
         ],

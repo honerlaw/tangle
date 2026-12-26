@@ -174,6 +174,17 @@ fn eslint_is_detected_from_a_config_and_a_declared_dependency() {
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("eslint/no-console"), "{text}");
 
+    // It runs, so its own suppressions must cite a record.
+    write(
+        &dir,
+        &[(
+            "src/a.js",
+            "// eslint-disable-next-line no-alert\nexport const a = 1;\n",
+        )],
+    );
+    let (code, text) = check(&dir);
+    assert!(code == Some(1) && text.contains("suppression-uncited"), "{text}");
+
     // Neither half alone, nor a config with nothing beside it to lint.
     for (name, file) in [
         ("no-config", "eslint.config.js"),

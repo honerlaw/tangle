@@ -16,7 +16,8 @@ section below is the list of steps for a repository moving onto that release.
    cites a record. Until it has one the rule runs at `error`, with a `suppression-uncited` finding.
 3. A `[rules.<id>]` section keeps its keys, and a key it leaves out takes the new default.
    `one-export` without `exclude` now skips `**/index.*`, and `copied-code` without `exclude` skips
-   tests: write `exclude = []` to judge them.
+   tests: write `exclude = []` to judge them. A section whose `paths` selects only files a default
+   leaves out (`copied-code` over `tests`) is an error until it does.
 4. tangle now finds tool configs, framework routes, `scripts/`, workers and what Dockerfiles run
    itself, so most `entries` can go. Files under `.minerva/` are no longer judged, and neither are
    `.rs` files under `tests/` that no crate declares.

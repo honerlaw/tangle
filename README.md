@@ -388,7 +388,7 @@ entries = ["tools/lint-fixtures/**", "evals/*.ts"]
     - files under a directory whose name starts with a dot (`.storybook/`, `.github/`), and under
       `scripts/` or `bin/` at the root or in a package;
     - `index`, `main` and `cli` (TypeScript or JavaScript) at the root, in a package, or in its `src/`;
-    - the files a declared framework loads: Next.js, Expo Router, Remix and React Router, SvelteKit,
+    - the files a declared framework loads: Next.js, Expo Router, Remix and React Router (with the files `app/routes.ts` names), SvelteKit,
       Nuxt, Astro, Gatsby, TanStack Router and Start, Docusaurus, Remotion, Storybook;
     - Python `setup.py`, `noxfile.py`, `sitecustomize.py`, Alembic's `env.py` and `versions/` beside a
       `script.py.mako`, and Django's modules (`settings`, `urls`, `admin`, `models`, migrations,
@@ -397,19 +397,23 @@ entries = ["tools/lint-fixtures/**", "evals/*.ts"]
     `declare global` or `declare module "x"`, or with nothing but types and no import or export;
   - files another file names by path:
     - `new URL("./worker.ts", …)`;
-    - a string in a tool config, or a word of a command in one;
+    - a string in a tool config, or a word of a command in one, and under a key such as `entry`, `input` or
+      `schema` a glob or a path without an extension; a `.py` path in a `[tool.*]` table of
+      `pyproject.toml`;
     - `main` in a `wrangler.toml`, `wrangler.json` or `wrangler.jsonc`;
     - a Dockerfile, compose file, Procfile, Makefile, justfile, shell script, GitHub workflow or
       action, lefthook config or `.husky/` hook. Python modules count too (`python -m pkg.worker`,
       `uvicorn pkg.main:app`). A path is tried from that file's directory, then the root, then the one
       package that has it; a path two packages have names neither;
-    - an import, or a `<script src>`, in an `.html`, `.vue`, `.svelte`, `.astro` or `.mdx` file.
+    - an import, or a `<script src>`, in an `.html`, `.vue`, `.svelte`, `.astro` or `.mdx` file: a `src` is relative to the
+      page, and `/x.js` is tried in each directory above the page and in its `public/`.
 
   Files under `.minerva/` are never reported and never entries, and what they import counts as no use.
 
   List in `entries` what none of this finds: a script someone runs by hand from a `src/scripts/`
-  directory, lint fixtures, a file whose path is built at run time (`join(__dirname, "x.ts")`,
-  `importlib.import_module("x")`). A test file with a name of your own (`*.unit.ts`) belongs in the
+  directory, lint fixtures, a file whose path is built at run time
+  (`join(__dirname, "x.ts")`, `importlib.import_module("x")`). Python modules imported from a directory
+  put on `sys.path` at run time need it in `[languages.python] roots` ([Languages](#how-languages-are-analyzed)). A test file with a name of your own (`*.unit.ts`) belongs in the
   top-level `tests` list.
 
   The conventions hide some dead code: a config, script or route nobody uses any more, and an unused
@@ -439,12 +443,14 @@ entries = ["tools/lint-fixtures/**", "evals/*.ts"]
     packages that do not declare it;
   - no JSON config file in the package directory (lockfiles excluded), or a non-dependency field of its
     `package.json`, names as a string (`"dep"` or `"dep/…"`);
-  - no tool config names as a string (`environment: "jsdom"` in `vitest.config.ts`), no field of
-    its name in `package.json` configures (`"lint-staged": { … }`), and no `.vue`, `.svelte`,
-    `.astro`, `.mdx` or `.html` file imports. Commands outside `package.json` credit nothing: a
+  - no tool config names as a string (`environment: "jsdom"` in `vitest.config.ts`) or a key, no
+    field of its name in `package.json` configures (`"lint-staged": { … }`), has no config file of
+    its own beside `package.json` (`eslint.config.js`, `.prettierrc`, `tsconfig.json` for
+    `typescript`), and no `.vue`, `.svelte`, `.astro`, `.mdx` or `.html` file or stylesheet imports. Commands outside `package.json` credit nothing: a
     dependency only a workflow, a git hook or a Makefile runs is reported;
-  - is not an `@types/x` whose `x` the package imports (declared or not) or lists in a
-    tsconfig `types` (`@types/node`: when a Node built-in is imported; the root's, when any
+  - is not an `@types/x` whose `x` is in use, is imported undeclared, or is listed in a
+    tsconfig `types` (`@types/node`: when a Node built-in is imported or a tool config in
+    JavaScript or TypeScript is beside `package.json`; the root's, when any
     package imports `x`);
   - is not a peer dependency of a used dependency. Peers come from the committed lockfile
     (`package-lock.json`, `npm-shrinkwrap.json` or `pnpm-lock.yaml`, the nearest above the
@@ -828,7 +834,8 @@ file-shape and unused-code rules, and ESLint where it has a flat config.
    cites a record. Until it has one the rule runs at `error`, with a `suppression-uncited` finding.
 3. A `[rules.<id>]` section keeps its keys, and a key it leaves out takes the new default.
    `one-export` without `exclude` now skips `**/index.*`, and `copied-code` without `exclude` skips
-   tests: write `exclude = []` to judge them.
+   tests: write `exclude = []` to judge them. A section whose `paths` selects only files a default
+   leaves out (`copied-code` over `tests`) is an error until it does.
 4. tangle now finds tool configs, framework routes, `scripts/`, workers and what Dockerfiles run
    itself, so most `entries` can go. Files under `.minerva/` are no longer judged, and neither are
    `.rs` files under `tests/` that no crate declares.

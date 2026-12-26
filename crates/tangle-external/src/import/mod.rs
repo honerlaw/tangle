@@ -20,6 +20,7 @@ mod decide;
 mod editorconfig;
 mod found;
 mod home;
+mod keys;
 mod kinds;
 mod limits;
 mod load;

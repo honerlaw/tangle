@@ -28,6 +28,8 @@
 - [solo] review triage, round 8: 7 findings, all FIX; about 1,250 written exemptions were compared with the original tools' findings and none was wider
 - [reviewed — folded] completion verification, round 9: Verifier met 9 of 10; criterion 6 failed where the root manifest names Prettier and the only config is beneath it (the defaults won); a defect. The rewording of criterion 6 was judged honest and is now in replan.md (tier: reviewer floor)
 - [solo] review triage, round 9: 8 findings, all FIX; none about exemptions
+- [reviewed — accepted] completion verification, round 10: Verifier met 10 of 10 (CI not run); its observation on Ruff's `src` (called already so for directories tangle does not look in) is fixed (tier: reviewer floor)
+- [solo] review triage, round 10: 6 findings, all FIX, two of them wrong values; nested `.editorconfig`s now count setting by setting, as Prettier merges them, and the comparison with Prettier generates them. The code changed, so verification and review run again
 
 ## Work notes
 

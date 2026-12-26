@@ -12,6 +12,8 @@ use serde_json::Value;
 use std::path::Path;
 
 const OWN_RUN: &str = "tangle runs Ruff itself, so how a run behaves is not a setting";
+const OTHER_SRC: &str = "tangle looks for first-party packages at the root, beside each pyproject.toml and in the \
+`src` of each: name the others in known-first-party of [external.ruff.rule-options.isort]";
 const SRC: &str = "tangle finds first-party packages from each pyproject.toml";
 
 pub fn read(ctx: &Ctx<'_>, doc: &Value) -> Vec<Found> {
@@ -39,7 +41,13 @@ fn top(ctx: &Ctx<'_>, key: &[String], p: &[&str], value: &Value) -> Answer {
     let what = match p {
         ["extend"] => ctx.base(value.as_str().unwrap_or_default()),
         ["target-version"] => ctx.python(value.as_str().unwrap_or_default()),
-        ["src"] => already(SRC),
+        ["src"] => {
+            if ctx.finds_packages(value) {
+                already(SRC)
+            } else {
+                not_carried(OTHER_SRC)
+            }
+        }
         ["exclude" | "extend-exclude" | "include" | "extend-include" | "force-exclude"] | ["lint", "exclude"] => {
             not_carried(EXCLUDE)
         }

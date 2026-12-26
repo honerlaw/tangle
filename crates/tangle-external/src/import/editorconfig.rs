@@ -2,58 +2,51 @@
 //! told to: its settings for the repository's scripts, as each of the two takes them.
 
 use super::found::{Found, What, already, not_carried};
+use super::keys::{PRETTIER, Reader, option, parse};
 use super::prettier;
-use super::sections::{self, Section};
+use super::sections::Section;
+use super::voters::Script;
 use serde_json::{Value, json};
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
-
-/// The formatter that reads it. Biome takes only `indent_size` for a width, and no quotes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Reader {
-    Biome,
-    Prettier { major: u64 },
-}
-
-/// Any version: they take the same keys.
-const PRETTIER: Reader = Reader::Prettier { major: 3 };
 
 /// One setting's section and value.
 type Settings = BTreeMap<String, (String, String)>;
 
+/// What an `.editorconfig` comes to.
+pub struct Reading {
+    pub found: Vec<Found>,
+    /// The formatter options that nested ones set for most scripts.
+    pub nested: BTreeSet<&'static str>,
+}
+
+const NESTED: &str = "a nested `.editorconfig` says it for most scripts here";
+
 /// The settings that matter to `reader`. tangle has one style, so it is the most common one of
 /// `scripts`, in what the formatter's own `config` does not say.
-pub fn read(text: &str, scripts: &[&Path], reader: Reader, config: &[Found]) -> Vec<Found> {
-    let sections = match reader {
-        Reader::Prettier { major: 1 | 2 } => Some(sections::lenient(text)),
-        Reader::Prettier { .. } => sections::strict(text),
-        Reader::Biome => sections::biome(text),
-    };
-    let Some(sections) = sections else {
+pub fn read(text: &str, scripts: &[Script<'_>], reader: Reader, config: &[Found]) -> Reading {
+    let parsed = parse(text, reader);
+    let sections = parsed.as_deref().unwrap_or_default();
+    let script = most_common(sections, scripts, reader, config);
+    let (settings, mut found) = resolved(sections, &script, reader);
+    if parsed.is_none() {
         let why = "a line of it is not `key = value` or `[section]`, for which the formatter ignores the file";
-        return vec![Found::new(&[], not_carried(why))];
-    };
-    let script = most_common(&sections, scripts, reader, config);
-    let (settings, mut out) = resolved(&sections, script, reader);
-    for section in sections.iter().filter(|s| !s.names(script)) {
-        for (key, value) in section.pairs.iter().filter(|(k, _)| option(k, reader).is_some()) {
-            let same = settings.get(key).is_some_and(|(_, v)| *v == plain(value, reader));
-            let why = if !section.is_read() {
-                not_carried("tangle does not read such a pattern")
-            } else if !scripts.iter().any(|f| section.names(f)) {
-                already("no script that takes its style from here is in this section")
-            } else if same {
-                match effect(&settings, key, reader) {
-                    Some(What::Fact { .. }) | None => already("it is the style imported"),
-                    Some(other) => other,
-                }
-            } else {
-                not_carried("tangle has one style, and another is more common here")
+        found.push(Found::new(&[], not_carried(why)));
+    }
+    for section in sections {
+        for (key, value) in &section.pairs {
+            let why = match option(key, reader) {
+                None if option(key, PRETTIER).is_some() => already("Biome does not read it"),
+                Some(_) if !section.names(script.path) => elsewhere(section, scripts, || {
+                    let same = settings.get(key).is_some_and(|(_, v)| *v == plain(value, reader));
+                    same.then(|| effect(&settings, key, reader))?
+                }),
+                Some(option) if script.hides(option) => already(NESTED),
+                _ => continue,
             };
-            out.push(Found::new(&[section.name.clone(), key.clone()], why));
+            found.push(Found::new(&[section.name.clone(), key.clone()], why));
         }
     }
-    let effective = settings.iter().filter_map(|(key, (section, _))| {
+    found.extend(settings.iter().filter_map(|(key, (section, _))| {
         let what = effect(&settings, key, reader)?;
         // To Biome a section that names files beats its own config, which `[*]` is beneath.
         let beats = reader == Reader::Biome && section != "*";
@@ -61,16 +54,35 @@ pub fn read(text: &str, scripts: &[&Path], reader: Reader, config: &[Found]) -> 
             rank: if beats { u8::MAX } else { 0 },
             ..Found::new(&[section.clone(), key.clone()], what)
         })
-    });
-    effective.chain(out).collect()
+    }));
+    Reading {
+        found,
+        nested: script.nested,
+    }
 }
 
-/// The settings of one file, a later section's over an earlier one's; and those that lost.
-fn resolved(sections: &[Section], file: &Path, reader: Reader) -> (Settings, Vec<Found>) {
+/// Why a setting is not of the style imported, whose own outcome for the same value is `same`.
+fn elsewhere(section: &Section, scripts: &[Script<'_>], same: impl Fn() -> Option<What>) -> What {
+    if !section.is_read() {
+        not_carried("tangle does not read such a pattern")
+    } else if !scripts.iter().any(|f| section.names(f.path)) {
+        already("no script that takes its style from here is in this section")
+    } else {
+        match same() {
+            Some(What::Fact { .. }) => already("it is the style imported"),
+            Some(other) => other,
+            None => not_carried("tangle has one style, and another is more common here"),
+        }
+    }
+}
+
+/// The settings of one script, a later section's over an earlier one's; and those that lost.
+fn resolved(sections: &[Section], script: &Script<'_>, reader: Reader) -> (Settings, Vec<Found>) {
     let mut settings = Settings::new();
     let mut lost = Vec::new();
-    for section in sections.iter().filter(|s| s.names(file)) {
-        for (key, value) in section.pairs.iter().filter(|(k, _)| option(k, reader).is_some()) {
+    for section in sections.iter().filter(|s| s.names(script.path)) {
+        let read = |k: &str| option(k, reader).is_some_and(|o| !script.hides(o));
+        for (key, value) in section.pairs.iter().filter(|(k, _)| read(k)) {
             let held = settings.insert(key.clone(), (section.name.clone(), plain(value, reader)));
             let later = What::Kept(format!("`[{}]` comes later", section.name));
             lost.extend(held.map(|(earlier, _)| Found::new(&[earlier, key.clone()], later)));
@@ -80,21 +92,24 @@ fn resolved(sections: &[Section], file: &Path, reader: Reader) -> (Settings, Vec
 }
 
 /// A script with the style most have; one named `a.ts` if there is none.
-fn most_common<'a>(sections: &[Section], scripts: &[&'a Path], reader: Reader, config: &[Found]) -> &'a Path {
-    let mut alike: BTreeMap<Vec<String>, Vec<&'a Path>> = BTreeMap::new();
-    for f in scripts {
-        let settings = resolved(sections, f, reader).0;
+fn most_common<'a>(sections: &[Section], scripts: &[Script<'a>], reader: Reader, config: &[Found]) -> Script<'a> {
+    let mut alike: BTreeMap<BTreeSet<String>, Vec<&Script<'a>>> = BTreeMap::new();
+    for script in scripts {
+        let settings = resolved(sections, script, reader).0;
         // Only what comes to something: a key that is refused or outweighed is no style.
         let style = settings.keys().filter_map(|key| match effect(&settings, key, reader)? {
             What::Fact { at, value, .. } => (!says(config, at.last()?)).then(|| format!("{} {value}", at.join("."))),
             _ => None,
         });
-        let mut style: Vec<String> = style.collect();
-        style.sort();
-        alike.entry(style).or_default().push(f);
+        let nested = script
+            .nested
+            .iter()
+            .filter(|o| !says(config, o))
+            .map(ToString::to_string);
+        alike.entry(style.chain(nested).collect()).or_default().push(script);
     }
     let most = alike.into_values().max_by_key(Vec::len);
-    most.map_or(Path::new("a.ts"), |files| files[0])
+    most.map_or_else(Script::default, |scripts| scripts[0].clone())
 }
 
 /// What the config above it says already stands, whichever section says otherwise.
@@ -123,19 +138,6 @@ fn says(config: &[Found], option: &str) -> bool {
     config
         .iter()
         .any(|f| sets(f) || (option == "line-ending" && prettier::says_endings(f)))
-}
-
-/// Whether Prettier takes the style of `scripts`, given from the nested `.editorconfig`, from it
-/// and not the root one: it is a root of its own, or sets for them what the other does.
-pub fn replaces(nested: &str, root: &str, scripts: &[&Path]) -> bool {
-    let options = |sections: &[Section], all: bool| -> BTreeSet<&'static str> {
-        let theirs = sections.iter().filter(|s| all || scripts.iter().any(|f| s.names(f)));
-        let keys = theirs.flat_map(|s| &s.pairs);
-        keys.filter_map(|(k, _)| option(k, PRETTIER)).collect()
-    };
-    let is_root = |l: &str| l.to_lowercase().split_whitespace().collect::<String>() == "root=true";
-    let own = options(&sections::lenient(nested), false);
-    nested.lines().any(is_root) || !own.is_disjoint(&options(&sections::lenient(root), true))
 }
 
 /// A value as Prettier takes it: quotes around a word are none, and around a number make it no
@@ -186,19 +188,6 @@ fn width(settings: &Settings, reader: Reader) -> &'static str {
     } else {
         "indent_size"
     }
-}
-
-/// The formatter option a key sets.
-fn option(key: &str, reader: Reader) -> Option<&'static str> {
-    Some(match key {
-        "indent_style" => "indent-style",
-        "indent_size" => "indent-width",
-        "tab_width" if reader != Reader::Biome => "indent-width",
-        "quote_type" if reader != Reader::Biome => "quote-style",
-        "max_line_length" => "line-width",
-        "end_of_line" => "line-ending",
-        _ => return None,
-    })
 }
 
 fn style(option: &str, value: &str) -> What {

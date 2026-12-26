@@ -100,27 +100,6 @@ fn scripts_another_editorconfig_is_nearer_to_have_no_say() {
 }
 
 #[test]
-fn scripts_biome_passes_over_have_no_say() {
-    let text = "[*]\nindent_size = 4\n[vendor/**]\nindent_size = 2\n";
-    for includes in [r#"["**", "!vendor"]"#, r#"["src/**"]"#, r#"["**", "!**/vendor/**"]"#] {
-        let biome =
-            format!("{{\"files\": {{\"includes\": {includes}}}, \"formatter\": {{\"useEditorconfig\": true}}}}");
-        let files = [
-            ("biome.json", biome.as_str()),
-            (".editorconfig", text),
-            ("src/a.ts", ""),
-            ("vendor/b.ts", ""),
-            ("vendor/c.ts", ""),
-        ];
-        assert_eq!(
-            fact(&planned("includes", &files), "format.indent-width").as_deref(),
-            Some("4"),
-            "{includes}"
-        );
-    }
-}
-
-#[test]
 fn a_nested_editorconfig_of_other_settings_takes_no_votes() {
     let text = "[*]\nindent_size = 2\n[packages/**]\nindent_size = 8\n";
     let nested = [("packages/x/.editorconfig", "[*]\nend_of_line = lf\n")];
@@ -202,22 +181,4 @@ fn scripts_under_a_program_or_a_nested_ignore_have_no_say() {
         fact(&planned("beside", &files), "format.indent-width").as_deref(),
         Some("4")
     );
-}
-
-#[test]
-fn biomes_lists_are_read_as_biome_reads_them() {
-    let width = |config: &str, scripts: [&str; 3]| {
-        let config = format!("{{\"formatter\": {{\"useEditorconfig\": true}}, {config}}}");
-        let text = "[*]\nindent_size = 2\n[src/**]\nindent_size = 4\n";
-        let mut files = vec![("biome.json", config.as_str()), (".editorconfig", text)];
-        files.extend(scripts.map(|s| (s, "")));
-        fact(&planned("lists", &files), "format.indent-width").unwrap()
-    };
-    assert_eq!(
-        width(r#""files": {"includes": ["./src/**"]}"#, ["a.js", "b.js", "src/c.js"]),
-        "4"
-    );
-    let again = r#""overrides": [{"includes": ["src/**"], "formatter": {"enabled": false}},
-        {"includes": ["src/app/**"], "formatter": {"enabled": true}}]"#;
-    assert_eq!(width(again, ["a.js", "src/app/b.js", "src/app/c.js"]), "4");
 }

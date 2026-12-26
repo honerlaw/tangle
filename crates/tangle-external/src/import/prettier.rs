@@ -5,6 +5,7 @@ use super::found::{Found, What, already, not_carried};
 use super::version::Version;
 use super::walk::walk;
 use serde_json::{Value, json};
+use std::collections::BTreeSet;
 
 const OWN_ENDINGS: &str = "Biome gives every file the same line endings, `lf` unless `line-ending` says otherwise";
 const FORMAT_ONLY: &str = "Biome's formatter has no such option";
@@ -73,6 +74,17 @@ pub fn of_version(found: &mut [Found], version: Version) {
 pub fn says_endings(found: &Found) -> bool {
     let of = |k: &str| ["endOfLine", "end_of_line"].contains(&k) || k == "Prettier's default endOfLine";
     found.key.last().or(found.item.as_ref()).is_some_and(|k| of(k))
+}
+
+/// A default is not the style where nested `.editorconfig`s set the option for most scripts.
+pub fn unless_nested(defaults: &mut [Found], nested: &BTreeSet<&'static str>) {
+    let why = "nested `.editorconfig`s say otherwise for most scripts: write their style to [external.biome.format]";
+    for f in defaults {
+        let sets = matches!(&f.what, What::Fact { at, .. } if at.last().is_some_and(|k| nested.contains(k.as_str())));
+        if sets || (says_endings(f) && nested.contains("line-ending")) {
+            f.what = not_carried(why);
+        }
+    }
 }
 
 /// What Prettier does unasked where Biome differs, given its major version.

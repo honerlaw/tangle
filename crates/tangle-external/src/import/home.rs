@@ -1,38 +1,77 @@
 //! Where a repository uses Prettier, and which directories have a config of their own.
 
 use super::ctx::Repo;
-use super::editorconfig::Reader;
+use super::keys::Reader;
 use super::kinds::Sources;
 use super::version::Version;
 use super::voters::Governed;
 use super::{named, version, voters};
 use std::path::{Path, PathBuf};
 
-/// Where Prettier is used, the file that shows it, and the newest version asked for.
-pub fn home(repo: &Repo<'_>, out: &Sources) -> Option<(String, PathBuf, Version)> {
+/// Where Prettier is used.
+pub struct Home {
+    /// The directory whose style is the one to import.
+    pub dir: String,
+    /// The file that shows it.
+    pub source: PathBuf,
+    /// The newest version asked for.
+    pub version: Version,
+    /// The directory above it that depends on Prettier, or itself.
+    pub top: String,
+}
+
+/// The directory nearest the root that depends on Prettier or configures it; where that has no
+/// config and most scripts are under others, the one whose config most scripts have.
+pub fn home(repo: &Repo<'_>, out: &Sources) -> Option<Home> {
     let depends = version::dependency(repo);
     let version = depends.as_ref().map_or(version::NEWEST, |(_, version)| *version);
     let unread = repo.files.iter().filter(|f| named::is_unread_prettier(f));
     let unread = unread.map(|f| (parent(f), f.to_path_buf()));
     let read = out.chains.iter().filter(|c| c.kind.name == "prettier");
     let configs = read.map(|c| (c.dir.clone(), c.layers[0].source.clone())).chain(unread);
+    let configured = configured(repo, out, "prettier");
     let manifest = depends.map(|(m, _)| (parent(&m), m));
-    let manifest = manifest.filter(|(dir, _)| !configured_below(repo, dir, &configured(repo, out, "prettier")));
-    let all = manifest.into_iter().chain(configs);
-    let (dir, source) = all.min_by_key(|(dir, _)| Path::new(dir).components().count())?;
-    Some((dir, source, version))
+    let top = manifest.as_ref().map(|(dir, _)| dir.clone());
+    let depth = |dir: &str| Path::new(dir).components().count();
+    let (dir, source) = match manifest {
+        Some((dir, _)) if configured_below(repo, &dir, &configured) => {
+            let scripts = voters::formatted(repo, &everything(&dir));
+            let nearest = |f: &Path| {
+                f.ancestors()
+                    .skip(1)
+                    .map(crate::tools::slash)
+                    .find(|d| configured.contains(d))
+            };
+            let has = |dir: &str| scripts.iter().filter(|f| nearest(f).as_deref() == Some(dir)).count();
+            configs.min_by_key(|(dir, _)| (std::cmp::Reverse(has(dir)), depth(dir)))
+        }
+        manifest => manifest.into_iter().chain(configs).min_by_key(|(dir, _)| depth(dir)),
+    }?;
+    let top = top
+        .filter(|top| Path::new(&dir).starts_with(top))
+        .unwrap_or_else(|| dir.clone());
+    Some(Home {
+        dir,
+        source,
+        version,
+        top,
+    })
+}
+
+/// Prettier's files under `dir`.
+fn everything(dir: &str) -> Governed<'_> {
+    Governed {
+        dir,
+        reader: Reader::Prettier { major: 0 },
+        includes: Vec::new(),
+        others: Vec::new(),
+    }
 }
 
 /// Whether `dir` has no config, and those of the directories beneath it have most of its scripts:
 /// then Prettier's defaults are not the style there.
 fn configured_below(repo: &Repo<'_>, dir: &str, configured: &[String]) -> bool {
-    let of = Governed {
-        dir,
-        reader: Reader::Prettier { major: 0 },
-        includes: Vec::new(),
-        others: Vec::new(),
-    };
-    let scripts = voters::formatted(repo, &of);
+    let scripts = voters::formatted(repo, &everything(dir));
     let below = |f: &&&Path| configured.iter().any(|d| f.starts_with(d));
     !configured.iter().any(|d| Path::new(dir).starts_with(d))
         && scripts.iter().filter(below).count() * 2 > scripts.len()

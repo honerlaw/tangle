@@ -738,9 +738,10 @@ reason = "adopting Ruff a group at a time (.minerva/knowledge/2026-12-30-decisio
 - **Adding a group** reports its findings as new, and `tangle baseline` accepts them. Taking one
   away makes its baseline entries stale (`tangle baseline --lower` drops them) and its
   exemptions unused.
-- **A `noqa` that names only rules that are off** needs no reason until one of them is on, and
-  Ruff's `RUF100` does not call it unused. With `RUF100` on, Ruff may also miss a mistyped code in
-  a `noqa`. A bare `# noqa` is judged as ever.
+- **A `noqa` that names only rules that are off** needs no reason until one of them is on. When
+  they are stable rules that `only` leaves off, Ruff's `RUF100` does not call it unused either.
+  With `RUF100` on, Ruff may also miss a mistyped code in a `noqa`. A bare `# noqa` is judged as
+  ever.
 - **Syntax errors and `ruff format --check` are not part of the selection:** they still run.
 
 ty and Biome have no `only`.

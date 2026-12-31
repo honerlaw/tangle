@@ -12,7 +12,7 @@
 //! error needs no Ruff to report it. Findings, exemptions and baseline entries carry today's
 //! codes, so an old name (`TCH001`) is an error that says the new one.
 
-use crate::import::renamed::today;
+use crate::import::renamed::{successors, today};
 use crate::ruff_rules::{available, refusal, selects};
 use anyhow::{Result, bail};
 
@@ -62,10 +62,16 @@ impl Selection {
         self.selected(code) && available().any(|c| c == code)
     }
 
-    /// Whether `code` is a rule tangle would run if `only` did not leave it out.
+    /// Whether `selector`, a code or a group by its current or an old name, has rules tangle would
+    /// run and `only` leaves every one out.
     #[must_use]
-    pub fn leaves_out(&self, code: &str) -> bool {
-        !self.selected(code) && available().any(|c| c == code)
+    pub fn leaves_out(&self, selector: &str) -> bool {
+        let mut rules: Vec<&str> = available().filter(|c| selects(selector, c)).collect();
+        if rules.is_empty() {
+            rules = successors(|old| selects(selector, old));
+            rules.retain(|new| available().any(|c| c == *new));
+        }
+        !rules.is_empty() && !rules.iter().any(|c| self.selected(c))
     }
 
     /// How many rules run, and how many would without `only`.
@@ -127,8 +133,14 @@ mod tests {
             assert!(!s.runs(off) && s.leaves_out(off), "{off}");
         }
         assert!(!s.runs("WPS100") && !s.leaves_out("WPS100") && !s.leaves_out("format"));
+        // A group is left out when all of it is.
+        assert!(s.leaves_out("D") && s.leaves_out("E7") && !s.leaves_out("E") && !s.leaves_out("ZZZ"));
         // An old name is the rule it is now.
         assert!(selection(r#"["TC"]"#).runs("TCH001"));
+        for old in ["TCH", "TCH001", "TRIO", "U", "R5"] {
+            assert!(s.leaves_out(old), "{old}");
+        }
+        assert!(!selection(r#"["TC001"]"#).leaves_out("TCH"));
         // What tangle leaves off stays off in a group that has it.
         let (on, all) = selection(r#"["D"]"#).count();
         assert!(

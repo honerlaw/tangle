@@ -13,3 +13,14 @@
 - [rechecked — clean] approach: C1–C3 addressed; noted: lint.external also hides a mistyped code from RUF102
 - [reviewed — folded] whole-proposal (restart): stale because folds changed Success criteria; C1 fetch-test criterion unsatisfiable, C2 rename table has no group names, so derive them (tier: reviewer — scrutiny: existing interface change, does not hold; parallel wave restart)
 - [rechecked — clean] whole-proposal (restart): C1–C2 addressed; noted: name the single new code when an old group has only one
+- [verified — revise] completion: 13 of 14 met; the fetch test compared an old name's groups one way only (tier: verifier — completion floor)
+- [reviewed — folded] new-plan acceptance (replan 2026-12-31): C1 old group names in import rows, C2 RUF100 depends on the selection, C3 docs disagreed on which noqa needs no reason (tier: reviewer — floor)
+- [rechecked — clean] new-plan acceptance (replan 2026-12-31): C1–C3 resolved, reproduced with the binary
+
+## Review triage 2026-12-31
+- FIX import: a pathless or `*` rule-off of a rule `only` leaves off gave advice to fix its findings
+- FIX import: `select` of a group `only` leaves off was "already so"
+- FIX docs: the RUF100 claim held only for stable rules `only` leaves off
+- FIX directives.rs: a `noqa` in a string hid a real one later on the line
+- FIX detect.rs, ruff.rs: out-of-date and overlong doc comments
+- SUGGEST `# NOQA` in capitals and `# ruff: ignore[...]` are honoured by Ruff and not judged by tangle (existed before this diff)

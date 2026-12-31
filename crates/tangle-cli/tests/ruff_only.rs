@@ -199,7 +199,8 @@ fn a_noqa_of_a_rule_left_out_is_left_alone() {
 
 #[test]
 fn import_exempts_only_the_rules_that_run() {
-    let ruff = "[lint]\nselect = [\"E\", \"F\"]\n[lint.per-file-ignores]\n\"app/main.py\" = [\"E501\", \"F401\"]\n";
+    let ruff = "[lint]\nselect = [\"E\", \"F\"]\nignore = [\"W\", \"TCH\", \"F841\"]\n\
+        [lint.per-file-ignores]\n\"app/main.py\" = [\"E501\", \"F401\"]\n\"*\" = [\"E712\"]\n";
     let dir = project("ruff-only-import", &only("[\"F\"]"), &[("ruff.toml", ruff)]);
     let reason = "the entry point re-exports names (.minerva/knowledge/k.md)";
     let out = tangle(&dir, &["import", "--reason", reason]);
@@ -208,5 +209,14 @@ fn import_exempts_only_the_rules_that_run() {
     assert!(config.contains("only = [\"F\"]"), "{config}");
     assert!(config.contains("ruff/F401") && !config.contains("E501"), "{config}");
     let said = String::from_utf8_lossy(&out.stdout).into_owned() + &stderr(&out);
-    assert!(said.contains("leaves ruff/E501 out"), "{said}");
+    // What `only` leaves out is off already, and a `select` of it is not in force.
+    let left_out = "lint.ignore: W, TCH; lint.per-file-ignores.*: E712; lint.per-file-ignores.app/main.py: E501";
+    for row in [
+        format!("already so      {left_out}"),
+        "not carried     lint.select: E\n".into(),
+        "already so      lint.select: F\n".into(),
+        "not carried     lint.ignore: F841\n".into(),
+    ] {
+        assert!(said.contains(&row), "{row}: {said}");
+    }
 }

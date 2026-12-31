@@ -30,7 +30,7 @@ Ruff goes from off to nearly every rule in one step. On a 3,400-module repositor
 - After baselining under `["F"]`, adding `"D"` reports D findings as new and leaves the F entries accepted; `tangle baseline` then accepts them with the F entries unchanged.
 - `# noqa: E501` is skipped with `only = ["F"]`; `# noqa`, `# noqa: F401` and `# noqa: E501, F401` are still judged.
 - With `only = ["F", "RUF"]`, `# noqa: E501` gives no `ruff/RUF100` finding, and an unused `# noqa: F401` does.
-- With `only = ["F"]` in `tangle.toml` and a `ruff.toml` ignoring `E501` and `F401` for one path, `tangle import` writes an exemption for `ruff/F401` and none for `ruff/E501`.
+- With `only = ["F"]` in `tangle.toml` and a `ruff.toml` ignoring `E501` and `F401` for one path, `tangle import` writes an exemption for `ruff/F401` and none for `ruff/E501`. A rule or group `only` leaves off, by its current or an old name, is "already so" in `ignore` and `per-file-ignores`, and "not carried" in `select`, which says to add it to `only`.
 - An `only` that is both malformed and uncited is a config error.
 - The summary line states how many rules are on, in text output and on stderr for json.
 - A fetch test takes every textual prefix of every stable code. Each one tangle accepts enables in the pinned Ruff exactly the rules tangle computes, less D203/D213. Each one tangle rejects falls in one of three cases: Ruff rejects it or enables nothing; every rule Ruff enables for it is in `EXCLUDED` (`D203`, `D213`, `COM812`, `ISC001`); or it is an old name, and the groups tangle's message names are the groups of the rules Ruff enables.

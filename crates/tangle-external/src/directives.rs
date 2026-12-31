@@ -230,12 +230,19 @@ impl Directives {
     }
 }
 
-/// Whether `directive`, a `noqa`, names codes and `only` runs none of them: it suppresses nothing
-/// yet, and is judged once one of its rules is on. One that names no code suppresses every rule.
-fn dormant(directive: &str, only: &Selection) -> bool {
-    NOQA_CODES_RE
-        .captures(directive)
-        .is_some_and(|c| !CODE_RE.find_iter(&c[1]).any(|code| only.runs(code.as_str())))
+/// Whether each `noqa` from the first on a line names codes and `only` runs none of them: they
+/// suppress nothing yet, and are judged once one of the rules is on. One that names no code
+/// suppresses every rule. Each counts, because the first may be text in a string.
+fn dormant(directives: &str, only: &Selection) -> bool {
+    RUFF_RE.find_iter(directives).all(|m| {
+        NOQA_CODES_RE
+            .captures(&directives[m.start()..])
+            .is_some_and(|c| c.get(0).is_some_and(|all| all.start() < m.len()) && !names_one_on(&c[1], only))
+    })
+}
+
+fn names_one_on(codes: &str, only: &Selection) -> bool {
+    CODE_RE.find_iter(codes).any(|code| only.runs(code.as_str()))
 }
 
 /// `suppression-uncited` findings for every directive in `text` whose reason falls short. `only`
@@ -318,6 +325,10 @@ mod tests {
             "x = 1  # noqa: E501, F401",
             "x = 1  # noqa: E501 F401",
             "x = 1  # noqa: E501F401",
+            // Only the second is a comment.
+            "print(\"# noqa: E501\"); import os  # noqa: F401",
+            "print(\"# noqa: E501\"); import os  # noqa",
+            "print(\"# noqa\"); import os  # noqa: E501",
             // TC001 by its old name.
             "x = 1  # noqa: TCH001",
         ] {

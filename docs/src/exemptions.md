@@ -64,8 +64,8 @@ The rest of the line says `permanent:` and cites a record, or the directive is a
 // eslint-disable-next-line no-console -- permanent: the CLI prints its report (.minerva/knowledge/2026-01-04-decision-cli-output.md)
 ```
 
-A `noqa` that names only rules [`only`](linters/native.md#ruff-a-group-at-a-time) leaves off is not
-judged until one of them is on.
+With [`only`](linters/native.md#ruff-a-group-at-a-time) in force, a `noqa` that names only rules that
+are off is not judged until one of them is on.
 
 The tool still honours the directive. A repository adopting tangle holds the directives it
 already has in its baseline.

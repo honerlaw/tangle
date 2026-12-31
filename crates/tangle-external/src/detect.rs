@@ -86,8 +86,9 @@ impl Resolved {
 ///
 /// # Errors
 ///
-/// When an `[external.<tool>]` section's `enabled` or `reason` has the wrong type, or a reason
-/// comes without `enabled = false`.
+/// When an `[external.<tool>]` section's `enabled` or `reason` has the wrong type, a reason comes
+/// without `enabled = false` or Ruff's `only`, or `only` names no rule or comes with
+/// `enabled = false`.
 pub fn resolve(config: &Config, root: &Path, files: &[PathBuf]) -> Result<Resolved> {
     let mut external = config.external.clone();
     let uncited_only = narrowing(&mut external, root, &config.record_prefixes())?;

@@ -202,8 +202,8 @@ fn strings<'a>(items: impl IntoIterator<Item = &'a str>) -> toml::Value {
     toml::Value::Array(items.into_iter().map(toml::Value::from).collect())
 }
 
-/// `[lint]`: every stable rule, or those `only` names, less the exclusions, the repository's rule options, and in the
-/// synced config each valid exemption as a per-file ignore.
+/// `[lint]`: the selection less the exclusions, the repository's rule options, and in the synced
+/// config each valid exemption as a per-file ignore.
 fn lint(o: &Section, exempted: &[Exempted], form: Form) -> toml::Table {
     let mut lint = toml::Table::new();
     lint.extend(selected(o.only.as_ref()));

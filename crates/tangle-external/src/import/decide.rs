@@ -26,6 +26,9 @@ pub struct Merge<'a> {
 
 impl Merge<'_> {
     pub fn outcome(&mut self, chain: &Chain, source: &Path, found: &Found, transaction: bool) -> Outcome {
+        if let Some(outcome) = self.left_out(chain, found) {
+            return outcome;
+        }
         match &found.what {
             What::AlreadySo(why) => Outcome::AlreadySo(why.clone()),
             What::Kept(why) => Outcome::Kept(why.clone()),
@@ -113,9 +116,6 @@ impl Merge<'_> {
         if !self.runs(tool) {
             return Outcome::NotCarried(format!("tangle does not run {tool} here"));
         }
-        if self.left_out(rule) {
-            return Outcome::AlreadySo(format!("`only` in [external.ruff] leaves {rule} out"));
-        }
         if let Some(dir) = globs.iter().find_map(|g| self.reaches_nested(chain, g)) {
             return Outcome::NotCarried(format!(
                 "it would also cover {dir}/, which has a {tool} config of its own that this one does not reach"
@@ -141,12 +141,22 @@ impl Merge<'_> {
         Outcome::Exempted(shown)
     }
 
-    /// Whether `[external.ruff] only` leaves `rule` out: an exemption of it would be unused.
-    fn left_out(&self, rule: &str) -> bool {
-        let table = self.resolved.config.external.get("ruff");
-        rule.strip_prefix("ruff/")
-            .zip(table.and_then(|t| Selection::read(t).ok().flatten()))
-            .is_some_and(|(code, selection)| selection.leaves_out(code))
+    /// What becomes of a Ruff rule or group that `[external.ruff] only` leaves out: turning it off
+    /// is done, and an exemption would be unused; turning it on is for `only` to say.
+    fn left_out(&self, chain: &Chain, found: &Found) -> Option<Outcome> {
+        let item = found.item.as_deref().filter(|_| chain.kind.name == "ruff")?;
+        let only = Selection::read(self.resolved.config.external.get("ruff")?).ok()??;
+        let has = |keys: &[&str]| found.key.iter().any(|k| keys.contains(&k.as_str()));
+        if !only.leaves_out(item) {
+            None
+        } else if has(&["select", "extend-select"]) {
+            let why = "`only` in [external.ruff] leaves it out: add it there to run it";
+            Some(Outcome::NotCarried(why.into()))
+        } else if has(&["ignore", "extend-ignore", "per-file-ignores", "extend-per-file-ignores"]) {
+            Some(Outcome::AlreadySo("`only` in [external.ruff] leaves it out".into()))
+        } else {
+            None
+        }
     }
 
     /// The directory of a nested config of the same tool that `glob` has a file under.

@@ -155,9 +155,10 @@ Without `only`, every stable rule runs.
 - **Adding a group** reports its findings as new, and `tangle baseline` accepts them.
 - **Taking a group away** makes its baseline entries stale, which `tangle baseline --lower` drops,
   and its exemptions `suppression-unused`.
-- **`noqa`.** A comment that names only rules that are off needs no reason until one of them is on,
-  and Ruff's `RUF100` does not call it unused. With `RUF100` on, Ruff may also miss a mistyped
-  code in a `noqa`. A bare `# noqa` is judged as ever.
+- **`noqa`.** A comment that names only rules that are off needs no reason until one of them is on.
+  When they are stable rules that `only` leaves off, Ruff's `RUF100` does not call it unused
+  either. With `RUF100` on, Ruff may also miss a mistyped code in a `noqa`. A bare `# noqa` is
+  judged as ever.
 - **Not part of the selection:** syntax errors and `ruff format --check` still run. To leave
   formatting for later, exempt `ruff/format` with a cited reason.
 

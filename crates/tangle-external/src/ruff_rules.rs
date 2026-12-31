@@ -71,6 +71,7 @@ pub(crate) fn refusal(entry: &str) -> String {
         .collect();
     if now.len() > 1 {
         now = now.into_iter().map(|c| split(c).0).collect();
+        now.sort_unstable();
         now.dedup();
     }
     if now.is_empty() {
@@ -153,10 +154,10 @@ mod tests {
                             let said = refusal(entry);
                             let groups: BTreeSet<&str> = theirs.iter().map(|c| split(c).0).collect();
                             assert!(said.contains("old name"), "{entry}: {said}");
-                            assert!(
-                                groups.iter().all(|g| said.contains(&format!("`{g}"))),
-                                "{entry}: {said}"
-                            );
+                            // Between backticks: the entry, then each name.
+                            let named: BTreeSet<&str> =
+                                said.split('`').skip(3).step_by(2).map(|name| split(name).0).collect();
+                            assert_eq!(named, groups, "{entry}: {said}");
                         } else {
                             assert_eq!(ours, theirs, "{entry}");
                         }

@@ -12,6 +12,7 @@
 //! `eslint`, whose rules are the repository's own, is detected from its flat configs where a
 //! `package.json` declares it ([`eslint_configs`]); a section replaces that.
 
+use crate::selection::Selection;
 use crate::{directives, kustomize, outside, squawk};
 use anyhow::{Result, bail};
 use std::collections::{BTreeMap, BTreeSet};
@@ -63,6 +64,8 @@ pub struct Disabled {
 pub struct Resolved {
     pub config: Config,
     pub disabled: Vec<Disabled>,
+    /// Why the reason for `[external.ruff] only` does not qualify, so every rule runs.
+    pub uncited_only: Option<String>,
     /// The outside tools, and `eslint`, that run with no section of their own, each with the first file it was
     /// detected from.
     pub detected: BTreeMap<String, PathBuf>,
@@ -83,10 +86,12 @@ impl Resolved {
 ///
 /// # Errors
 ///
-/// When an `[external.<tool>]` section's `enabled` or `reason` has the wrong type, or a reason
-/// comes without `enabled = false`.
+/// When an `[external.<tool>]` section's `enabled` or `reason` has the wrong type, a reason comes
+/// without `enabled = false` or Ruff's `only`, or `only` names no rule or comes with
+/// `enabled = false`.
 pub fn resolve(config: &Config, root: &Path, files: &[PathBuf]) -> Result<Resolved> {
     let mut external = config.external.clone();
+    let uncited_only = narrowing(&mut external, root, &config.record_prefixes())?;
     let disabled = switches(&mut external, root, &config.record_prefixes())?;
     // A cited switch turns the tool off; an uncited one turns nothing off.
     let off: BTreeSet<&str> = disabled
@@ -136,6 +141,7 @@ pub fn resolve(config: &Config, root: &Path, files: &[PathBuf]) -> Result<Resolv
     Ok(Resolved {
         config,
         disabled,
+        uncited_only,
         detected,
         missing,
     })
@@ -202,6 +208,35 @@ fn outside_tools(
     (detected, missing)
 }
 
+/// Hold `[external.ruff] only` to a cited reason: one that does not qualify takes `only` and
+/// `reason` out, and is returned. A cited one keeps both, so a resolved config resolves to itself.
+fn narrowing(external: &mut BTreeMap<String, toml::Table>, root: &Path, records: &[String]) -> Result<Option<String>> {
+    let Some(table) = external.get_mut("ruff") else {
+        return Ok(None);
+    };
+    if Selection::read(table)?.is_none() {
+        return Ok(None);
+    }
+    if table.get("enabled").and_then(toml::Value::as_bool) == Some(false) {
+        bail!("[external.ruff] `only` goes with a Ruff that runs: remove it, or `enabled = false`");
+    }
+    let reason = match table.get("reason") {
+        None => None,
+        Some(toml::Value::String(s)) => Some(s.as_str()),
+        Some(_) => bail!("[external.ruff] `reason` must be a string"),
+    };
+    let problem = if reason.is_none() {
+        Some("has no `reason` that cites a record".into())
+    } else {
+        tangle_core::reason::problem(reason, root, records)
+    };
+    if problem.is_some() {
+        table.remove("only");
+        table.remove("reason");
+    }
+    Ok(problem)
+}
+
 /// Take the `enabled` and `reason` keys out of every section, returning each tool
 /// `enabled = false` names with whether its reason qualifies.
 fn switches(
@@ -216,13 +251,18 @@ fn switches(
             Some(toml::Value::Boolean(b)) => b,
             Some(_) => bail!("[external.{name}] `enabled` must be true or false"),
         };
-        let reason = match table.remove("reason") {
+        // The reason for a cited `only` stays beside it ([`narrowing`]).
+        let narrowed = name == "ruff" && table.contains_key("only");
+        let reason = match (!narrowed).then(|| table.remove("reason")).flatten() {
             None => None,
             Some(toml::Value::String(s)) => Some(s),
             Some(_) => bail!("[external.{name}] `reason` must be a string"),
         };
         match (enabled, reason) {
-            (true, Some(_)) => bail!("[external.{name}] `reason` goes with `enabled = false`"),
+            (true, Some(_)) => bail!(
+                "[external.{name}] `reason` goes with `enabled = false`{}",
+                if name == "ruff" { " or `only`" } else { "" }
+            ),
             (true, None) => {}
             (false, reason) => disabled.push(Disabled {
                 tool: name.clone(),

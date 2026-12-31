@@ -5,6 +5,8 @@ use super::kinds::Chain;
 use super::limits::refused;
 use super::weigh::{brief, covers, union};
 use crate::detect::Resolved;
+use crate::ruff_rules::names_now;
+use crate::selection::Selection;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -25,6 +27,9 @@ pub struct Merge<'a> {
 
 impl Merge<'_> {
     pub fn outcome(&mut self, chain: &Chain, source: &Path, found: &Found, transaction: bool) -> Outcome {
+        if let Some(outcome) = self.left_out(chain, found) {
+            return outcome;
+        }
         match &found.what {
             What::AlreadySo(why) => Outcome::AlreadySo(why.clone()),
             What::Kept(why) => Outcome::Kept(why.clone()),
@@ -135,6 +140,30 @@ impl Merge<'_> {
             path: (*g).clone(),
         }));
         Outcome::Exempted(shown)
+    }
+
+    /// What becomes of a Ruff rule or group that `[external.ruff] only` leaves out: turning it off
+    /// is done, and an exemption would be unused; turning it on is for `only` to say.
+    fn left_out(&self, chain: &Chain, found: &Found) -> Option<Outcome> {
+        let item = found.item.as_deref().filter(|_| chain.kind.name == "ruff")?;
+        let only = Selection::read(self.resolved.config.external.get("ruff")?).ok()??;
+        let has = |keys: &[&str]| found.key.iter().any(|k| keys.contains(&k.as_str()));
+        if !only.leaves_out(item) {
+            None
+        } else if has(&["select", "extend-select"]) {
+            let now = names_now(item);
+            let add = if now.is_empty() {
+                "it".into()
+            } else {
+                format!("`{now}`, its name now,")
+            };
+            let why = format!("`only` in [external.ruff] leaves it out: add {add} there to run it");
+            Some(Outcome::NotCarried(why))
+        } else if has(&["ignore", "extend-ignore", "per-file-ignores", "extend-per-file-ignores"]) {
+            Some(Outcome::AlreadySo("`only` in [external.ruff] leaves it out".into()))
+        } else {
+            None
+        }
     }
 
     /// The directory of a nested config of the same tool that `glob` has a file under.

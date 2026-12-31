@@ -2612,7 +2612,6 @@
     {
       "rule": "ruff/E501",
       "key": "29439adf09e08e31f3c4da4548dc8019",
-      "count": 2,
       "file": "scripts/pin-tools.py",
       "message": "Line too long (91 > 88)"
     },

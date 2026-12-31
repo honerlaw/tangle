@@ -121,7 +121,7 @@ Exit codes: `0` no error-level findings, `1` error-level findings, `2` tool erro
 | `unused-export` | error | A TypeScript/JavaScript export that no import in the project uses |
 | `unused-dependency` | error | An npm dependency its `package.json` declares but nothing imports, runs or configures |
 | `undeclared-dependency` | error | An npm package imported without being declared by its package or the workspace root |
-| `suppression-uncited` | error | An exemption, a severity below `error`, or a tool switched off, without a reason that cites an existing record |
+| `suppression-uncited` | error | An exemption, a severity below `error`, a tool switched off, or Ruff's `only`, without a reason that cites an existing record |
 | `suppression-unused` | error | An exemption that exempts no finding |
 | `baseline` | error | A baseline entry above what is measured, or a `[baseline.ceiling]` that differs from its entries' total |
 
@@ -617,7 +617,8 @@ max_width = 120
 disallowed-methods = ["std::process::exit"]
 ```
 
-- **Every stable rule, at error.** Ruff selects `ALL` without preview; ty sets every rule to
+- **Every stable rule, at error.** Ruff selects `ALL` without preview, unless a cited `only`
+  names the groups to run ([Ruff, a group at a time](#ruff-a-group-at-a-time)); ty sets every rule to
   error; Biome turns on every stable rule (the list, generated from the pinned release, is
   `crates/tangle-external/catalog/biome-rules.json`), and a framework's rules (React, Next.js,
   Vue, test runners: Biome's domains) when a `package.json` depends on that framework.
@@ -637,7 +638,8 @@ disallowed-methods = ["std::process::exit"]
   `rule-options` takes only options that name the repository's own entities or can only add
   findings (isort's first-party packages, banned APIs, Biome's `noReactNativeRawText` skip
   list). A threshold, an ignore list or a rule level is a config error: live with a finding
-  through a cited `[[exemptions]]` entry or the baseline. The allowlists:
+  through a cited `[[exemptions]]` entry or the baseline. Ruff's `only` is the one key that
+  narrows which rules run, and it needs a cited reason. The allowlists:
 
   | Tool | `format` | `rule-options` |
   |---|---|---|
@@ -716,6 +718,33 @@ disallowed-methods = ["std::process::exit"]
   threads. ESLint runs with its content-keyed cache in
   `node_modules/.cache/tangle/` and skips what git ignores. tsc reads built workspace
   dependencies, so build them first, as a `typecheck` script does.
+
+### Ruff, a group at a time
+
+An existing codebase can start with some of Ruff's rules and add the rest later:
+
+```toml
+[external.ruff]
+only = ["F", "B", "ASYNC"]   # groups (F), prefixes (E5) or single rules (F841)
+reason = "adopting Ruff a group at a time (.minerva/knowledge/2026-12-30-decision-ruff-rollout.md)"
+```
+
+- **It needs a cited reason,** as `enabled = false` does. Without one it is a
+  `suppression-uncited` finding, and every stable rule runs.
+- **Each entry must name a stable rule tangle can run.** An unknown, preview or removed code, one
+  tangle leaves off (`COM812`), or an old name (`TCH001`, now `TC001`) is a config error.
+- **`tangle check`, `tangle baseline` and `tangle sync` use the same selection,** and the summary
+  of a check says how many rules are on: `ruff: 97 of 811 rules on ([external.ruff] only)`.
+- **Adding a group** reports its findings as new, and `tangle baseline` accepts them. Taking one
+  away makes its baseline entries stale (`tangle baseline --lower` drops them) and its
+  exemptions unused.
+- **A `noqa` that names only rules that are off** needs no reason until one of them is on. When
+  they are stable rules that `only` leaves off, Ruff's `RUF100` does not call it unused either.
+  With `RUF100` on, Ruff may also miss a mistyped code in a `noqa`. A bare `# noqa` is judged as
+  ever.
+- **Syntax errors and `ruff format --check` are not part of the selection:** they still run.
+
+ty and Biome have no `only`.
 
 ### Formatting
 
@@ -1011,7 +1040,8 @@ Each exemption works as follows:
 - **Unused.** One that exempts nothing is a `suppression-unused` finding, so a stale
   exemption cannot hide the next violation.
 - **Lowering a rule.** A `[rules.<id>]` section's `severity` below `error` needs a `reason` that
-  cites a record too; without one the rule runs at `error`.
+  cites a record too; without one the rule runs at `error`. `[external.ruff] only` needs one too;
+  without it every rule runs.
 - **Native directives.** A native linter's own suppressions (`eslint-disable`,
   `biome-ignore`, `@ts-expect-error`, `noqa`, `type: ignore`, `#[allow]`,
   `#[rustfmt::skip]`) are held to the same rule when tangle runs that tool. The rest of

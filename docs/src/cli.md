@@ -56,7 +56,7 @@ directory. [How a run executes](how-a-run-executes.md) describes what happens.
 - **`json`**: the findings as JSON.
 
 With `sarif` or `json`, the summary line (how many findings were exempted or accepted by the
-baseline) goes to stderr, so stdout stays a valid document.
+baseline, and how many Ruff rules are on when `only` names them) goes to stderr, so stdout stays a valid document.
 
 ### `--only`
 

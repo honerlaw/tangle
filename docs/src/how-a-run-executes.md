@@ -131,7 +131,8 @@ See [Baselines](baselines.md).
 ### 8. Render and exit
 
 - The findings are rendered as text, SARIF or JSON, to stdout or to `--output`.
-- A summary says how many findings were exempted and how many the baseline accepted.
+- A summary says how many findings were exempted and how many the baseline accepted, and how
+  many of Ruff's rules are on when `only` names them.
 - The exit code is `1` when any reported finding is at error level, else `0`. An error in any
   earlier step exits `2` with a message starting `tangle: error:`.
 

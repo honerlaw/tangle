@@ -287,6 +287,8 @@ struct Run<'a> {
     findings: Vec<Finding>,
     infos: Vec<RuleInfo>,
     exempted: usize,
+    /// What the rules say about how much of them ran.
+    notes: Vec<String>,
     /// Rule-id prefixes the run left unchecked, wholly or in part.
     unjudged: Vec<String>,
     /// The findings, not exempted, that say so.
@@ -294,9 +296,10 @@ struct Run<'a> {
 }
 
 impl Run<'_> {
-    /// What the summary line says before the baseline: what was exempted, and what that hides.
+    /// What the summary line says before the baseline: what the config left out, what was
+    /// exempted, and what that hides.
     fn summary(&self) -> Vec<String> {
-        let mut summary = Vec::new();
+        let mut summary = self.notes.clone();
         if self.exempted > 0 {
             summary.push(format!("{} findings exempted permanently", self.exempted));
         }
@@ -589,6 +592,7 @@ fn check<'a>(
         findings,
         infos,
         exempted: outcome.exempted,
+        notes: rule_refs.iter().flat_map(|r| r.notes()).collect(),
         unjudged,
         incomplete,
     })

@@ -225,7 +225,11 @@ fn narrowing(external: &mut BTreeMap<String, toml::Table>, root: &Path, records:
         Some(toml::Value::String(s)) => Some(s.as_str()),
         Some(_) => bail!("[external.ruff] `reason` must be a string"),
     };
-    let problem = tangle_core::reason::problem(reason, root, records);
+    let problem = if reason.is_none() {
+        Some("has no `reason` that cites a record".into())
+    } else {
+        tangle_core::reason::problem(reason, root, records)
+    };
     if problem.is_some() {
         table.remove("only");
         table.remove("reason");

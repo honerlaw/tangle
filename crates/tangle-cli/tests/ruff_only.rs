@@ -199,7 +199,7 @@ fn a_noqa_of_a_rule_left_out_is_left_alone() {
 
 #[test]
 fn import_exempts_only_the_rules_that_run() {
-    let ruff = "[lint]\nselect = [\"E\", \"F\"]\nignore = [\"W\", \"TCH\", \"F841\"]\n\
+    let ruff = "[lint]\nselect = [\"E\", \"F\", \"TCH\"]\nignore = [\"W\", \"TCH\", \"F841\"]\n\
         [lint.per-file-ignores]\n\"app/main.py\" = [\"E501\", \"F401\"]\n\"*\" = [\"E712\"]\n";
     let dir = project("ruff-only-import", &only("[\"F\"]"), &[("ruff.toml", ruff)]);
     let reason = "the entry point re-exports names (.minerva/knowledge/k.md)";
@@ -215,6 +215,7 @@ fn import_exempts_only_the_rules_that_run() {
         format!("already so      {left_out}"),
         "not carried     lint.select: E\n".into(),
         "already so      lint.select: F\n".into(),
+        "add `TC`, its name now, there to run it".into(),
         "not carried     lint.ignore: F841\n".into(),
     ] {
         assert!(said.contains(&row), "{row}: {said}");

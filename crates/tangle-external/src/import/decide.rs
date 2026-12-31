@@ -5,6 +5,7 @@ use super::kinds::Chain;
 use super::limits::refused;
 use super::weigh::{brief, covers, union};
 use crate::detect::Resolved;
+use crate::ruff_rules::names_now;
 use crate::selection::Selection;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -150,8 +151,14 @@ impl Merge<'_> {
         if !only.leaves_out(item) {
             None
         } else if has(&["select", "extend-select"]) {
-            let why = "`only` in [external.ruff] leaves it out: add it there to run it";
-            Some(Outcome::NotCarried(why.into()))
+            let now = names_now(item);
+            let add = if now.is_empty() {
+                "it".into()
+            } else {
+                format!("`{now}`, its name now,")
+            };
+            let why = format!("`only` in [external.ruff] leaves it out: add {add} there to run it");
+            Some(Outcome::NotCarried(why))
         } else if has(&["ignore", "extend-ignore", "per-file-ignores", "extend-per-file-ignores"]) {
             Some(Outcome::AlreadySo("`only` in [external.ruff] leaves it out".into()))
         } else {

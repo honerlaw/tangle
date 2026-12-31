@@ -3,7 +3,8 @@
 
 use std::path::{Path, PathBuf};
 
-const FLAKE8: &str = "Ruff runs these rules, all of them: exempt a finding with a cited [[exemptions]] entry";
+const FLAKE8: &str = "Ruff runs these rules, all of them unless `only` in [external.ruff] names some: exempt a finding with a \
+cited [[exemptions]] entry";
 const PRETTIER_PROGRAM: &str =
     "it is a program, which tangle does not run: write its options to [external.biome.format]";
 const OUTSIDE: &str = "tangle runs this tool with every check on, without this file: exempt a finding with a cited \

@@ -1040,8 +1040,8 @@ Each exemption works as follows:
 - **Unused.** One that exempts nothing is a `suppression-unused` finding, so a stale
   exemption cannot hide the next violation.
 - **Lowering a rule.** A `[rules.<id>]` section's `severity` below `error` needs a `reason` that
-  cites a record too; without one the rule runs at `error`. So does `[external.ruff] only`; without
-  one every rule runs.
+  cites a record too; without one the rule runs at `error`. `[external.ruff] only` needs one too;
+  without it every rule runs.
 - **Native directives.** A native linter's own suppressions (`eslint-disable`,
   `biome-ignore`, `@ts-expect-error`, `noqa`, `type: ignore`, `#[allow]`,
   `#[rustfmt::skip]`) are held to the same rule when tangle runs that tool. The rest of

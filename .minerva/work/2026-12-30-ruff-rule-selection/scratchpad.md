@@ -24,3 +24,13 @@
 - FIX directives.rs: a `noqa` in a string hid a real one later on the line
 - FIX detect.rs, ruff.rs: out-of-date and overlong doc comments
 - SUGGEST `# NOQA` in capitals and `# ruff: ignore[...]` are honoured by Ruff and not judged by tangle (existed before this diff)
+- [verified — accept] completion, after the replan: 13 of 13 criteria reproduced (tier: verifier — completion floor)
+- [solo] triage of the second code review: six low findings, all FIX (tier: solo — each local, one sensible disposition)
+
+## Review triage 2026-12-31 (second pass)
+- FIX named.rs: the `.flake8` row ignored `only`
+- FIX decide.rs: the `select` row told the user to add an old name, which `only` refuses
+- FIX importing.md, README.md: two sentences
+- FIX detect.rs: a missing `reason` was described with the inline `permanent:` marker
+- FIX ruff_rules.rs: one helper for what an old name is called now
+- SUGGEST `# NOQA` and `# ruff: ignore[...]` → a standing fact in the knowledge entry

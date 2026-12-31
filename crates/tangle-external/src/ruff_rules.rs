@@ -57,6 +57,24 @@ pub(crate) fn split(code: &str) -> (&str, &str) {
     code.split_at(code.find(|c: char| !c.is_ascii_uppercase()).unwrap_or(code.len()))
 }
 
+/// The rules tangle can run that `selector` is an old name for.
+pub(crate) fn renamed(selector: &str) -> Vec<&'static str> {
+    let mut now = successors(|old| selects(selector, old));
+    now.retain(|new| available().any(|c| c == *new));
+    now
+}
+
+/// What an old name is called today: a code when it was one rule, or the groups.
+pub(crate) fn names_now(selector: &str) -> String {
+    let mut now = renamed(selector);
+    if now.len() > 1 {
+        now = now.into_iter().map(|c| split(c).0).collect();
+        now.sort_unstable();
+        now.dedup();
+    }
+    now.join("`, `")
+}
+
 /// Why `entry` selects nothing tangle can run.
 pub(crate) fn refusal(entry: &str) -> String {
     if entry == "ALL" {
@@ -65,19 +83,11 @@ pub(crate) fn refusal(entry: &str) -> String {
     if let Some((_, _, why)) = EXCLUDED.iter().find(|(c, _, _)| selects(entry, c)) {
         return format!("tangle leaves `{entry}` off: {why}");
     }
-    let mut now: Vec<&str> = successors(|old| selects(entry, old))
-        .into_iter()
-        .filter(|new| available().any(|c| c == *new))
-        .collect();
-    if now.len() > 1 {
-        now = now.into_iter().map(|c| split(c).0).collect();
-        now.sort_unstable();
-        now.dedup();
-    }
+    let now = names_now(entry);
     if now.is_empty() {
         format!("`{entry}` names no stable rule of Ruff {}", RULES.version)
     } else {
-        format!("`{entry}` is an old name: Ruff calls it `{}` now", now.join("`, `"))
+        format!("`{entry}` is an old name: Ruff calls it `{now}` now")
     }
 }
 

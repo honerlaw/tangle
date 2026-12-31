@@ -12,8 +12,8 @@
 //! error needs no Ruff to report it. Findings, exemptions and baseline entries carry today's
 //! codes, so an old name (`TCH001`) is an error that says the new one.
 
-use crate::import::renamed::{successors, today};
-use crate::ruff_rules::{available, refusal, selects};
+use crate::import::renamed::today;
+use crate::ruff_rules::{available, refusal, renamed, selects};
 use anyhow::{Result, bail};
 
 /// The rules `only` selects.
@@ -68,8 +68,7 @@ impl Selection {
     pub fn leaves_out(&self, selector: &str) -> bool {
         let mut rules: Vec<&str> = available().filter(|c| selects(selector, c)).collect();
         if rules.is_empty() {
-            rules = successors(|old| selects(selector, old));
-            rules.retain(|new| available().any(|c| c == *new));
+            rules = renamed(selector);
         }
         !rules.is_empty() && !rules.iter().any(|c| self.selected(c))
     }

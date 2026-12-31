@@ -64,6 +64,9 @@ The rest of the line says `permanent:` and cites a record, or the directive is a
 // eslint-disable-next-line no-console -- permanent: the CLI prints its report (.minerva/knowledge/2026-01-04-decision-cli-output.md)
 ```
 
+A `noqa` that names only rules [`only`](linters/native.md#ruff-a-group-at-a-time) leaves off is not
+judged until one of them is on.
+
 The tool still honours the directive. A repository adopting tangle holds the directives it
 already has in its baseline.
 
@@ -83,6 +86,11 @@ a record, in the same form as an `[[exemptions]]` entry's. Without one it is a
 A detected linter is switched off the same way: `enabled = false` with a `reason` that cites
 a record. See [Native linters](linters/native.md#switching-a-detected-tool-off) and
 [Outside linters](linters/outside.md#switching-one-off).
+
+## Running part of Ruff
+
+`[external.ruff] only` needs a `reason` that cites a record too. See
+[Ruff, a group at a time](linters/native.md#ruff-a-group-at-a-time).
 
 ## In editors
 

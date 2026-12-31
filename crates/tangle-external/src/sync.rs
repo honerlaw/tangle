@@ -25,7 +25,7 @@ pub const OWNED_TOOLS: &[Tool] = &[
     Tool {
         name: "ruff",
         family: "ruff/",
-        summary: "Ruff lint and format problems: every stable rule, under the config tangle writes",
+        summary: "Ruff lint and format problems: every stable rule unless `only` names some, under the config tangle writes",
         plan: crate::ruff::plan,
         scope: crate::ruff::scope,
         directives: &crate::directives::RUFF,

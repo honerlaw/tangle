@@ -1,5 +1,6 @@
 //! Ruff at tangle's pinned version, under the config tangle writes: every stable rule
-//! (`select = ["ALL"]` without preview) at Ruff's default thresholds, less [`EXCLUDED`].
+//! (`select = ["ALL"]` without preview) at Ruff's default thresholds, less [`EXCLUDED`], or the ones
+//! a cited `only` names ([`crate::selection`]).
 //!
 //! ```toml
 //! [external.ruff]
@@ -10,29 +11,11 @@
 
 use crate::catalog;
 use crate::owned::{self, Exempted, Form, GENERATED};
+use crate::ruff_rules::EXCLUDED;
+use crate::selection::Selection;
 use crate::tools::{Ctx, Job, outside_job, parse_ruff, parse_ruff_format, routed};
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
-
-/// Rules tangle leaves off, each with its kind.
-pub const EXCLUDED: &[(&str, &str, &str)] = &[
-    (
-        "D203",
-        "contradiction",
-        "contradicts D211 (no blank line before a class docstring)",
-    ),
-    (
-        "D213",
-        "contradiction",
-        "contradicts D212 (summary on the docstring's first line)",
-    ),
-    ("COM812", "formatter conflict", "`ruff format` decides trailing commas"),
-    (
-        "ISC001",
-        "formatter conflict",
-        "`ruff format` joins implicitly concatenated strings",
-    ),
-];
 
 /// `[external.ruff.format]` keys: Ruff's own top-level settings for the first two, `[format]`
 /// settings for the rest.
@@ -84,16 +67,18 @@ pub fn scope(table: &toml::Table) -> Result<Vec<String>> {
     Ok(crate::tools::here())
 }
 
-struct Options {
+struct Section {
+    only: Option<Selection>,
     format: toml::Table,
     rule_options: toml::Table,
 }
 
-fn read(table: &toml::Table) -> Result<Options> {
+fn read(table: &toml::Table) -> Result<Section> {
     owned::reject_removed("ruff", table, REMOVED)?;
     for key in table.keys() {
-        if !["format", "rule-options"].contains(&key.as_str()) {
-            bail!("[external.ruff] unknown key `{key}` (known: format, rule-options)");
+        // `reason` cites the record for `only`; `detect::resolve` judges it.
+        if !["format", "only", "reason", "rule-options"].contains(&key.as_str()) {
+            bail!("[external.ruff] unknown key `{key}` (known: format, only, reason, rule-options)");
         }
     }
     if table.get("format").is_some_and(toml::Value::is_bool) {
@@ -128,7 +113,11 @@ fn read(table: &toml::Table) -> Result<Options> {
             "thresholds and ignore lists stay at Ruff's defaults; live with a finding through [[exemptions]] or the baseline",
         )?;
     }
-    Ok(Options { format, rule_options })
+    Ok(Section {
+        only: Selection::read(table)?,
+        format,
+        rule_options,
+    })
 }
 
 /// The Ruff config for `root`: `form` decides paths' base and whether exemptions are compiled.
@@ -213,11 +202,11 @@ fn strings<'a>(items: impl IntoIterator<Item = &'a str>) -> toml::Value {
     toml::Value::Array(items.into_iter().map(toml::Value::from).collect())
 }
 
-/// `[lint]`: every stable rule less the exclusions, the repository's rule options, and in the
+/// `[lint]`: every stable rule, or those `only` names, less the exclusions, the repository's rule options, and in the
 /// synced config each valid exemption as a per-file ignore.
-fn lint(o: &Options, exempted: &[Exempted], form: Form) -> toml::Table {
+fn lint(o: &Section, exempted: &[Exempted], form: Form) -> toml::Table {
     let mut lint = toml::Table::new();
-    lint.insert("select".into(), strings(["ALL"]));
+    lint.extend(selected(o.only.as_ref()));
     lint.insert("preview".into(), false.into());
     lint.insert("ignore".into(), strings(EXCLUDED.iter().map(|(c, _, _)| *c)));
     // flake8-quotes agrees with the formatter's quote style, or Q000 fights `ruff format`.
@@ -251,9 +240,24 @@ fn lint(o: &Options, exempted: &[Exempted], form: Form) -> toml::Table {
     lint
 }
 
+/// `[lint] select`, and `external` when `only` leaves out rules a `noqa` may name.
+fn selected(only: Option<&Selection>) -> toml::Table {
+    let list = |items: &[String]| strings(items.iter().map(String::as_str));
+    let mut out = toml::Table::new();
+    out.insert(
+        "select".into(),
+        only.map_or_else(|| strings(["ALL"]), |o| list(o.entries())),
+    );
+    let external = only.map(Selection::external).unwrap_or_default();
+    if !external.is_empty() {
+        out.insert("external".into(), list(&external));
+    }
+    out
+}
+
 /// `[format]`: the repository's style, and in the synced config the files exempted from
 /// formatting.
-fn format(o: &Options, exempted: &[Exempted], form: Form) -> toml::Table {
+fn format(o: &Section, exempted: &[Exempted], form: Form) -> toml::Table {
     let mut format: toml::Table = o
         .format
         .iter()
@@ -393,6 +397,26 @@ mod tests {
         assert!(sync.contains("\"scripts/*/**/*.py\" = [\"T201\"]"), "{sync}");
         // The written config parses as TOML.
         let _: toml::Table = toml::from_str(&sync).unwrap();
+    }
+
+    #[test]
+    fn only_replaces_all_in_both_forms_and_keeps_the_exclusions() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR"));
+        for form in [Form::Run, Form::Sync] {
+            let lint = |t: &str| {
+                let text = config(dir, &[], &table(t), &[], &[], form).unwrap();
+                toml::from_str::<toml::Table>(&text).unwrap()["lint"]
+                    .as_table()
+                    .unwrap()
+                    .clone()
+            };
+            let some = lint("only = [\"F\", \"D\"]\nreason = \"x\"");
+            assert_eq!(some["select"], strings(["F", "D"]));
+            assert_eq!(some["ignore"], lint("")["ignore"]);
+            assert!(!some.contains_key("external"));
+            assert!(lint("only = [\"RUF\"]").contains_key("external"));
+        }
+        assert!(read(&table("only = [\"ZZZ\"]")).is_err());
     }
 
     #[test]

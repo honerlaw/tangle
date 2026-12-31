@@ -76,6 +76,11 @@ codebase.
 A run that selects some rules holds only those rules' entries. Entries of rules that did not
 run are neither accepted nor reported stale.
 
+## With Ruff's `only`
+
+A rule that [`[external.ruff] only`](linters/native.md#ruff-a-group-at-a-time) leaves off measures
+nothing, so its entries are stale. Turning it on again reports its findings as new.
+
 ## What a run could not check
 
 When a detected outside linter, or a detected ESLint, cannot evaluate its input (a `<tool>/not-evaluated` or

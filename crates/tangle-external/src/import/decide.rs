@@ -5,6 +5,7 @@ use super::kinds::Chain;
 use super::limits::refused;
 use super::weigh::{brief, covers, union};
 use crate::detect::Resolved;
+use crate::selection::Selection;
 use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -112,6 +113,9 @@ impl Merge<'_> {
         if !self.runs(tool) {
             return Outcome::NotCarried(format!("tangle does not run {tool} here"));
         }
+        if self.left_out(rule) {
+            return Outcome::AlreadySo(format!("`only` in [external.ruff] leaves {rule} out"));
+        }
         if let Some(dir) = globs.iter().find_map(|g| self.reaches_nested(chain, g)) {
             return Outcome::NotCarried(format!(
                 "it would also cover {dir}/, which has a {tool} config of its own that this one does not reach"
@@ -135,6 +139,14 @@ impl Merge<'_> {
             path: (*g).clone(),
         }));
         Outcome::Exempted(shown)
+    }
+
+    /// Whether `[external.ruff] only` leaves `rule` out: an exemption of it would be unused.
+    fn left_out(&self, rule: &str) -> bool {
+        let table = self.resolved.config.external.get("ruff");
+        rule.strip_prefix("ruff/")
+            .zip(table.and_then(|t| Selection::read(t).ok().flatten()))
+            .is_some_and(|(code, selection)| selection.leaves_out(code))
     }
 
     /// The directory of a nested config of the same tool that `glob` has a file under.

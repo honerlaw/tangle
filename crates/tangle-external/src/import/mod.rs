@@ -32,7 +32,7 @@ mod overrides;
 mod places;
 mod prettier;
 mod python;
-mod renamed;
+pub(crate) mod renamed;
 mod ruff;
 mod rust;
 mod scope;

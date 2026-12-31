@@ -85,7 +85,8 @@ disallowed-methods = ["std::process::exit"]
 
 ## Every stable rule, at error
 
-- **Ruff** selects `ALL` without preview.
+- **Ruff** selects `ALL` without preview, unless a cited `only` names
+  [the groups to run](#ruff-a-group-at-a-time).
 - **ty** sets every rule to error.
 - **Biome** turns on every stable rule, and a framework's rules (React, Next.js, Vue, test
   runners: Biome's domains) when a `package.json` depends on that framework.
@@ -116,6 +117,7 @@ every tsc project.
   list.
 - A threshold, an ignore list or a rule level is a config error. Live with a finding through a
   cited [`[[exemptions]]`](../exemptions.md) entry or the [baseline](../baselines.md).
+- Ruff's `only`, below, is the one key that narrows which rules run. It needs a cited reason.
 
 The allowlists:
 
@@ -130,6 +132,36 @@ The allowlists:
 Some facts tangle reads for itself: Ruff's `target-version` and first-party `src` come from
 the workspace's `pyproject.toml` files, ty's `python-version` from each project's
 `requires-python`, and rustfmt's edition from `Cargo.toml`.
+
+## Ruff, a group at a time
+
+An existing codebase can start with some of Ruff's rules and add the rest later:
+
+```toml
+[external.ruff]
+only = ["F", "B", "ASYNC"]   # groups (F), prefixes (E5) or single rules (F841)
+reason = "adopting Ruff a group at a time (.minerva/knowledge/2026-12-30-decision-ruff-rollout.md)"
+```
+
+Without `only`, every stable rule runs.
+
+- **Reason.** `only` needs a `reason` that cites a record, as `enabled = false` does. Without one it
+  is a `suppression-uncited` finding, and every stable rule runs. The two keys do not go together.
+- **Entries.** Each must name a stable rule tangle can run. An unknown, preview or removed code, one
+  tangle leaves off (`COM812`), or an old name (`TCH001`, now `TC001`) is a config error.
+- **One selection.** `tangle check`, `tangle baseline` and `tangle sync` use it, so an editor on the
+  synced `ruff.toml` runs the same rules. The summary of a check says how many are on:
+  `ruff: 97 of 811 rules on ([external.ruff] only)`.
+- **Adding a group** reports its findings as new, and `tangle baseline` accepts them.
+- **Taking a group away** makes its baseline entries stale, which `tangle baseline --lower` drops,
+  and its exemptions `suppression-unused`.
+- **`noqa`.** A comment that names only rules that are off needs no reason until one of them is on,
+  and Ruff's `RUF100` does not call it unused. With `RUF100` on, Ruff may also miss a mistyped
+  code in a `noqa`. A bare `# noqa` is judged as ever.
+- **Not part of the selection:** syntax errors and `ruff format --check` still run. To leave
+  formatting for later, exempt `ruff/format` with a cited reason.
+
+ty and Biome have no `only`.
 
 ## tsc, clippy and rustfmt, strict by tangle
 

@@ -11,6 +11,7 @@
 //! it, so the finding is what keeps it visible: a repository adopting tangle holds the ones
 //! it has in its baseline and cites or removes them over time.
 
+use crate::selection::Selection;
 use regex::Regex;
 use std::path::Path;
 use std::sync::LazyLock;
@@ -52,6 +53,11 @@ static ESLINT_RE: LazyLock<Regex> =
 static BIOME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bbiome-ignore(?:-all|-start)?\b").expect("regex"));
 static TSC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"@ts-(?:expect-error|ignore|nocheck)\b").expect("regex"));
 static RUFF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#\s*(?:(?:ruff|flake8):\s*)?noqa\b").expect("regex"));
+/// The codes a `noqa` names, separated as Ruff reads them (it warns about joined ones and takes
+/// them all the same).
+static NOQA_CODES_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"noqa\s*:[\s,]*((?:[A-Z]+[0-9]+[\s,]*)+)").expect("regex"));
+static CODE_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"[A-Z]+[0-9]+").expect("regex"));
 static TY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#\s*(?:ty|type):\s*ignore\b").expect("regex"));
 static CLIPPY_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#!?\[\s*(?:allow|expect)\s*\(").expect("regex"));
 static RUSTFMT_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#!?\[\s*rustfmt::skip").expect("regex"));
@@ -224,7 +230,16 @@ impl Directives {
     }
 }
 
-/// `suppression-uncited` findings for every directive in `text` whose reason falls short.
+/// Whether `directive`, a `noqa`, names codes and `only` runs none of them: it suppresses nothing
+/// yet, and is judged once one of its rules is on. One that names no code suppresses every rule.
+fn dormant(directive: &str, only: &Selection) -> bool {
+    NOQA_CODES_RE
+        .captures(directive)
+        .is_some_and(|c| !CODE_RE.find_iter(&c[1]).any(|code| only.runs(code.as_str())))
+}
+
+/// `suppression-uncited` findings for every directive in `text` whose reason falls short. `only`
+/// is the part of Ruff that runs, when the repository narrowed it.
 pub fn uncited(
     tool: &str,
     directives: &Directives,
@@ -232,6 +247,7 @@ pub fn uncited(
     text: &str,
     root: &Path,
     records: &[String],
+    only: Option<&Selection>,
 ) -> Vec<Finding> {
     let mut out = Vec::new();
     // Cheap reject: most files hold no directive at all.
@@ -242,6 +258,9 @@ pub fn uncited(
         let Some(found) = directives.find(line) else {
             continue;
         };
+        if only.is_some_and(|only| dormant(found, only)) {
+            continue;
+        }
         let rest = found
             .trim_end()
             .trim_end_matches("*/")
@@ -276,13 +295,44 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_noqa_that_names_only_rules_left_out_is_not_judged_yet() {
+        let table = toml::from_str("only = [\"F\", \"TC\"]").unwrap();
+        let only = Selection::read(&table).unwrap();
+        let judged = |line: &str, only: Option<&Selection>| {
+            !uncited("ruff", &RUFF, Path::new("a.py"), line, Path::new("/"), &[], only).is_empty()
+        };
+        for line in [
+            "x = 1  # noqa: E501",
+            "x = 1  # noqa:E501,D100 and F401 is not named here",
+            "# ruff: noqa: E501, D100",
+            "# flake8: noqa: E501",
+            "x = 1  # noqa: WPS432",
+        ] {
+            assert!(!judged(line, only.as_ref()), "{line}");
+            assert!(judged(line, None), "{line}");
+        }
+        for line in [
+            "x = 1  # noqa",
+            "# ruff: noqa",
+            "x = 1  # noqa: F401",
+            "x = 1  # noqa: E501, F401",
+            "x = 1  # noqa: E501 F401",
+            "x = 1  # noqa: E501F401",
+            // TC001 by its old name.
+            "x = 1  # noqa: TCH001",
+        ] {
+            assert!(judged(line, only.as_ref()), "{line}");
+        }
+    }
+
+    #[test]
     fn directives_need_a_cited_reason() {
         let root = std::env::temp_dir().join(format!("tangle-directives-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".minerva/knowledge")).unwrap();
         std::fs::write(root.join(".minerva/knowledge/cli.md"), "").unwrap();
         let records = vec![".minerva/".to_string()];
         let ts = "// eslint-disable-next-line no-console -- permanent: the CLI prints its report (.minerva/knowledge/cli.md)\nconsole.log(1);\n/* eslint-disable no-alert */\nconst s = 'eslint-disable is only text here';\n";
-        let found = uncited("eslint", &ESLINT, Path::new("a.ts"), ts, &root, &records);
+        let found = uncited("eslint", &ESLINT, Path::new("a.ts"), ts, &root, &records, None);
         assert_eq!(found.len(), 1, "{found:#?}");
         assert_eq!(found[0].location.span.start_line, 3);
         assert!(
@@ -292,16 +342,22 @@ mod tests {
         );
 
         let py = "import os  # noqa: F401\nx = y  # type: ignore[name-defined]  permanent: generated stubs lack it (.minerva/knowledge/cli.md)\n";
-        assert_eq!(uncited("ruff", &RUFF, Path::new("a.py"), py, &root, &records).len(), 1);
-        assert_eq!(uncited("ty", &TY, Path::new("a.py"), py, &root, &records).len(), 0);
-
-        let rs = "#[allow(dead_code)] // permanent: kept for the FFI table (.minerva/knowledge/cli.md)\nfn a() {}\n#![allow(clippy::all)]\n    #[rustfmt::skip]\n//! a doc that mentions #[allow(x)]\nlet s = \"#[rustfmt::skip]\";\n";
         assert_eq!(
-            uncited("clippy", &CLIPPY, Path::new("a.rs"), rs, &root, &records).len(),
+            uncited("ruff", &RUFF, Path::new("a.py"), py, &root, &records, None).len(),
             1
         );
         assert_eq!(
-            uncited("rustfmt", &RUSTFMT, Path::new("a.rs"), rs, &root, &records).len(),
+            uncited("ty", &TY, Path::new("a.py"), py, &root, &records, None).len(),
+            0
+        );
+
+        let rs = "#[allow(dead_code)] // permanent: kept for the FFI table (.minerva/knowledge/cli.md)\nfn a() {}\n#![allow(clippy::all)]\n    #[rustfmt::skip]\n//! a doc that mentions #[allow(x)]\nlet s = \"#[rustfmt::skip]\";\n";
+        assert_eq!(
+            uncited("clippy", &CLIPPY, Path::new("a.rs"), rs, &root, &records, None).len(),
+            1
+        );
+        assert_eq!(
+            uncited("rustfmt", &RUSTFMT, Path::new("a.rs"), rs, &root, &records, None).len(),
             1
         );
         let _ = std::fs::remove_dir_all(&root);

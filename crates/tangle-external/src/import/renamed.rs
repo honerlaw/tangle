@@ -84,6 +84,15 @@ pub fn today(code: &str) -> &str {
         .map_or(code, |(_, new)| new)
 }
 
+/// What Ruff calls the rules by now whose old code `selected` takes.
+pub fn successors(selected: impl Fn(&str) -> bool) -> Vec<&'static str> {
+    RENAMED
+        .iter()
+        .filter(|(old, _)| selected(old))
+        .map(|(_, new)| *new)
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::RENAMED;

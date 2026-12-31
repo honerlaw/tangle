@@ -354,19 +354,33 @@ def biome_rules() -> str:
     return json.dumps(out, indent=1) + "\n"
 
 
-def checkov_requirements() -> str:
+def _uv(*args: str, stdin: str = "") -> str:
+    """Run uv and return what it prints."""
     with subprocess.Popen(
-        [
-            "uv", "pip", "compile", "-", "--generate-hashes", "--universal", "--no-header",
-            "--python-version", CHECKOV["python"], "--quiet", "--no-annotate",
-            "--exclude-newer", CHECKOV["exclude-newer"],
-        ],
-        stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        ["uv", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
     ) as p:
-        out, _ = p.communicate(f"checkov=={CHECKOV['version']}\n")
+        out, _ = p.communicate(stdin)
     if p.returncode:
-        sys.exit("uv pip compile failed")
+        sys.exit(f"uv {args[0]} {args[1]} failed")
     return out
+
+
+def _ruff_rules() -> str:
+    """Every stable rule code of the pinned Ruff, as the binary lists them."""
+    version = TOOLS["ruff"]["version"]
+    ruff = ("tool", "run", f"ruff@{version}")
+    rules = json.loads(_uv(*ruff, "rule", "--all", "--output-format", "json"))
+    codes = sorted(r["code"] for r in rules if r["code"] and "Stable" in r["status"])
+    return json.dumps({"version": version, "codes": codes}, indent=1) + "\n"
+
+
+def checkov_requirements() -> str:
+    return _uv(
+        "pip", "compile", "-", "--generate-hashes", "--universal", "--no-header",
+        "--python-version", CHECKOV["python"], "--quiet", "--no-annotate",
+        "--exclude-newer", CHECKOV["exclude-newer"],
+        stdin=f"checkov=={CHECKOV['version']}\n",
+    )
 
 
 def main() -> None:
@@ -374,6 +388,7 @@ def main() -> None:
         CATALOG / "catalog.toml": render(),
         CATALOG / f"checkov-{CHECKOV['version']}.txt": checkov_requirements(),
         CATALOG / "biome-rules.json": biome_rules(),
+        CATALOG / "ruff-rules.json": _ruff_rules(),
     }
     if "--check" in sys.argv:
         stale = [p for p, text in files.items() if not p.is_file() or p.read_text() != text]

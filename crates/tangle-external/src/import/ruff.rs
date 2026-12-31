@@ -7,7 +7,8 @@ use super::overrides::Scope;
 use super::renamed::today;
 use super::scope::Dialect;
 use super::walk::{Answer, entries, parts, walk};
-use crate::ruff::{EXCLUDED, FORMAT_KEYS, RULE_OPTIONS};
+use crate::ruff::{FORMAT_KEYS, RULE_OPTIONS};
+use crate::ruff_rules::EXCLUDED;
 use serde_json::Value;
 use std::path::Path;
 
@@ -101,7 +102,7 @@ fn rules(ctx: &Ctx<'_>, key: &[String], p: &[&str], value: &Value) -> Answer {
     match p {
         ["select" | "extend-select"] => each(&|c| match left_off(c) {
             Some(why) => not_carried(&format!("tangle leaves it off: {why}")),
-            None => already("every stable rule runs"),
+            None => already("every stable rule runs, unless `only` in [external.ruff] names some"),
         }),
         ["ignore" | "extend-ignore"] => each(&|c| match left_off(c) {
             Some(why) => already(&format!("tangle leaves it off: {why}")),

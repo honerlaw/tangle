@@ -78,7 +78,9 @@ copy, and the report gives every setting one of these:
 Not carried are levels, thresholds, one tool's excludes, groups of rules (`D`, `suspicious`), and a
 rule turned off everywhere, by one pattern or several: fix its findings, or accept them with
 `tangle baseline`. Nor is a value the formatter tangle runs would refuse, such as a `printWidth` above
-Biome's 320. A Biome rule
+Biome's 320. A `select` is not turned into
+[`only`](linters/native.md#ruff-a-group-at-a-time); where `tangle.toml` already has one, a rule it
+leaves off gets no exemption. A Biome rule
 that has since been renamed is reported by its old name.
 
 `--reason` must cite a record, as every exemption's does, or nothing is written. It goes on every

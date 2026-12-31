@@ -43,7 +43,9 @@ pub mod kustomize;
 pub mod outside;
 pub mod owned;
 pub mod ruff;
+mod ruff_rules;
 pub mod rust;
+pub mod selection;
 pub mod squawk;
 pub mod sync;
 pub mod tools;
@@ -82,6 +84,8 @@ pub struct External {
     config: Config,
     /// The tools `enabled = false` names, cited or not.
     disabled: Vec<detect::Disabled>,
+    /// Why `[external.ruff] only` does not apply: its reason cites no record.
+    uncited_only: Option<String>,
     jobs: usize,
 }
 
@@ -141,6 +145,14 @@ pub fn fetched_tools(config: &Config, root: &Path, files: &[PathBuf]) -> Result<
     Ok(out)
 }
 
+/// What `only` selects, for the one tool that takes it.
+fn selection(tool: &Tool, table: &toml::Table) -> Option<selection::Selection> {
+    // The table's scope was read when the tool was configured, so `only` is valid.
+    (tool.name == "ruff")
+        .then(|| selection::Selection::read(table).ok().flatten())
+        .flatten()
+}
+
 fn tool_named(name: &str) -> Option<&'static Tool> {
     NATIVE
         .iter()
@@ -157,6 +169,7 @@ pub fn from_config(config: &Config, root: &Path, files: &[PathBuf], jobs: usize,
     let detect::Resolved {
         config,
         disabled,
+        uncited_only,
         detected,
         missing,
     } = detect::resolve(config, root, files)?;
@@ -208,6 +221,7 @@ pub fn from_config(config: &Config, root: &Path, files: &[PathBuf], jobs: usize,
         owned_config: sync::OWNED.iter().any(|t| config.external.contains_key(*t)) && wanted(&[CONFIG.id]),
         config: config.clone(),
         disabled,
+        uncited_only,
         jobs: jobs.max(1),
     })
 }
@@ -234,6 +248,16 @@ impl Rule for External {
             infos.push(BUILD);
         }
         infos
+    }
+
+    fn notes(&self) -> Vec<String> {
+        let narrowed = self.tools.iter().filter_map(|(t, table)| selection(t, table));
+        narrowed
+            .map(|s| {
+                let (on, all) = s.count();
+                format!("ruff: {on} of {all} rules on ([external.ruff] only)")
+            })
+            .collect()
     }
 
     fn unjudged(&self, findings: &[Finding]) -> Vec<String> {
@@ -524,21 +548,28 @@ impl External {
             })
     }
 
-    /// A `suppression-uncited` finding for each `enabled = false` whose reason cites no
-    /// record: the tool still runs.
+    /// A `suppression-uncited` finding for each `enabled = false`, and for `only`, whose reason
+    /// cites no record: the tool, or its every rule, still runs.
     fn uncited_switches(&self, ws: &Workspace<'_>) -> Vec<Finding> {
         let file = ws
             .project()
             .config_file()
             .map_or_else(|| "tangle.toml".into(), Path::to_path_buf);
         let text = std::fs::read_to_string(ws.root().join(&file)).unwrap_or_default();
-        self.disabled
-            .iter()
-            .filter_map(|d| {
-                let why = d.problem.as_ref()?;
+        let off = self.disabled.iter().filter_map(|d| {
+            let (tool, why) = (d.tool.as_str(), d.problem.as_ref()?);
+            let message = format!("`enabled = false` for {tool} {why}: {tool} still runs");
+            Some((tool, message, format!("config:external:{tool}")))
+        });
+        let only = self.uncited_only.iter().map(|why| {
+            let message = format!("`only` for ruff {why}: ruff still runs every rule");
+            ("ruff", message, "config:external:ruff:only".to_string())
+        });
+        off.chain(only)
+            .map(|(tool, message, key)| {
                 let line = text
                     .lines()
-                    .position(|l| names_section(l, &d.tool))
+                    .position(|l| names_section(l, tool))
                     .and_then(|i| u32::try_from(i + 1).ok())
                     .unwrap_or(1);
                 let site = Site {
@@ -550,11 +581,7 @@ impl External {
                         end_column: 1,
                     },
                 };
-                Some(tangle_core::exempt::uncited(
-                    &site,
-                    format!("`enabled = false` for {} {why}: {} still runs", d.tool, d.tool),
-                    &format!("config:external:{}", d.tool),
-                ))
+                tangle_core::exempt::uncited(&site, message, &key)
             })
             .collect()
     }
@@ -567,13 +594,22 @@ impl External {
                 .iter()
                 .map(|d| PathBuf::from(d.trim_start_matches("./").trim_start_matches('.')))
                 .collect();
+            let only = selection(tool, table);
             let found: Vec<Finding> = ws
                 .files()
                 .par_iter()
                 .filter(|rel| tool.directives.reads(rel) && dirs.iter().any(|d| rel.starts_with(d)))
                 .flat_map_iter(|rel| {
                     let text = std::fs::read_to_string(ws.root().join(rel)).unwrap_or_default();
-                    directives::uncited(tool.name, tool.directives, rel, &text, ws.root(), &records)
+                    directives::uncited(
+                        tool.name,
+                        tool.directives,
+                        rel,
+                        &text,
+                        ws.root(),
+                        &records,
+                        only.as_ref(),
+                    )
                 })
                 .collect();
             out.extend(found);

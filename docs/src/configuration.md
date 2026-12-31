@@ -108,6 +108,9 @@ A detected linter is switched off with `enabled = false` and a `reason` that cit
 record. See [Native linters](linters/native.md#switching-a-detected-tool-off) and
 [Outside linters](linters/outside.md#switching-one-off).
 
+`[external.ruff] only` runs some of Ruff's rules, also with a cited `reason`. See
+[Ruff, a group at a time](linters/native.md#ruff-a-group-at-a-time).
+
 ## `[[exemptions]]`
 
 ```toml

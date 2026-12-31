@@ -29,7 +29,7 @@ finding is `<tool>/<check>`, such as `eslint/no-console` or `ruff/F401`.
 | `external-config` | external | error | A lint config file, or a repository install of a tool tangle owns, that disagrees with what tangle runs |
 | `external-coverage` | external | error | A file a linter should cover that reaches no enabled tool |
 | `kustomize/build` | external | error | A detected kustomization that does not build, so the Kubernetes linters did not run |
-| `suppression-uncited` | meta | error | An exemption, a severity below `error`, or a tool switched off, without a reason that cites an existing record |
+| `suppression-uncited` | meta | error | An exemption, a severity below `error`, a tool switched off, or Ruff's `only`, without a reason that cites an existing record |
 | `suppression-unused` | meta | error | An exemption that exempts no finding |
 | `baseline` | meta | error | A baseline entry above what is measured, or a ceiling that differs from its entries' total |
 

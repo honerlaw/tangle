@@ -2,6 +2,18 @@
 
 use serde_json::Value;
 
+/// The package a specifier names: `@scope/pkg` of `@scope/pkg/sub`.
+pub fn package_name(spec: &str) -> &str {
+    let mut parts = spec.splitn(3, '/');
+    let first = parts.next().unwrap_or(spec);
+    if first.starts_with('@')
+        && let Some(second) = parts.next()
+    {
+        return &spec[..first.len() + 1 + second.len()];
+    }
+    first
+}
+
 /// Conditions tried, in order, when an `exports` target is a condition object.
 const CONDITIONS: &[&str] = &["source", "import", "module", "require", "node", "default", "types"];
 

@@ -20,6 +20,7 @@ pub mod npm;
 pub mod output;
 pub mod project;
 pub mod reason;
+mod reexports;
 pub mod workspace;
 
 pub use analyze::analyze;

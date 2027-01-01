@@ -14,6 +14,8 @@ mod package;
 mod session;
 mod tool_config;
 mod tsconfig;
+mod variants;
+mod view;
 
 use anyhow::Result;
 use extract::Dialect;
@@ -25,6 +27,7 @@ use tangle_core::{
     Conventions, FileFacts, Import, ImportSpec, Language, LanguageSession, LocalId, ModuleDecl, Outside, Project,
     Resolution,
 };
+use view::View;
 
 pub struct TypeScriptLanguage;
 
@@ -79,14 +82,11 @@ impl LanguageSession for TsSession {
                     out.extend(self.pattern_entries(dir, prefix, suffix));
                     continue;
                 }
-                let rel = normalize(&dir.join(target));
-                if let Resolution::Internal { module, .. } = self.classify(&rel, "./entry", None) {
-                    out.push(module);
-                } else if let Ok(r) = self.resolver.resolve(self.root.join(dir), &format!("./{target}"))
-                    && let Resolution::Internal { module, .. } = self.classify(r.path(), "./entry", None)
-                {
-                    out.push(module);
-                }
+                let view = self.package_view(dir);
+                let found = self.widen(view, None, self.package_target(view, dir, target), || {
+                    self.package_target(self.base(), dir, target)
+                });
+                out.extend(found.modules());
             }
         }
         used.entries.append(&mut out);
@@ -97,31 +97,51 @@ impl LanguageSession for TsSession {
         let ImportSpec::Specifier { specifier, names } = &import.spec else {
             return Resolution::Ignore;
         };
-        let symbol = names.first().cloned();
         // Bundler query suffixes (`./icon.svg?raw`) are not part of the path.
         let spec = specifier.split('?').next().unwrap_or(specifier);
-        match self.resolve_from(from, spec) {
-            Ok(r) => self.classify(r.path(), spec, symbol),
+        let find = |view: &View| self.find(view, from, spec, names.first().cloned());
+        let view = self.view(from);
+        self.widen(view, Some(from), find(view), || find(self.base()))
+    }
+}
+
+impl TsSession {
+    /// The one file `spec`, imported by `from`, resolves to first.
+    fn find(&self, view: &View, from: LocalId, spec: &str, symbol: Option<String>) -> Resolution {
+        match self.resolve_from(view, from, spec) {
+            Ok(r) => self.classify(view, r.path(), spec, symbol),
             Err(ResolveError::Builtin { .. }) => Resolution::External(spec.trim_start_matches("node:").to_string()),
             Err(_) if is_bare(spec) => match self.framework_alias(&self.modules[from].path, spec) {
                 Some(module) => Resolution::Internal { module, symbol },
-                None => self.workspace_resolve(spec, symbol),
+                None => self.workspace_resolve(view, spec, symbol),
             },
             // A build-output path that is absent from a checkout (`../dist/x.js`) still names a source file.
             Err(_) => {
                 let dir = self.modules[from].path.parent().unwrap_or(Path::new(""));
-                match self.source_for(&normalize(&dir.join(spec))) {
+                match self.source_for(view, &normalize(&dir.join(spec))) {
                     Some(id) => Resolution::Internal { module: id, symbol },
                     None => Resolution::Unresolved(format!("cannot resolve `{spec}`")),
                 }
             }
         }
     }
+
+    /// The file `target`, named by the `package.json` in `dir`, resolves to first.
+    fn package_target(&self, view: &View, dir: &Path, target: &str) -> Resolution {
+        let listed = self.classify(view, &normalize(&dir.join(target)), "./entry", None);
+        if matches!(listed, Resolution::Internal { .. }) {
+            return listed;
+        }
+        match view.resolver.resolve(self.root.join(dir), &format!("./{target}")) {
+            Ok(r) => self.classify(view, r.path(), "./entry", None),
+            Err(_) => listed,
+        }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::session::package_name;
+    use super::package::package_name;
 
     #[test]
     fn package_names() {

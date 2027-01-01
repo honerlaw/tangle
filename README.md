@@ -427,7 +427,8 @@ entries = ["tools/lint-fixtures/**", "evals/*.ts"]
   package (a `Cargo.toml` with `[package]`, not a virtual workspace) that is in no `mod` tree,
   is not the build script, matches no `tests` glob and is named by no `include!`. A barrel an import is seen through is reached, a
   Python package's `__init__.py` is reached with any module inside it, and a React Native
-  platform variant (`x.web.tsx`, `.ios`, `.android`, `.native`) is reached with `x`.
+  platform variant (`x.web.tsx`, `.ios`, `.android`, `.native`) is reached with `x`. Every variant an
+  import reaches through the tsconfig's `moduleSuffixes` is reached too, with or without a plain `x`.
 - **`unused-export`**: an export of a reached, non-entry module that no other module
   imports. It follows re-exports, aliases (`export { a as b } from`) and namespace imports;
   `import * as ns`, `require` or `import()` uses every export; `import './x'` uses none;
@@ -437,7 +438,7 @@ entries = ["tools/lint-fixtures/**", "evals/*.ts"]
   function, class or variable uses the exported types its signature names (parameters,
   return type, members, initializer; not its body), as knip does; a type alias or interface
   does not pass its own uses on. A platform variant's export is used when `x`'s
-  same-named export is.
+  same-named export is, or when an import reaches it through `moduleSuffixes`.
 - **`unused-dependency`**: a declared dependency (any of `dependencies`, `devDependencies`,
   `optionalDependencies`, `peerDependencies`) of a package that:
   - no reached module of the package imports (`.tsx`/`.jsx` import the JSX runtime:
@@ -1149,6 +1150,16 @@ When two `package.json` files share a name, the first in path order wins.
   break resolution: tangle applies that tsconfig's own `paths`/`baseUrl` and
   resolves everything else without it, so the graph is the same before and after
   install.
+- Under a tsconfig with `moduleSuffixes` (React Native's
+  `[".ios", ".android", ".native", ""]`), one import reaches every platform's file:
+  `./x`, `./x.ts` and `./x.js` each reach `x.ios.ts`, `x.android.ts` and `x.ts`,
+  whichever exist, directly or through a barrel. `./x.ios` reaches only that file, and
+  `x.ios.ts` importing `./x` finds itself. Otherwise the importer's platform does not
+  matter (`a.ios.ts` importing `./b` also reaches `b.android.ts`), so a cycle or a
+  banned import can be reported that no single platform has. The list comes from the
+  nearest `tsconfig.json`, or one it `extends` by a relative path or through a
+  workspace package; one that only a base from npm sets is not read. What files outside
+  the graph name (`.html`, `.vue`, tool configs, Dockerfiles, …) resolves without it.
 - Assets (`./theme.css`, `@/logo.png`) are ignored; packages outside the
   workspace and Node built-ins are external.
 - Not handled: `export import X = require(...)`, and re-exporting a value

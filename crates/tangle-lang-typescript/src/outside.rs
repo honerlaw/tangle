@@ -3,7 +3,8 @@
 //! (`.html`, `.vue`, `.svelte`, `.astro`, `.mdx`).
 
 use crate::lookup::{Near, names_module};
-use crate::session::{TsSession, is_bare, package_name};
+use crate::package::package_name;
+use crate::session::{TsSession, is_bare};
 use crate::tool_config::literals;
 use regex::Regex;
 use std::collections::BTreeSet;
@@ -139,9 +140,8 @@ fn imports(session: &TsSession, near: &Near, file: &Path, text: &str, out: &mut 
             continue;
         }
         match session.resolve_outside(near, file, spec) {
-            Resolution::Internal { module, .. } => out.entries.push(module),
             Resolution::External(package) => out.packages.push((file.to_path_buf(), package)),
-            Resolution::Unresolved(_) | Resolution::Ignore => {}
+            found => out.entries.extend(found.modules()),
         }
     }
 }

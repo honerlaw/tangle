@@ -49,7 +49,7 @@ impl Near {
 impl TsSession {
     /// The module at exactly `path` from `dir`, build output mapped to its source: no disk access.
     fn listed(&self, dir: &Path, path: &str) -> Option<LocalId> {
-        match self.classify(&normalize(&dir.join(path)), "./entry", None) {
+        match self.classify(self.base(), &normalize(&dir.join(path)), "./entry", None) {
             Resolution::Internal { module, .. } => Some(module),
             _ => None,
         }
@@ -64,8 +64,12 @@ impl TsSession {
         let rel = normalize(&dir.join(path));
         let name = rel.file_name()?.to_str()?;
         let parent = rel.parent().unwrap_or(Path::new(""));
-        let r = self.plain.resolve(self.root.join(parent), &format!("./{name}")).ok()?;
-        match self.classify(r.path(), "./entry", None) {
+        let r = self
+            .base()
+            .plain
+            .resolve(self.root.join(parent), &format!("./{name}"))
+            .ok()?;
+        match self.classify(self.base(), r.path(), "./entry", None) {
             Resolution::Internal { module, .. } => Some(module),
             _ => None,
         }
@@ -86,20 +90,20 @@ impl TsSession {
 
     /// Resolve `spec` as an import written in `file`, which is not a module.
     pub fn resolve_outside(&self, near: &Near, file: &Path, spec: &str) -> Resolution {
-        if let Ok(r) = self.resolve_file(&self.root.join(file), spec) {
-            return self.classify(r.path(), spec, None);
+        if let Ok(r) = self.base().resolve_file(&self.root.join(file), spec) {
+            return self.classify(self.base(), r.path(), spec, None);
         }
         let dir = file.parent().unwrap_or(Path::new(""));
         let owner = dir.ancestors().find(|d| self.manifests.contains_key(*d));
         let neighbour = near.beside.get(dir).or_else(|| near.below.get(owner?)).copied();
-        if let Some(r) = neighbour.and_then(|n| self.resolve_from(n, spec).ok()) {
-            return self.classify(r.path(), spec, None);
+        if let Some(r) = neighbour.and_then(|n| self.resolve_from(self.base(), n, spec).ok()) {
+            return self.classify(self.base(), r.path(), spec, None);
         }
         if let Some(module) = self.framework_alias(file, spec) {
             return Resolution::Internal { module, symbol: None };
         }
         if is_bare(spec) {
-            return self.workspace_resolve(spec, None);
+            return self.workspace_resolve(self.base(), spec, None);
         }
         Resolution::Ignore
     }

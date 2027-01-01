@@ -1,6 +1,7 @@
 //! The `tsconfig.json` compiler options that decide whether TypeScript elides imports.
 
-use std::collections::HashMap;
+use crate::package::package_name;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use tangle_core::Project;
@@ -120,19 +121,32 @@ struct Loaded {
     /// `outDir` / `rootDir`, relative to the project root.
     out_dir: Option<PathBuf>,
     root_dir: Option<PathBuf>,
+    /// `moduleSuffixes` (`.ios`, `.android`, the empty one), in order.
+    suffixes: Option<Arc<Vec<String>>>,
+}
+
+/// The `moduleSuffixes` these compiler options set.
+fn suffixes(opts: &serde_json::Value) -> Option<Arc<Vec<String>>> {
+    let list = opts.get("moduleSuffixes")?.as_array()?;
+    Some(Arc::new(
+        list.iter().filter_map(|s| s.as_str().map(str::to_string)).collect(),
+    ))
 }
 
 /// Resolves the elision options for each directory from its nearest `tsconfig.json`.
 pub struct Tsconfigs<'p> {
     project: &'p Project,
+    /// Workspace package name → its directory.
+    workspace: &'p BTreeMap<String, PathBuf>,
     by_file: HashMap<PathBuf, Loaded>,
     by_dir: HashMap<PathBuf, Loaded>,
 }
 
 impl<'p> Tsconfigs<'p> {
-    pub fn new(project: &'p Project) -> Self {
+    pub fn new(project: &'p Project, workspace: &'p BTreeMap<String, PathBuf>) -> Self {
         Tsconfigs {
             project,
+            workspace,
             by_file: HashMap::new(),
             by_dir: HashMap::new(),
         }
@@ -146,6 +160,21 @@ impl<'p> Tsconfigs<'p> {
     /// The `paths` that apply to a source file in `dir`, if its tsconfig declares any.
     pub fn paths_for_dir(&mut self, dir: &Path) -> Option<Arc<Paths>> {
         self.nearest(dir).paths
+    }
+
+    /// The `moduleSuffixes` that apply to a source file in `dir`, if its tsconfig sets any.
+    pub fn suffixes_for_dir(&mut self, dir: &Path) -> Option<Arc<Vec<String>>> {
+        self.nearest(dir).suffixes
+    }
+
+    /// A base named through a workspace package (`@acme/tsconfig/native.json`), by its path in
+    /// that package.
+    fn workspace_base(&self, base: &str) -> Option<PathBuf> {
+        let name = package_name(base);
+        let dir = self.workspace.get(name)?;
+        let file = base[name.len()..].trim_start_matches('/');
+        let file = if file.is_empty() { "tsconfig.json" } else { file };
+        Some(normalize(&dir.join(file)))
     }
 
     fn nearest(&mut self, dir: &Path) -> Loaded {
@@ -199,6 +228,42 @@ impl<'p> Tsconfigs<'p> {
         out
     }
 
+    /// The options of the bases `json`, a tsconfig in `dir`, extends.
+    fn inherited(&mut self, json: &serde_json::Value, dir: &Path, depth: usize) -> Loaded {
+        let mut loaded = Loaded::default();
+        let extends: Vec<String> = match json.get("extends") {
+            Some(serde_json::Value::String(s)) => vec![s.clone()],
+            Some(serde_json::Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+            _ => Vec::new(),
+        };
+        for base in extends {
+            // Only bases in the project can be read; package bases (`@tsconfig/node20`)
+            // rarely set these options.
+            let relative = base.starts_with('.');
+            let path = if relative {
+                Some(normalize(&dir.join(&base)))
+            } else {
+                self.workspace_base(&base)
+            };
+            let Some(mut path) = path else { continue };
+            if path.extension().is_none_or(|e| e != "json") {
+                path.as_mut_os_string().push(".json");
+            }
+            if !self.project.contains(&path) {
+                continue;
+            }
+            let inherited = self.load(&path, depth + 1);
+            // A later base that does not set the suffixes keeps an earlier one's.
+            let suffixes = inherited.suffixes.clone().or(loaded.suffixes.take());
+            // A workspace package's base is read for its suffixes alone.
+            if relative {
+                loaded = inherited;
+            }
+            loaded.suffixes = suffixes;
+        }
+        loaded
+    }
+
     fn load(&mut self, config: &Path, depth: usize) -> Loaded {
         if let Some(l) = self.by_file.get(config) {
             return l.clone();
@@ -211,28 +276,11 @@ impl<'p> Tsconfigs<'p> {
             .unwrap_or_default();
         let dir = config.parent().unwrap_or(Path::new("")).to_path_buf();
         // Inherited first, then this file's own options override.
-        let mut loaded = Loaded::default();
-        if depth < 8 {
-            let extends: Vec<String> = match json.get("extends") {
-                Some(serde_json::Value::String(s)) => vec![s.clone()],
-                Some(serde_json::Value::Array(a)) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
-                _ => Vec::new(),
-            };
-            for base in extends {
-                // Only project-relative bases can be read; package bases (`@tsconfig/node20`)
-                // rarely set these options.
-                if !base.starts_with('.') {
-                    continue;
-                }
-                let mut path = normalize(&dir.join(&base));
-                if path.extension().is_none_or(|e| e != "json") {
-                    path.set_extension("json");
-                }
-                if self.project.contains(&path) {
-                    loaded = self.load(&path, depth + 1);
-                }
-            }
-        }
+        let mut loaded = if depth < 8 {
+            self.inherited(&json, &dir, depth)
+        } else {
+            Loaded::default()
+        };
         if let Some(opts) = json.get("compilerOptions") {
             let flag = |name: &str| opts.get(name).and_then(|v| v.as_bool());
             if let Some(v) = flag("verbatimModuleSyntax").or(flag("preserveValueImports")) {
@@ -244,6 +292,7 @@ impl<'p> Tsconfigs<'p> {
             if let Some(v) = flag("emitDecoratorMetadata") {
                 loaded.elision.decorator_metadata = v;
             }
+            loaded.suffixes = suffixes(opts).or(loaded.suffixes);
             // Paths are relative to the config that declares them.
             let path = |name: &str| opts.get(name).and_then(|v| v.as_str()).map(|p| normalize(&dir.join(p)));
             if let Some(p) = path("outDir") {

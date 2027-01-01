@@ -121,12 +121,30 @@ pub struct FileFacts {
 pub enum Resolution {
     /// A project module, optionally narrowed to a symbol it exports.
     Internal { module: LocalId, symbol: Option<String> },
+    /// Several project modules that stand in for one, each on its own platform (`x.ios.ts` and
+    /// `x.android.ts` for `./x`): the import reaches all of them.
+    Variants {
+        modules: Vec<LocalId>,
+        symbol: Option<String>,
+    },
     /// A dependency outside the project (`std`, `react`, `requests`).
     External(String),
     /// Could not be resolved; the string explains why.
     Unresolved(String),
     /// Not an import of a module at all (e.g. a path naming a local item).
     Ignore,
+}
+
+impl Resolution {
+    /// The project modules the import reaches.
+    #[must_use]
+    pub fn modules(&self) -> &[LocalId] {
+        match self {
+            Resolution::Internal { module, .. } => std::slice::from_ref(module),
+            Resolution::Variants { modules, .. } => modules,
+            Resolution::External(_) | Resolution::Unresolved(_) | Resolution::Ignore => &[],
+        }
+    }
 }
 
 /// What files outside the import graph use (see [`LanguageSession::entries`]).

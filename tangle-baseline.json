@@ -187,12 +187,6 @@
     },
     {
       "rule": "clippy/assigning_clones",
-      "key": "22a2b9900960ef5d8b6e674c09d57d5b",
-      "file": "crates/tangle-core/src/analyze.rs",
-      "message": "assigning the result of `Clone::clone()` may be inefficient"
-    },
-    {
-      "rule": "clippy/assigning_clones",
       "key": "224357dc5320d930ef68caedd3f330cb",
       "file": "crates/tangle-core/src/baseline.rs",
       "message": "assigning the result of `Clone::clone()` may be inefficient"
@@ -1329,7 +1323,6 @@
     {
       "rule": "clippy/redundant_closure_for_method_calls",
       "key": "4418dbff5b474cbb0b4734f963d67869",
-      "count": 2,
       "file": "crates/tangle-lang-typescript/src/session.rs",
       "message": "redundant closure"
     },
@@ -1691,9 +1684,9 @@
     {
       "rule": "cognitive-complexity",
       "key": "5028a03867a22c1fee48585b6f13f300",
-      "metric": 31.0,
+      "metric": 19.0,
       "file": "crates/tangle-lang-typescript/src/tsconfig.rs",
-      "message": "`Tsconfigs::load` has cognitive complexity 31 (max 15): split it or flatten its branches"
+      "message": "`Tsconfigs::load` has cognitive complexity 19 (max 15): split it or flatten its branches"
     },
     {
       "rule": "cognitive-complexity",

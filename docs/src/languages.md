@@ -44,10 +44,36 @@ Every `.ts`, `.tsx`, `.mts`, `.cts`, `.js`, `.jsx`, `.mjs` and `.cjs` file outsi
 
 Imports are resolved with [`oxc_resolver`](https://github.com/oxc-project/oxc-resolver) using:
 
-- each file's nearest `tsconfig.json` (`paths`, `baseUrl`, `extends`, project references);
+- each file's nearest `tsconfig.json` (`paths`, `baseUrl`, `extends`, project references,
+  `moduleSuffixes`);
 - `package.json` `exports` and `main`;
 - index files and extension aliases (`./a.js` resolves to `a.ts`; a JavaScript file wins over
   a sibling `.d.ts`).
+
+### Platform files
+
+Under a tsconfig with `moduleSuffixes`, as React Native projects set it, one import reaches
+every platform's file:
+
+```json
+{ "compilerOptions": { "moduleSuffixes": [".ios", ".android", ".native", ""] } }
+```
+
+- `./x`, `./x.ts` and `./x.js` each reach `x.ios.ts`, `x.android.ts` and `x.ts`, whichever of
+  them exist, and so does an import through a barrel. Each one's own imports are in the graph.
+- `./x.ios` names one file and reaches only that one. `x.ios.ts` importing `./x` finds itself,
+  so it gets no edge to the other variants.
+- Otherwise the importer's platform does not matter: `a.ios.ts` importing `./b` also reaches
+  `b.android.ts`. A cycle or a banned import can therefore be reported that no single platform
+  has.
+- The list comes from the nearest `tsconfig.json`, or from one it `extends` by a relative path
+  or through a workspace package (`@acme/tsconfig/native.json`, by its path in that package).
+  A list that only a base installed from npm sets is not read: repeat it in your own
+  `tsconfig.json`.
+- What files outside the graph name (`.html`, `.vue`, `.svelte`, `.astro` and `.mdx` files,
+  tool configs, stylesheets, Dockerfiles, scripts) resolves without the suffixes.
+
+### Resolution without an install or a build
 
 The graph does not depend on whether the repository has been built, and depends on what is
 installed in one known case, an inherited tsconfig:
@@ -64,7 +90,7 @@ installed in one known case, an inherited tsconfig:
   it.
 - When two `package.json` files share a name, the first in path order wins.
 
-Edge kinds:
+### Edge kinds
 
 - `import type`, `export type`, inline `type` specifiers and `typeof import()` are
   **type-only**. So is an untagged import in a TypeScript file whose names are only ever used

@@ -1,7 +1,8 @@
 //! What a tool config names in its text: entry modules, and packages (a preset, a plugin).
 
 use crate::lookup::{Near, names_module};
-use crate::session::{TsSession, is_bare, package_name};
+use crate::package::package_name;
+use crate::session::{TsSession, is_bare};
 use regex::Regex;
 use std::collections::BTreeSet;
 use std::path::Path;

@@ -6,25 +6,10 @@ use crate::model::{
     Diagnostic, Edge, EdgeKind, ExportBinding, ExternalImport, Graph, Module, ModuleId, Site, WHOLE_MODULE,
 };
 use crate::project::Project;
+use crate::reexports::{Exports, Followed, Reached, follow};
 use anyhow::Result;
 use rayon::prelude::*;
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-
-/// Names a module makes available to its importers.
-#[derive(Default)]
-struct Exports<'a> {
-    defined: Option<&'a BTreeSet<String>>,
-    /// Re-exported name -> (target module, symbol in the target).
-    named: HashMap<String, (ModuleId, Option<String>)>,
-    /// Glob re-export targets.
-    globs: Vec<ModuleId>,
-}
-
-impl Exports<'_> {
-    fn defines(&self, symbol: &str) -> bool {
-        self.defined.is_some_and(|d| d.contains(symbol))
-    }
-}
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 /// (from, to, kind) identity of a merged edge.
 type EdgeKey = (ModuleId, ModuleId, EdgeKind);
@@ -135,7 +120,7 @@ fn mark_loaded(graph: &mut Graph, sessions: &Sessions, offsets: &[usize], facts:
                 continue;
             }
             for path in &facts[offset + local].loads {
-                if let Resolution::Internal { module, .. } = session.resolve(local, &Import::loading(path)) {
+                for module in session.resolve(local, &Import::loading(path)).modules() {
                     graph.modules[offset + module].entry = true;
                 }
             }
@@ -213,8 +198,25 @@ fn resolve_session<'a>(
             };
             match resolution {
                 Resolution::Internal { module, symbol } => {
-                    let r = internal(&mut exports[from], from, offset + module, symbol, imp, site);
-                    resolved.push(r);
+                    resolved.extend(internal(
+                        &mut exports[from],
+                        from,
+                        &[offset + module],
+                        symbol.as_ref(),
+                        imp,
+                        &site,
+                    ));
+                }
+                Resolution::Variants { modules, symbol } => {
+                    let targets: Vec<ModuleId> = modules.iter().map(|m| offset + m).collect();
+                    resolved.extend(internal(
+                        &mut exports[from],
+                        from,
+                        &targets,
+                        symbol.as_ref(),
+                        imp,
+                        &site,
+                    ));
                 }
                 Resolution::External(name) => external(graph, from, imp, site, name),
                 Resolution::Unresolved(reason) if imp.report_unresolved => unresolved(graph, from, imp, site, reason),
@@ -224,36 +226,41 @@ fn resolve_session<'a>(
     }
 }
 
+/// Record an import of `targets`, which are one module or the platform variants of one.
 fn internal(
     exports: &mut Exports<'_>,
     from: ModuleId,
-    target: ModuleId,
-    symbol: Option<String>,
+    targets: &[ModuleId],
+    symbol: Option<&String>,
     imp: &Import,
-    site: Site,
-) -> Resolved {
+    site: &Site,
+) -> Vec<Resolved> {
     let alias = match &imp.binding {
         Some(Binding::Name(name)) => {
-            exports.named.insert(name.clone(), (target, symbol.clone()));
+            let bound = targets.iter().map(|t| (*t, symbol.cloned())).collect();
+            exports.named.insert(name.clone(), bound);
             Some(name.clone())
         }
         Some(Binding::Glob) => {
-            exports.globs.push(target);
+            exports.globs.push(targets.to_vec());
             None
         }
         None => None,
     };
-    Resolved {
-        from,
-        target,
-        symbol,
-        kind: imp.kind,
-        site,
-        names: imported_names(imp),
-        reexport: imp.reexport,
-        alias,
-        side_effect: imp.side_effect,
-    }
+    targets
+        .iter()
+        .map(|target| Resolved {
+            from,
+            target: *target,
+            symbol: symbol.cloned(),
+            kind: imp.kind,
+            site: site.clone(),
+            names: imported_names(imp),
+            reexport: imp.reexport,
+            alias: alias.clone(),
+            side_effect: imp.side_effect,
+        })
+        .collect()
 }
 
 fn external(graph: &mut Graph, from: ModuleId, imp: &Import, site: Site, name: String) {
@@ -286,31 +293,46 @@ fn unresolved(graph: &mut Graph, from: ModuleId, imp: &Import, site: Site, reaso
 /// What each module passes on, for an entry's re-exports: they are its public API.
 type Passed = BTreeMap<ModuleId, Vec<(Option<String>, Reached)>>;
 
+/// Note the exports `r` takes where it lands, or passes on when it is a re-export.
+fn take_names(exports: &[Exports<'_>], r: &Resolved, found: &Followed, reached: &mut Reached, passed: &mut Passed) {
+    if !r.reexport {
+        for (to, symbol) in &found.ends {
+            reached.mark(exports, *to, symbol.clone(), false);
+        }
+        return;
+    }
+    let mut p = Reached::default();
+    for (to, symbol) in &found.ends {
+        // `export * from` (no name, no alias) passes on everything but `default`.
+        let star = symbol.is_none() && r.alias.is_none();
+        p.mark(exports, *to, symbol.clone(), star);
+    }
+    passed.entry(r.from).or_default().push((r.alias.clone(), p));
+}
+
 /// Follow re-exports and merge edges; note which exports an import reaches.
 fn merge_edges(graph: &mut Graph, exports: &[Exports<'_>], resolved: Vec<Resolved>) -> (Reached, Passed) {
     let mut reached = Reached::default();
     let mut passed: Passed = BTreeMap::new();
     let mut merged: BTreeMap<EdgeKey, MergedEdge> = BTreeMap::new();
     for r in resolved {
-        let (to, via, symbol) = follow(exports, r.target, r.symbol);
-        if r.side_effect || is_record(&graph.modules[r.from].path) {
-            // Loads the module (the edge stays) but takes none of its names; nor does a work record.
-        } else if r.reexport {
-            // `export * from` (no name, no alias) passes on everything but `default`.
-            let star = symbol.is_none() && r.alias.is_none();
-            let mut p = Reached::default();
-            p.mark(exports, to, symbol, star);
-            passed.entry(r.from).or_default().push((r.alias, p));
-        } else {
-            reached.mark(exports, to, symbol, false);
+        let found = follow(exports, r.target, r.symbol.clone());
+        // A side-effect import loads the module (the edge stays) but takes none of its names; nor
+        // does a work record.
+        if !r.side_effect && !is_record(&graph.modules[r.from].path) {
+            take_names(exports, &r, &found, &mut reached, &mut passed);
         }
-        if to == r.from {
-            continue;
+        for (to, _) in found.ends {
+            if to == r.from {
+                continue;
+            }
+            let entry = merged.entry((r.from, to, r.kind)).or_default();
+            entry.0.insert(r.site.clone());
+            entry
+                .1
+                .extend(found.via.iter().copied().filter(|v| *v != r.from && *v != to));
+            entry.2.extend(r.names.iter().cloned());
         }
-        let entry = merged.entry((r.from, to, r.kind)).or_default();
-        entry.0.insert(r.site);
-        entry.1.extend(via.into_iter().filter(|v| *v != r.from && *v != to));
-        entry.2.extend(r.names);
     }
     graph.edges = merged
         .into_iter()
@@ -384,109 +406,4 @@ fn bind_reexports(graph: &mut Graph, facts: &[FileFacts], passed: Passed) {
         pairs.dedup();
         graph.modules[module].reexports = pairs;
     }
-}
-
-/// The exports imports reach: by name, or every export of a module taken whole.
-#[derive(Default)]
-struct Reached {
-    names: HashSet<(ModuleId, String)>,
-    whole: HashSet<ModuleId>,
-    /// Taken whole through `export *`, which never passes `default` on.
-    star: HashSet<ModuleId>,
-}
-
-impl Reached {
-    /// An import landed on `module` (after re-exports) naming `symbol`, or the whole module.
-    /// `star`: the whole module is taken through `export *`, so without its `default`.
-    fn mark(&mut self, exports: &[Exports<'_>], module: ModuleId, symbol: Option<String>, star: bool) {
-        let mut todo = vec![(module, symbol, star)];
-        while let Some((m, sym, star)) = todo.pop() {
-            if let Some(s) = sym {
-                self.names.insert((m, s));
-                continue;
-            }
-            // A whole module (`import * as ns`, `require`, `import()`) takes every name it
-            // offers, including the ones it only passes on.
-            let new = if star {
-                !self.whole.contains(&m) && self.star.insert(m)
-            } else {
-                self.whole.insert(m)
-            };
-            if !new {
-                continue;
-            }
-            let ex = &exports[m];
-            for (name, (target, target_sym)) in &ex.named {
-                if star && name == "default" {
-                    continue;
-                }
-                let (to, _, s) = follow(exports, *target, target_sym.clone());
-                todo.push((to, s, false));
-            }
-            todo.extend(ex.globs.iter().map(|g| (*g, None, true)));
-        }
-    }
-
-    /// Whether the export `name` of `module` is taken.
-    fn takes(&self, module: ModuleId, name: &str) -> bool {
-        self.whole.contains(&module)
-            || (name != "default" && self.star.contains(&module))
-            || self.names.contains(&(module, name.to_string()))
-    }
-}
-
-/// Follow re-exports from `module` until reaching the module that defines `symbol`: that module,
-/// the modules seen through, and the symbol's name there (`None` for the whole module).
-fn follow(
-    exports: &[Exports<'_>],
-    module: ModuleId,
-    symbol: Option<String>,
-) -> (ModuleId, Vec<ModuleId>, Option<String>) {
-    let mut cur = module;
-    let mut sym = symbol;
-    let mut via = Vec::new();
-    let mut seen = HashSet::new();
-    while let Some(s) = sym.clone() {
-        if !seen.insert((cur, s.clone())) {
-            break;
-        }
-        let ex = &exports[cur];
-        if ex.defines(&s) {
-            break;
-        }
-        if let Some((target, target_sym)) = ex.named.get(&s) {
-            via.push(cur);
-            cur = *target;
-            sym = target_sym.clone();
-            continue;
-        }
-        // `export *` / glob re-exports never carry a module's default export.
-        if s == "default" {
-            break;
-        }
-        let mut visited = HashSet::new();
-        if let Some(target) = ex
-            .globs
-            .iter()
-            .copied()
-            .find(|g| provides(exports, *g, &s, &mut visited))
-        {
-            via.push(cur);
-            cur = target;
-            continue;
-        }
-        break;
-    }
-    (cur, via, sym)
-}
-
-/// Whether `module` makes `symbol` available, directly or through glob re-exports.
-fn provides(exports: &[Exports<'_>], module: ModuleId, symbol: &str, visited: &mut HashSet<ModuleId>) -> bool {
-    if !visited.insert(module) {
-        return false;
-    }
-    let ex = &exports[module];
-    ex.defines(symbol)
-        || ex.named.contains_key(symbol)
-        || ex.globs.iter().any(|g| provides(exports, *g, symbol, visited))
 }

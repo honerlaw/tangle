@@ -1,14 +1,14 @@
 # Proposal: pnpm-two-document-lockfile
 
 **Date**: 2026-12-31
-**Status**: Draft
+**Status**: Shipped (2026-12-31)
 **Closes**: #27
 
 ## Goal
 tangle reads the project's dependencies from a `pnpm-lock.yaml` that holds two YAML documents, as pnpm 12 writes it when `package.json` has a `packageManager` field.
 
 ## Why
-The first document locks pnpm itself and the second is the project's lockfile. tangle reads only the first, so:
+The first document locks pnpm itself and the second is the project's lockfile. tangle read only the first, so:
 - `tsc` and ESLint end the run with "pnpm-lock.yaml does not lock typescript" although it is locked (#27);
 - `npm_lock_version` silently finds no locked Biome version, so `tangle sync` does not report a mismatch;
 - the `unused-dependency` rule has its own reader (`Lock::pnpm` in `crates/tangle-rules/src/unused.rs`) with the same defect, which the issue does not mention: peers are unknown, so a dependency used only as a peer is reported.

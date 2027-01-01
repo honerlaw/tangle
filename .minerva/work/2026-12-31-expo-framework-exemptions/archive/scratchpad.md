@@ -30,6 +30,10 @@
 - Spec fidelity: all three Approach items implemented as revised; routed-file carve-out, nearest-manifest scope and write operators as folded. Absorbed import fix in scope (outlet 0). Criterion 6 wording off by one constant (low).
 - Knowledge compliance: useLiteralKeys invariant (run and synced configs alike) kept for noDefaultExport, with the documented EXPO_PUBLIC editor gap; 2026-12-25 unused-code entry's "each row needs a used file and an unused one beside it" kept (EXAMPLES rows are pairs, two added); 2026-12-26 "check a reimplementation against the tool itself" kept (real-Biome test over every row; it caught the config-relative includes).
 
+## Decisions 2027-01-01
+- [solo] review triage (three passes): every finding low, FIX or IGNORE by the absorbable-defect rule; no load-bearing finding after the replan (solo: triage default, all findings small and local)
+- [solo] promote partition: PROMOTE — decision "a rule a framework requires off gives way only where it loads" and reference "how Biome reads override globs"; MERGE — replan, absorbed fixes and criterion amendments into `## Approach`; DISCARD — fixture lessons, the `tangle format` with no paths episode, test-flake noise; TODO — manifest-sections duplication has no failure scenario (deferral bar condition 1), discarded (solo: no entry has two defensible buckets)
+
 ## Work notes 2027-01-01 (replan)
 - The override logic moved to `crates/tangle-external/src/dictated.rs` (`Dictated { overrides }`, `load`, `anchored`, `matcher`, `is_script`); `biome.rs` was near the file-length limit. `EXTENSIONS` now lives there (re-exported from `biome`) to keep the import graph acyclic.
 - Each package with framework files gets its own override with `!<nested package>/**`; the tool-config override comes first. Mutation-checked: dropping the negation fails both `dictated::tests::a_package_inside_another_packages_framework_directory_is_judged_by_its_own` and the real-Biome `a_default_export_passes_only_where_a_framework_or_tool_loads_it`; counting non-script files fails the import test.
@@ -44,3 +48,7 @@ Code review (local-diff mode, fresh-context subagent) of the replan commit:
 - IGNORE — one failed run of the import test, then 7 passes: the Verifier ran the same fixed-directory test concurrently in the same target dir; not reproducible alone.
 - Absorbed fix: the EXPO_PUBLIC write check read only the finding's line, so `process.env.EXPO_PUBLIC_A` followed by `= "1"` on the next line was dropped as a read (Verifier second pass, reproduced). `inlined` now gets the text from the finding's line to the end of the file; the column and the preceding text stay on that line.
 - Verifier second pass: accept (all 12 criteria, both earlier defects re-tested fixed with its own fixtures).
+Code review of 4948fb5 (local-diff mode):
+- FIX (low) — a `++`/`--` after a line break was read as a write (JS has no postfix across a line break); now skipped.
+- FIX (low) — `delete`, prefix `++` or `.` on an earlier line was missed; `inlined_in` reads the text before the read across lines.
+- FIX (low) — `keep`'s line offset had no unit test past line 1; added CRLF, line 2/3 and no-trailing-newline cases.

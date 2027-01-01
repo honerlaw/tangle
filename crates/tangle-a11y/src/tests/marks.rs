@@ -1,0 +1,128 @@
+//! Descriptions, decorative and hiding marks, and what enclosing elements do.
+
+use super::{one, rn};
+use crate::judge::Check;
+
+#[test]
+fn a_bare_image_and_an_icon_only_button() {
+    assert_eq!(rn("<Image source={x} />"), one(Check::ImageDescription, "Image"));
+    let icon = "<Pressable role=\"button\" onPress={f}><Image source={x} /></Pressable>";
+    assert_eq!(rn(icon), one(Check::ImageDescription, "Image"));
+    let wrapped = "<Pressable role=\"button\"><View><Image source={x} /></View></Pressable>";
+    assert_eq!(rn(wrapped), one(Check::ImageDescription, "Image"));
+    // Named by its text, by its label, or by what it holds besides.
+    assert_eq!(
+        rn("<Pressable role=\"button\"><Image source={x} /><Text>Save</Text></Pressable>"),
+        []
+    );
+    assert_eq!(
+        rn("<Pressable accessibilityLabel=\"Close\"><Image source={x} /></Pressable>"),
+        []
+    );
+    assert_eq!(
+        rn("<Pressable role=\"button\"><Image source={x} />{label}</Pressable>"),
+        []
+    );
+    assert_eq!(rn("<View accessible><Image source={x} /><Text>Save</Text></View>"), []);
+}
+
+#[test]
+fn descriptions_and_decorative_marks() {
+    for attrs in [
+        "alt=\"A cat\"",
+        "accessibilityLabel=\"A cat\"",
+        "aria-label={t('cat')}",
+        "aria-labelledby=\"cap\"",
+        "accessibilityLabelledBy=\"cap\"",
+        "accessible={false}",
+        "aria-hidden",
+        "aria-hidden={true}",
+        "accessibilityElementsHidden",
+        "importantForAccessibility=\"no\"",
+        "importantForAccessibility=\"no-hide-descendants\"",
+        "role=\"presentation\"",
+        "role=\"none\"",
+        "accessibilityRole=\"none\"",
+        "accessible={decorative}",
+    ] {
+        assert_eq!(rn(&format!("<Image source={{x}} {attrs} />")), [], "{attrs}");
+    }
+    for attrs in [
+        "alt=\"\"",
+        "accessibilityLabel=\"\"",
+        "aria-hidden={false}",
+        "accessibilityElementsHidden={false}",
+    ] {
+        assert_eq!(
+            rn(&format!("<Image source={{x}} {attrs} />")),
+            one(Check::ImageDescription, "Image"),
+            "{attrs}"
+        );
+    }
+}
+
+#[test]
+fn hiding_and_unreadable_ancestors() {
+    for wrapper in [
+        "<View aria-hidden>",
+        "<View accessibilityElementsHidden>",
+        "<View importantForAccessibility=\"no-hide-descendants\">",
+        "<View {...props}>",
+        "<View accessible={on}>",
+        "<View aria-hidden={hidden}>",
+    ] {
+        let jsx = format!("{wrapper}<Image source={{x}} /><TextInput /></View>");
+        assert_eq!(rn(&jsx), [], "{wrapper}");
+    }
+    let shown = "<View aria-hidden={false}><Image source={x} /></View>";
+    assert_eq!(rn(shown), one(Check::ImageDescription, "Image"));
+    // `importantForAccessibility="no"` hides the element, not what it holds.
+    let own = "<View importantForAccessibility=\"no\"><Image source={x} /></View>";
+    assert_eq!(rn(own), one(Check::ImageDescription, "Image"));
+}
+
+#[test]
+fn a_pressable_left_out_as_a_unit() {
+    assert_eq!(rn("<Pressable onPress={close} accessible={false} />"), []);
+    assert_eq!(
+        rn("<View accessibilityElementsHidden><Pressable onPress={close} /></View>"),
+        []
+    );
+    assert_eq!(rn("<Pressable onPress={close} aria-hidden />"), []);
+    // Its children are read on their own, so its image is judged as if it were absent.
+    let backdrop = "<Pressable accessible={false} onPress={close}><Image source={x} /><Text>x</Text></Pressable>";
+    assert_eq!(rn(backdrop), one(Check::ImageDescription, "Image"));
+    // A spread around it cannot name it.
+    assert_eq!(
+        rn("<View {...props}><Pressable onPress={f} /></View>"),
+        one(Check::PressableRoleOrLabel, "Pressable")
+    );
+}
+
+#[test]
+fn text_inputs() {
+    assert_eq!(
+        rn("<TextInput placeholder=\"Email\" />"),
+        one(Check::TextInputLabel, "TextInput")
+    );
+    assert_eq!(rn("<TextInput accessibilityLabel=\"Email\" />"), []);
+    assert_eq!(rn("<TextInput aria-label={label} />"), []);
+    assert_eq!(rn("<TextInput aria-hidden />"), []);
+    assert_eq!(
+        rn("<TextInput role=\"none\" />"),
+        one(Check::TextInputLabel, "TextInput")
+    );
+}
+
+#[test]
+fn spreads_and_unreadable_values() {
+    assert_eq!(rn("<Pressable {...props} />"), []);
+    assert_eq!(rn("<Image {...props} />"), []);
+    assert_eq!(rn("<TextInput {...field} />"), []);
+    assert_eq!(rn("<Pressable accessibilityLabel={label} />"), []);
+    assert_eq!(rn("<Pressable role={role} />"), []);
+    assert_eq!(
+        rn("<Pressable accessibilityLabel=\"\" />"),
+        one(Check::PressableRoleOrLabel, "Pressable")
+    );
+}

@@ -46,7 +46,7 @@ enum Command {
         /// Treat unresolved imports as findings (`unresolved-import`).
         #[arg(long)]
         strict: bool,
-        /// Run only these rule ids, tools or families (`graph`, `unused`, `shape`, `declarative`, `external`), repeatable or comma-separated.
+        /// Run only these rule ids, tools or families (`graph`, `unused`, `shape`, `a11y`, `declarative`, `external`), repeatable or comma-separated.
         #[arg(long, value_delimiter = ',')]
         only: Vec<String>,
         /// Config file (defaults to `<path>/tangle.toml` when present).
@@ -362,10 +362,11 @@ fn graph(
 /// `tangle rules`.
 fn list_rules() -> Result<()> {
     let plugins = rules(true, None, 1, &[])?;
-    let infos = plugins.iter().flat_map(|(_, r)| r.rules()).chain(META_RULES);
+    let infos: Vec<RuleInfo> = plugins.iter().flat_map(|(_, r)| r.rules()).chain(META_RULES).collect();
+    let width = infos.iter().map(|i| i.id.len()).max().unwrap_or(0);
     for info in infos {
         println!(
-            "{:<20} {:<8} {}",
+            "{:<width$} {:<8} {}",
             info.id,
             format!("{:?}", info.default_severity).to_lowercase(),
             info.summary
@@ -554,7 +555,7 @@ fn check<'a>(
     // Only the built-in rules take a `[rules.<id>]` section.
     let known: Vec<(&str, &[&str])> = all_infos
         .iter()
-        .filter(|(f, _)| matches!(*f, "graph" | "unused" | "shape"))
+        .filter(|(f, _)| matches!(*f, "graph" | "unused" | "shape" | "a11y"))
         .map(|(_, i)| (i.id, i.options))
         .collect();
     project.config.validate(&known)?;

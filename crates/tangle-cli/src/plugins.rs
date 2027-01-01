@@ -14,7 +14,7 @@ pub fn languages() -> Vec<Box<dyn Language>> {
 }
 
 /// The `--only` families, besides rule ids.
-pub const FAMILIES: [&str; 5] = ["graph", "unused", "shape", "declarative", "external"];
+pub const FAMILIES: [&str; 6] = ["graph", "unused", "shape", "a11y", "declarative", "external"];
 
 /// Every rule plugin with the family `--only` selects it by. Declarative checks and the
 /// external tools come from the project's config and files, so they exist only when one is given.
@@ -33,6 +33,7 @@ pub fn rules(
     }
     rules.push(("unused", Box::new(tangle_rules::Unused)));
     rules.extend(tangle_shape::default_rules().into_iter().map(|r| ("shape", r)));
+    rules.extend(tangle_a11y::default_rules().into_iter().map(|r| ("a11y", r)));
     if let Some(project) = project {
         let config = &project.config;
         let mut builtin: Vec<&str> = rules.iter().flat_map(|(_, r)| r.rules()).map(|i| i.id).collect();

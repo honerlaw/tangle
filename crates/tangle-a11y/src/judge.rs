@@ -1,0 +1,166 @@
+//! One file's findings: every JSX element whose name is bound to `react-native` or named in
+//! `components`, judged against its own attributes and the elements that enclose it.
+
+use crate::ancestors::{Around, around};
+use crate::element::{Element, Tri, Value};
+use crate::kinds::{Kind, Kinds, LABELS};
+use crate::roles::{ACCESSIBILITY_ROLES, ROLES};
+use tree_sitter::Node;
+
+/// An image's description: the labels and `alt`.
+const DESCRIPTIONS: [&str; 5] = [
+    "alt",
+    "accessibilityLabel",
+    "aria-label",
+    "aria-labelledby",
+    "accessibilityLabelledBy",
+];
+const ROLE_PROPS: [&str; 2] = ["accessibilityRole", "role"];
+
+/// Which rule a violation is of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Check {
+    PressableRoleOrLabel,
+    ValidRole,
+    ImageDescription,
+    TextInputLabel,
+}
+
+/// One element that breaks one rule.
+#[derive(Debug)]
+pub struct Violation<'t> {
+    pub check: Check,
+    /// The element's name as written.
+    pub name: String,
+    pub tag: Node<'t>,
+    pub message: String,
+}
+
+/// Every violation in the tree under `root`.
+pub fn judge<'t>(root: Node<'t>, src: &[u8], kinds: &Kinds<'_>) -> Vec<Violation<'t>> {
+    let mut out = Vec::new();
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        let mut cursor = node.walk();
+        stack.extend(node.children(&mut cursor));
+        let Some(el) = Element::read(node, src) else { continue };
+        let Some(kind) = kinds.of(&el) else { continue };
+        if el.broken {
+            continue;
+        }
+        out.extend(invalid_roles(&el));
+        let found = match kind {
+            Kind::Pressable => pressable(node, &el, src, kinds),
+            Kind::Image => image(node, &el, src, kinds),
+            Kind::TextInput => text_input(node, &el, src, kinds),
+            Kind::Other => None,
+        };
+        out.extend(found);
+    }
+    out
+}
+
+fn invalid_roles<'t>(el: &Element<'t>) -> Vec<Violation<'t>> {
+    ROLE_PROPS
+        .iter()
+        .filter_map(|prop| {
+            let Some(Value::Str(role)) = el.attrs.get(*prop) else { return None };
+            let valid: &[&str] = if *prop == "role" { &ROLES } else { &ACCESSIBILITY_ROLES };
+            if valid.contains(&role.as_str()) {
+                return None;
+            }
+            Some(violation(
+                Check::ValidRole,
+                el,
+                format!(
+                    "`{}` has `{prop}=\"{role}\"`, which is not one of React Native's `{}` values (`button`, `link`, `image`, …)",
+                    el.name,
+                    if *prop == "role" { "Role" } else { "AccessibilityRole" }
+                ),
+            ))
+        })
+        .collect()
+}
+
+/// Hidden from assistive technology by its own marks (`Maybe` when one is not a literal).
+fn hidden_by_itself(el: &Element<'_>) -> Tri {
+    Tri::any([
+        el.is("aria-hidden", &Value::True),
+        el.is("accessibilityElementsHidden", &Value::True),
+        el.is_one_of("importantForAccessibility", &["no", "no-hide-descendants"]),
+    ])
+}
+
+fn pressable<'t>(node: Node<'t>, el: &Element<'t>, src: &[u8], kinds: &Kinds<'_>) -> Option<Violation<'t>> {
+    if el.spread || el.names(&ROLE_PROPS) || el.names(&LABELS) {
+        return None;
+    }
+    let left_out = Tri::any([el.is("accessible", &Value::False), hidden_by_itself(el)]);
+    if left_out != Tri::No || el.attrs.get("accessible") == Some(&Value::Unknown) {
+        return None;
+    }
+    if around(node, src, kinds, Kind::Pressable) != Around::Judged(None) {
+        return None;
+    }
+    Some(violation(
+        Check::PressableRoleOrLabel,
+        el,
+        format!(
+            "`{}` has neither a role nor a label: add `accessibilityRole`/`role`, or `accessibilityLabel`/`aria-label`",
+            el.name
+        ),
+    ))
+}
+
+fn image<'t>(node: Node<'t>, el: &Element<'t>, src: &[u8], kinds: &Kinds<'_>) -> Option<Violation<'t>> {
+    if el.spread || el.names(&DESCRIPTIONS) {
+        return None;
+    }
+    let decorative = Tri::any([
+        el.is("accessible", &Value::False),
+        hidden_by_itself(el),
+        el.is_one_of("role", &["none", "presentation"]),
+        el.is_one_of("accessibilityRole", &["none"]),
+    ]);
+    if decorative != Tri::No || el.attrs.get("accessible") == Some(&Value::Unknown) {
+        return None;
+    }
+    let message = match around(node, src, kinds, Kind::Image) {
+        Around::Judged(None) => format!(
+            "`{}` has no description: add `alt` or `accessibilityLabel`, or mark it decorative with `accessible={{false}}`",
+            el.name
+        ),
+        Around::Judged(Some(group)) => format!(
+            "`{}` is the only content of `{group}`, which has no label: label `{group}` with `accessibilityLabel`/`aria-label`, or describe the image with `alt`",
+            el.name
+        ),
+        Around::Named | Around::Unjudged => return None,
+    };
+    Some(violation(Check::ImageDescription, el, message))
+}
+
+fn text_input<'t>(node: Node<'t>, el: &Element<'t>, src: &[u8], kinds: &Kinds<'_>) -> Option<Violation<'t>> {
+    if el.spread || el.names(&LABELS) || hidden_by_itself(el) != Tri::No {
+        return None;
+    }
+    if around(node, src, kinds, Kind::TextInput) != Around::Judged(None) {
+        return None;
+    }
+    Some(violation(
+        Check::TextInputLabel,
+        el,
+        format!(
+            "`{}` has no label: add `accessibilityLabel` or `aria-label` (a `placeholder` is not a label)",
+            el.name
+        ),
+    ))
+}
+
+fn violation<'t>(check: Check, el: &Element<'t>, message: String) -> Violation<'t> {
+    Violation {
+        check,
+        name: el.name.clone(),
+        tag: el.tag,
+        message,
+    }
+}

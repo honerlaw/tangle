@@ -1190,6 +1190,7 @@ name = "tangle-lang-typescript"
 version = "5.2.1"
 dependencies = [
  "anyhow",
+ "globset",
  "oxc_resolver",
  "rayon",
  "regex",

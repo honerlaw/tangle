@@ -85,7 +85,9 @@ What counts as reached:
 
 - a barrel an import is seen through;
 - a Python package's `__init__.py`, with any module inside it;
-- a React Native platform variant (`x.web.tsx`, `.ios`, `.android`, `.native`), with `x`.
+- a React Native platform variant (`x.web.tsx`, `.ios`, `.android`, `.native`), with `x`;
+- every variant an import reaches through the tsconfig's `moduleSuffixes`, with or without a
+  plain `x` ([Platform files](../languages.md#platform-files)).
 
 ## Unused exports
 
@@ -101,7 +103,8 @@ What counts as reached:
 - A used function, class or variable uses the exported types its signature names (parameters,
   return type, members, initializer; not its body), as knip does. A type alias or interface
   does not pass its own uses on.
-- A platform variant's export is used when `x`'s same-named export is.
+- A platform variant's export is used when `x`'s same-named export is, or when an import
+  reaches it through `moduleSuffixes`.
 
 ## Unused dependencies
 

@@ -42,7 +42,7 @@ it; `tests = []` counts every importer toward fan-in. The same list tells the
 
 ## `[rules.<id>]`
 
-Every rule of the graph, unused and shape families takes a section, and every such section
+Every rule of the graph, unused, shape and a11y families takes a section, and every such section
 takes `severity` and `reason`. The meta rules and the `external-*` rules take no section: naming one is an
 unknown-rule error.
 

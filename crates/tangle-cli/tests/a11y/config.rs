@@ -47,3 +47,26 @@ fn tests_are_left_out_until_an_exclude_is_written() {
     );
     assert_eq!(found(&dir, &["--only", "a11y"]), ["a11y-image-description @ 2"; 2]);
 }
+
+#[test]
+fn paths_narrows_the_files_a_rule_reads() {
+    let image = "import { Image } from 'react-native';\nexport const A = () => <Image source={1} />;\n";
+    let files = [
+        ("package.json", PACKAGE),
+        ("src/app/a.tsx", image),
+        ("src/lib/b.tsx", image),
+    ];
+    let dir = project("a11y-paths", &files);
+    write(
+        &dir,
+        &[(
+            "tangle.toml",
+            "[rules.a11y-image-description]\npaths = [\"src/app/**\"]\n",
+        )],
+    );
+    let (_, text) = run(&dir, &["check", "--only", "a11y", "--no-baseline"]);
+    assert!(
+        text.contains("src/app/a.tsx") && !text.contains("src/lib/b.tsx"),
+        "{text}"
+    );
+}

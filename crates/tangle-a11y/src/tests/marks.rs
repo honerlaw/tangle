@@ -89,6 +89,12 @@ fn a_pressable_left_out_as_a_unit() {
         []
     );
     assert_eq!(rn("<Pressable onPress={close} aria-hidden />"), []);
+    assert_eq!(rn("<Pressable onPress={close} accessibilityElementsHidden />"), []);
+    assert_eq!(rn("<Pressable onPress={close} importantForAccessibility=\"no\" />"), []);
+    assert_eq!(
+        rn("<Pressable onPress={close} importantForAccessibility=\"no-hide-descendants\" />"),
+        []
+    );
     // Its children are read on their own, so its image is judged as if it were absent.
     let backdrop = "<Pressable accessible={false} onPress={close}><Image source={x} /><Text>x</Text></Pressable>";
     assert_eq!(rn(backdrop), one(Check::ImageDescription, "Image"));
@@ -141,4 +147,40 @@ fn spreads_and_unreadable_values() {
         rn("<Pressable accessibilityLabel=\"\" />"),
         one(Check::PressableRoleOrLabel, "Pressable")
     );
+}
+
+#[test]
+fn every_touchable_is_a_pressable() {
+    for touchable in [
+        "TouchableHighlight",
+        "TouchableNativeFeedback",
+        "TouchableWithoutFeedback",
+    ] {
+        let bare = format!("<{touchable} onPress={{f}}><View /></{touchable}>");
+        assert_eq!(rn(&bare), one(Check::PressableRoleOrLabel, touchable), "{bare}");
+    }
+    // `TouchableWithoutFeedback` renders its child, whose own role and label are read.
+    let child = "<TouchableWithoutFeedback onPress={f}><View accessibilityRole=\"button\" accessibilityLabel=\"Close\" /></TouchableWithoutFeedback>";
+    assert_eq!(rn(child), []);
+    assert_eq!(
+        rn("<TouchableWithoutFeedback onPress={f}>{children}</TouchableWithoutFeedback>"),
+        []
+    );
+    // The others render a view of their own: a labelled child does not label them.
+    let highlight = "<TouchableHighlight onPress={f}><View accessibilityLabel=\"Close\" /></TouchableHighlight>";
+    assert_eq!(rn(highlight), one(Check::PressableRoleOrLabel, "TouchableHighlight"));
+}
+
+#[test]
+fn literals_in_braces_and_templates_are_read() {
+    for role in ["{\"buton\"}", "{`buton`}", "{(\"buton\")}"] {
+        let view = format!("<View role={role} />");
+        assert_eq!(rn(&view), one(Check::ValidRole, "View"), "{view}");
+    }
+    assert_eq!(rn("<View role={`${r}`} />"), []);
+    assert_eq!(
+        rn("<Image source={x} alt={``} />"),
+        one(Check::ImageDescription, "Image")
+    );
+    assert_eq!(rn("<Image source={x} accessible={(false)} />"), []);
 }

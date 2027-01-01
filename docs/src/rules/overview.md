@@ -98,7 +98,7 @@ A linter's findings take exemptions and baseline entries like any other finding.
 
 ## Severity
 
-A rule of the graph, unused or shape family takes a `[rules.<id>]` section, where its
+A rule of the graph, unused, shape or a11y family takes a `[rules.<id>]` section, where its
 severity can be changed or the rule turned off:
 
 ```toml

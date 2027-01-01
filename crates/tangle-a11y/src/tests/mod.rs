@@ -10,8 +10,7 @@ use crate::roles::{ACCESSIBILITY_ROLES, ROLES};
 use std::collections::BTreeMap;
 use tangle_shape::Lang;
 
-const RN: &str =
-    "import { Pressable, TouchableOpacity, Image, TextInput, View, Text, Animated, Button } from 'react-native';\n";
+const RN: &str = "import { Pressable, TouchableOpacity, Image, TextInput, View, Text, Animated, Button, TouchableHighlight, TouchableNativeFeedback, TouchableWithoutFeedback } from 'react-native';\n";
 
 /// `(check, element name)` for each violation in `body`, with `components` named.
 pub(super) fn with(src: &str, components: &[(&str, Kind)]) -> Vec<(Check, String)> {

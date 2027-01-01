@@ -58,7 +58,9 @@ components = { IconButton = "pressable", Avatar = "image", Field = "text-input",
 ```
 
 - A name is matched as written in the element (`Icon.Button` for `<Icon.Button>`), the way
-  Biome's `noReactNativeRawText` `skip` names text components. It can only add findings.
+  Biome's `noReactNativeRawText` `skip` names text components. Naming a component mostly adds
+  findings, but one named as a pressable is also a unit that names what it holds, as any
+  pressable is: a `<MyButton accessibilityLabel="Close">` passes the `<Image>` inside it.
 - A named component is judged as if it passes its props to a bare React Native element. Name only
   components that set no role or label of their own. Tamagui's `Button`, for example, sets
   `role="button"` itself: named as a pressable, every use of it would be reported.
@@ -72,7 +74,9 @@ components = { IconButton = "pressable", Avatar = "image", Field = "text-input",
 
 ## What counts
 
-- **Pressable.** A role or a label passes. So does a pressable left out as one unit: itself
+- **Pressable.** A role or a label passes. `TouchableWithoutFeedback` renders no view of its
+  own: it renders its only child and passes on only the props it is given, so a role, a label or
+  a spread on that child passes it too. So does a pressable left out as one unit: itself
   `accessible={false}` (its children are then read on their own), hidden with `aria-hidden`,
   `accessibilityElementsHidden` or `importantForAccessibility` `"no"` / `"no-hide-descendants"`,
   or inside an element that hides its descendants. A modal's dismiss backdrop is such a case.

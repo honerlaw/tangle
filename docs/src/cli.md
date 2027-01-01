@@ -5,7 +5,7 @@ tangle check                 # analyze the current directory; exit 1 on error fi
 tangle check path/to/repo --format sarif -o tangle.sarif
 tangle check --strict        # also fail on imports tangle could not resolve
 tangle check --only banned-edges,independence   # run a subset of rules
-tangle check --only shape    # or a family: graph, unused, shape, declarative, external
+tangle check --only shape    # or a family: graph, unused, shape, a11y, declarative, external
 tangle check --only eslint   # or one native linter
 tangle check --jobs 4        # linter pool width (default: one per core)
 tangle baseline              # accept the current findings (writes tangle-baseline.json)

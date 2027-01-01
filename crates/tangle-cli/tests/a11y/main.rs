@@ -108,7 +108,8 @@ fn the_issues_trial_with_and_without_components() {
             "a11y-valid-role @ 8",
         ]
     );
-    // `--only a11y` ran nothing else: the file has no other finding kind in it.
+    // `--only` narrows to the one rule: a full check of this project also reports `unused-file`
+    // and Biome findings.
     let (code, text) = run(&dir, &["check", "--only", "a11y-valid-role", "--no-baseline"]);
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("tangle: 1 finding"), "{text}");

@@ -19,6 +19,8 @@
 - [reviewed — folded] completion verification: Verifier revise — C3 (text-input self-marks untested), C8 (`quantity` 2 is not the mechanism), C12 (measurement citation names Tamagui for the apps' own wrappers), `tangle rules` width unapproved, Approach's inside-ERROR clause unimplemented. Criteria → replan 2026-12-31 (2); tests + ERROR-ancestor skip implemented (tier: Verifier floor)
 - [reviewed — folded] new-plan acceptance (replan 2026-12-31 (2)): C1 blocking — baseline edit aimed at Approach 3 (Exemptions), not Approach 2's Fingerprints bullet — folded; C2 detect_outside.rs Qlty-command test given `a11y`. Scrutiny (existing interface change) held: keep `tangle rules` width and Qlty edit, write both into Approach 4 (tier: reviewer floor — scrutiny: existing interface change)
 - [rechecked — clean] new-plan acceptance (replan 2026-12-31 (2)): fold-audit found C1–C2 addressed, no new concerns; entry appended and proposal edited
+- [reviewed — folded] completion verification (round 2): Verifier reproduced 1–12; revise on 13 — four current docs lines listing families omitted `a11y` (cli.md, README, configuration.md, overview.md). The criterion's text is not in question, so the gap is an unfinished implementation and no replan is drafted; fixed, and the next Verifier is asked to confirm the criterion needs no rewording (tier: Verifier floor)
+- [solo] review triage: A2 SUGGEST; code review 1–7 FIX (tier: solo predicate — every finding has one dominant disposition by the deferral bar: writable failure scenario and small → FIX; a standing knowledge fact → SUGGEST; none load-bearing, so no replan-vs-FIX gate)
 
 ## Work notes
 - Nested pressables do not name an enclosing group. Found while matching criterion 1: the trial's `<Image>` sits beside three `TouchableOpacity`s and a `Button`. Each of those is a control of its own, a separate focus target, and adds nothing to the Pressable's name. So an element child counts as naming content only when it is not itself a group (`ancestors::names_a_group`). An unknown custom element still counts, because it may render text. That is why the trial's image is reported only once `Button` is named in `components`.
@@ -30,3 +32,18 @@
 - tree-sitter's TSX grammar reads Flow's `{| … |}` and `?string` with no `ERROR` node, so a Flow fixture does not test a parse error. A broken sibling (`<Text>{</Text>`) turns its enclosing element into an `ERROR` node, losing the real parent's marks: elements inside an `ERROR` node are now skipped.
 - React Native hides on `aria-hidden` only when `=== true` (`Libraries/Components/View/View.js:73`, `Image/Image.android.js:295`): the string `"true"` is no mark, so the rule reads it as none.
 - Absorbed fix: the provisional completion-wave code review's findings 1 (role message listed `image` as a `Role` value), 2 (parse-error fixtures with no error), 3 (JSX passed in a prop escaped its element's marks), 8 (untested two-kinds error, `tests` default, `.js` end to end), 9 (docs' "What is not judged" incomplete), 10 (`DESCRIPTIONS` duplicated `LABELS`), plus docs scoping for 4 (top-level bindings) and 5 (`aria-hidden="true"`). Left as designed: 6 (any non-group sibling counts as naming content: Approach 2's "anything else that could name it"), 7 (`role=""` on a pressable gives two findings: both rules are right about it).
+
+## Review triage 2026-12-31
+
+Minerva audit (inline, re-run after replan 2):
+1. A1 [low] `tangle rules` width not in Approach — resolved by replan 2 (Approach 4). No action.
+2. A2 [low] `.minerva/knowledge/2026-12-14-decision-an-embedding-host-runs-tangle-without-its-language-linters.md` quotes `--only graph,unused,shape,declarative` — SUGGEST: at promote, an amending entry naming `a11y` as tangle's own family in Qlty's command.
+
+Code review (local-diff mode, fresh-context subagent, final diff):
+3. [medium] `TouchableWithoutFeedback` reported though its child carries role and label (RN clones the child, passing only defined props) — FIX: the child's role, label or spread, or an expression child, passes it; test `every_touchable_is_a_pressable`; docs.
+4. [medium] docs "It can only add findings" false (a named pressable is a group that names its images) — FIX: docs reworded, example verified with the binary.
+5. [low] dead `accessible == Unknown` clauses in `pressable`/`image` — FIX: removed.
+6. [low] three touchables never tested — FIX: `every_touchable_is_a_pressable`.
+7. [low] literal forms untested — FIX: `literals_in_braces_and_templates_are_read`.
+8. [low] pressable self-hiding marks untested — FIX: `a_pressable_left_out_as_a_unit`.
+9. [low] `paths` untested — FIX: `paths_narrows_the_files_a_rule_reads`.

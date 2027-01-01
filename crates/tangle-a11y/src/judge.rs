@@ -100,7 +100,13 @@ fn pressable<'t>(node: Node<'t>, el: &Element<'t>, src: &[u8], kinds: &Kinds<'_>
         return None;
     }
     let left_out = Tri::any([el.is("accessible", &Value::False), hidden_by_itself(el)]);
-    if left_out != Tri::No || el.attrs.get("accessible") == Some(&Value::Unknown) {
+    if left_out != Tri::No {
+        return None;
+    }
+    // `TouchableWithoutFeedback` renders its only child, passing on only the props it is given:
+    // the child's own role or label is what is read.
+    let clones = kinds.bindings.export(&el.name).as_deref() == Some("TouchableWithoutFeedback");
+    if clones && child_names_itself(node, src) != Tri::No {
         return None;
     }
     if around(node, src, kinds, Kind::Pressable) != Around::Judged(None) {
@@ -116,6 +122,24 @@ fn pressable<'t>(node: Node<'t>, el: &Element<'t>, src: &[u8], kinds: &Kinds<'_>
     ))
 }
 
+/// Whether `node`'s element children carry a role, a label or a spread, or an expression child
+/// may render one.
+fn child_names_itself(node: Node<'_>, src: &[u8]) -> Tri {
+    let mut cursor = node.walk();
+    let found: Vec<Tri> = node
+        .named_children(&mut cursor)
+        .map(|child| match child.kind() {
+            "jsx_element" | "jsx_self_closing_element" => match Element::read(child, src) {
+                Some(c) if c.spread || c.names(&ROLE_PROPS) || c.names(&LABELS) => Tri::Yes,
+                _ => Tri::No,
+            },
+            "jsx_expression" => Tri::Maybe,
+            _ => Tri::No,
+        })
+        .collect();
+    Tri::any(found)
+}
+
 fn image<'t>(node: Node<'t>, el: &Element<'t>, src: &[u8], kinds: &Kinds<'_>) -> Option<Violation<'t>> {
     // An image's description: `alt`, or any label.
     if el.spread || el.names(&["alt"]) || el.names(&LABELS) {
@@ -127,7 +151,7 @@ fn image<'t>(node: Node<'t>, el: &Element<'t>, src: &[u8], kinds: &Kinds<'_>) ->
         el.is_one_of("role", &["none", "presentation"]),
         el.is_one_of("accessibilityRole", &["none"]),
     ]);
-    if decorative != Tri::No || el.attrs.get("accessible") == Some(&Value::Unknown) {
+    if decorative != Tri::No {
         return None;
     }
     let message = match around(node, src, kinds, Kind::Image) {

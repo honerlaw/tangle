@@ -123,6 +123,21 @@ const LOCKFILES: [&str; 2] = ["package-lock.json", "npm-shrinkwrap.json"];
 /// React Native platform suffixes (`x.web.tsx`).
 const PLATFORMS: [&str; 4] = ["web", "ios", "android", "native"];
 
+/// Keys of a JSON config beside a manifest that need a dependency nothing imports or runs: Expo
+/// applies these `app.json` settings through `expo-system-ui` (Android for `userInterfaceStyle`,
+/// iOS for `backgroundColor`), so setting one uses it. `ios.userInterfaceStyle` and
+/// `android.backgroundColor` do not need it. `app.config.js`/`.ts` is code and is not read.
+const IMPLIED: &[(&str, &[&[&str]], &str)] = &[(
+    "app.json",
+    &[
+        &["expo", "userInterfaceStyle"],
+        &["expo", "android", "userInterfaceStyle"],
+        &["expo", "backgroundColor"],
+        &["expo", "ios", "backgroundColor"],
+    ],
+    "expo-system-ui",
+)];
+
 /// The sections of `package.json` that declare dependencies.
 const SECTIONS: [&str; 4] = [
     "dependencies",
@@ -458,6 +473,8 @@ struct Manifest {
     tools: BTreeSet<String>,
     /// A script-language tool config is in the directory: Node runs it.
     runs_in_node: bool,
+    /// Dependencies a setting in a config beside the manifest needs ([`IMPLIED`]).
+    implied: BTreeSet<String>,
 }
 
 impl Npm {
@@ -743,6 +760,7 @@ impl Manifest {
             jsx_source: None,
             tools: BTreeSet::new(),
             runs_in_node: false,
+            implied: BTreeSet::new(),
         };
         let own =
             manifest.value.as_object().into_iter().flatten().filter(|(k, _)| {
@@ -767,6 +785,8 @@ impl Manifest {
         for c in configs {
             if let Some(v) = ws.project().read(c).ok().and_then(|t| parse_jsonc(&t)) {
                 manifest.read_config(&v);
+                let name = c.file_name().and_then(|n| n.to_str()).unwrap_or("");
+                manifest.implied.extend(implied(name, &v).map(str::to_string));
             }
         }
         Some((dir, manifest))
@@ -802,6 +822,7 @@ impl Manifest {
     fn configured(&self, dep: &str) -> bool {
         let field = !matches!(dep, "name" | "version" | "scripts") && !SECTIONS.contains(&dep);
         self.tools.contains(dep)
+            || self.implied.contains(dep)
             || (field && self.value.get(dep).is_some())
             || self
                 .config_strings
@@ -981,6 +1002,21 @@ impl Lock {
             }
         }
     }
+}
+
+/// The dependencies the settings of config file `name` need ([`IMPLIED`]).
+fn implied<'a>(name: &'a str, config: &'a Value) -> impl Iterator<Item = &'static str> + 'a {
+    IMPLIED
+        .iter()
+        .filter(move |(file, _, _)| *file == name)
+        .filter(move |(_, keys, _)| {
+            keys.iter().any(|path| {
+                path.iter()
+                    .try_fold(config, |v, k| v.get(k))
+                    .is_some_and(|v| !v.is_null())
+            })
+        })
+        .map(|(_, _, dep)| *dep)
 }
 
 /// A `scripts` word runs `dep`: its name, its last path segment, or a command it installs.

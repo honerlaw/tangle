@@ -14,8 +14,9 @@
 //! ```
 
 use crate::catalog;
+use crate::dictated::Dictated;
 use crate::owned::{self, Exempted, Form, GENERATED};
-use crate::tools::{Ctx, Job, here, outside_job, parse_biome, routed};
+use crate::tools::{Ctx, Job, Parser, here, outside_job, parse_biome, routed};
 use anyhow::{Result, bail};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -75,6 +76,16 @@ pub const CONTRADICTS_TSC: (&str, &str, &str) = (
     "contradicts tsc's --noPropertyAccessFromIndexSignature, which tangle forces whenever tsc runs: together they reject both `env.KEY` and `env[\"KEY\"]` on an index signature",
 );
 
+/// A rule tangle turns off only in the files a framework or tool loads, with its kind: the
+/// framework loads a route, and a tool its config, by the module's default export, so the rule
+/// cannot be followed there. The files are [`Dictated`]'s globs, in the run config and the synced
+/// `biome.jsonc` alike; everywhere else the rule stays on.
+pub const FRAMEWORK_REQUIREMENT: (&str, &str, &str) = (
+    "noDefaultExport",
+    "framework requirement",
+    "a framework or tool loads the module by its default export: off only in the files it loads, by path",
+);
+
 /// `[external.biome.format]` keys and where Biome keeps each.
 pub(crate) const FORMAT: &[(&str, &str, &str)] = &[
     ("indent-style", "formatter", "indentStyle"),
@@ -114,7 +125,7 @@ const REMOVED: &[(&str, &str)] = &[
 const CHUNK: usize = 500;
 
 /// The extensions Biome lints for tangle.
-pub const EXTENSIONS: &[&str] = &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"];
+pub use crate::dictated::EXTENSIONS;
 
 #[derive(Debug, Deserialize)]
 pub struct Rules {
@@ -305,7 +316,10 @@ fn synced_scope(cfg: &mut Value, exclude: &[String], exempted: &[Exempted]) {
         })
         .collect();
     if !overrides.is_empty() {
-        cfg["overrides"] = Value::Array(overrides);
+        match cfg["overrides"].as_array_mut() {
+            Some(first) => first.extend(overrides),
+            None => cfg["overrides"] = Value::Array(overrides),
+        }
     }
 }
 
@@ -315,6 +329,7 @@ pub fn config(
     table: &toml::Table,
     deps: &BTreeSet<String>,
     tsc: bool,
+    dictated: &[Vec<String>],
     exclude: &[String],
     exempted: &[Exempted],
     form: Form,
@@ -339,6 +354,20 @@ pub fn config(
         } else {
             cfg["javascript"]["formatter"][*name] = toml_to_json(v);
         }
+    }
+    if !dictated.is_empty() {
+        let group = rules()
+            .rules
+            .iter()
+            .find(|r| r.name == FRAMEWORK_REQUIREMENT.0)
+            .map_or("style", |r| r.group.as_str());
+        let off = |includes: &Vec<String>| {
+            json!({
+                "includes": includes,
+                "linter": { "rules": { group: { FRAMEWORK_REQUIREMENT.0: "off" } } },
+            })
+        };
+        cfg["overrides"] = Value::Array(dictated.iter().map(off).collect());
     }
     if form == Form::Sync {
         synced_scope(&mut cfg, exclude, exempted);
@@ -366,19 +395,27 @@ pub fn inexpressible(exempted: &[Exempted]) -> Vec<&Exempted> {
         .collect()
 }
 
+/// Biome's report, less the `process.env` findings on a read Expo inlines ([`crate::expo`]).
+fn parser(root: &Path, files: &[PathBuf]) -> Parser {
+    let packages = crate::expo::Packages::load(root, files);
+    if !packages.any() {
+        return std::sync::Arc::new(parse_biome);
+    }
+    let root = root.to_path_buf();
+    std::sync::Arc::new(move |out| Ok(packages.keep(&root, parse_biome(out)?)))
+}
+
 pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
-    let files = routed(ctx, |rel| {
-        rel.extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| EXTENSIONS.contains(&e))
-    });
+    let files = routed(ctx, crate::dictated::is_script);
     if files.is_empty() {
         return Err(crate::tools::nothing_to_lint("biome", "JavaScript or TypeScript file"));
     }
     let deps = dependencies(ctx.root, ctx.files);
-    let text = config(table, &deps, ctx.tsc, ctx.exclude, &[], Form::Run)?;
+    let dictated = Dictated::load(ctx.root, ctx.files).anchored(ctx.root);
+    let text = config(table, &deps, ctx.tsc, &dictated, ctx.exclude, &[], Form::Run)?;
     let file = owned::run_config("biome.json", &text)?;
     let program = catalog::ready("biome")?.program;
+    let parse = parser(ctx.root, ctx.files);
     Ok(owned::chunks(&files, CHUNK)
         .into_iter()
         .map(|chunk| {
@@ -392,15 +429,7 @@ pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
             ];
             args.extend(chunk.iter().cloned());
             let label = format!("biome ({} files)", chunk.len());
-            let mut job = outside_job(
-                "biome",
-                label,
-                ctx,
-                program.clone(),
-                args,
-                30,
-                std::sync::Arc::new(parse_biome),
-            );
+            let mut job = outside_job("biome", label, ctx, program.clone(), args, 30, parse.clone());
             job.warnings = false;
             job.env.push(("RAYON_NUM_THREADS".into(), "1".into()));
             job
@@ -412,6 +441,41 @@ pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
 mod tests {
     use super::*;
 
+    #[test]
+    fn the_override_is_in_the_run_and_the_synced_config() {
+        let dictated = vec![
+            vec!["**/.*rc.{ts,tsx}".to_string()],
+            vec!["app/**/*.{ts,tsx}".to_string(), "!app/pkg/**".to_string()],
+        ];
+        let ex = [Exempted {
+            code: "lint/suspicious/noConsole".into(),
+            glob: "scripts/*.ts".into(),
+        }];
+        for form in [Form::Run, Form::Sync] {
+            let text = config(&table(""), &BTreeSet::new(), false, &dictated, &[], &ex, form).unwrap();
+            let cfg: Value = serde_json::from_str(text.trim_start_matches(|c| c != '{')).unwrap();
+            assert_eq!(cfg["overrides"][1]["includes"][1], "!app/pkg/**");
+            for n in [0, 1] {
+                assert_eq!(
+                    cfg["overrides"][n]["linter"]["rules"]["style"]["noDefaultExport"],
+                    "off"
+                );
+            }
+            // Exemptions follow them in the synced file only.
+            assert_eq!(
+                cfg["overrides"].as_array().unwrap().len(),
+                if form == Form::Sync { 3 } else { 2 }
+            );
+        }
+        assert!(owned::EXCLUSION_KINDS.contains(&FRAMEWORK_REQUIREMENT.1));
+        assert!(
+            rules()
+                .rules
+                .iter()
+                .any(|r| r.name == FRAMEWORK_REQUIREMENT.0 && r.group == "style")
+        );
+    }
+
     fn table(s: &str) -> toml::Table {
         toml::from_str(s).unwrap()
     }
@@ -419,7 +483,7 @@ mod tests {
     #[test]
     fn every_stable_rule_is_on_or_left_to_its_domain() {
         let deps: BTreeSet<String> = ["react".to_string()].into();
-        let text = config(&table(""), &deps, false, &[], &[], Form::Run).unwrap();
+        let text = config(&table(""), &deps, false, &[], &[], &[], Form::Run).unwrap();
         let cfg: Value = serde_json::from_str(&text).unwrap();
         let excluded: BTreeSet<&str> = EXCLUDED.iter().map(|(r, _, _)| *r).collect();
         assert!(
@@ -470,11 +534,11 @@ mod tests {
             },
         ];
         let deps: BTreeSet<String> = ["react-native".to_string()].into();
-        let sync = config(&t, &deps, false, &["fixtures/**".into()], &ex, Form::Sync).unwrap();
+        let sync = config(&t, &deps, false, &[], &["fixtures/**".into()], &ex, Form::Sync).unwrap();
         assert!(sync.starts_with(&format!("// {GENERATED}\n")));
         let cfg: Value = serde_json::from_str(sync.split_once('\n').unwrap().1).unwrap();
         // Without react-native, the rule stays off though it has options.
-        let without = config(&t, &BTreeSet::new(), false, &[], &[], Form::Run).unwrap();
+        let without = config(&t, &BTreeSet::new(), false, &[], &[], &[], Form::Run).unwrap();
         let without: Value = serde_json::from_str(&without).unwrap();
         assert!(without["linter"]["rules"]["correctness"]["noReactNativeRawText"].is_null());
         assert_eq!(cfg["formatter"]["indentStyle"], "space");
@@ -501,7 +565,7 @@ mod tests {
     #[test]
     fn use_literal_keys_gives_way_to_tsc_and_only_to_tsc() {
         let rule = |tsc: bool, form: Form| -> Value {
-            let text = config(&table(""), &BTreeSet::new(), tsc, &[], &[], form).unwrap();
+            let text = config(&table(""), &BTreeSet::new(), tsc, &[], &[], &[], form).unwrap();
             let json = text
                 .split_once('\n')
                 .filter(|_| form == Form::Sync)

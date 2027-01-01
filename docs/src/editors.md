@@ -25,6 +25,11 @@ their roots, each marked generated.
 
 An exemption whose glob the tool cannot express is left out and reported.
 
+`biome.jsonc` also turns `noDefaultExport` off in the files a framework or tool loads, as
+`tangle check` does ([What a framework requires](linters/native.md#what-a-framework-requires)).
+One thing it cannot carry: in an Expo package, `tangle check` accepts a `process.env.EXPO_PUBLIC_*`
+read that Biome in an editor still marks with `noProcessEnv` and `noProcessGlobal`.
+
 `clippy.toml` and `rustfmt.toml` hold only the options from `[external.clippy.rule-options]`
 and `[external.rustfmt.style]`. See [Rust](#rust) below for what that leaves out.
 

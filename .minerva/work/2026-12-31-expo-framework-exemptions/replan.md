@@ -1,0 +1,25 @@
+# Replan: expo-framework-exemptions
+
+## 2027-01-01 — completion verification: one override per package, a shape-only import check, a true size bound
+
+### Original plan
+- Approach item 1: tangle writes the dictated set "into the Biome config as one override turning `lint/style/noDefaultExport` off", built from each package's framework patterns (prefixed with the package directory), `<package>/*.config.*` and `**/.*rc.*`.
+- Success criterion 5: the generated globs match exactly when `Conventions::dictates` holds, over the EXAMPLES rows and tool-config cases.
+- Success criterion 6: "On a fixture of 40 packages each declaring `expo-router`, the override's `includes` holds no more than 40 × (that framework's translated globs + 1 tool-config glob) + 1 entries."
+- Absorbed fix (scratchpad): `tangle import` treats a Biome per-path `noDefaultExport` off as already so when every file it names is `Conventions::dictates`.
+
+### What changed
+1. **Nested packages (code review, reproduced).** A package's framework globs match every file below it, a nested package's included. `Conventions::is_framework_file` judges a file only from its nearest `package.json`. So with `nuxt` at the root and a nested `modules/foo/package.json`, the root's `modules/**` glob turns the rule off in `modules/foo/src/thing.ts`, which `dictates` does not hold. Criterion 5's test never put a package inside another's framework directory. This is an unmet criterion (the override is wider than `dictates`).
+2. **Import and routed files (Verifier, reproduced).** `dictates` includes the files React Router's `app/routes.ts` names, which the override deliberately leaves out. An imported Biome override covering only such files is reported "already so" and gets no exemption; after the old config is deleted, `check` reports them.
+3. **Size bound (Verifier).** The root's own `*.config` glob is always present, so the fixture holds 40 × 3 + 2 = 122 entries, not the ≤ 121 criterion 6 allows.
+Pinned Biome 2.6.11 measured: a `!<glob>` entry in an override's `includes` leaves those files out of that override (`modules/**` with `!modules/foo/**` kept the rule on in `modules/foo/src/thing.ts` and off in `modules/bar/x.ts`).
+
+### New plan
+- **Approach item 1, revised:** the Biome config carries one override for tool configs (`**/.*rc.*`, each package's `*.config.*`) and then one override per npm package that has framework patterns: its framework globs, followed by `!<nested>/**` for every npm package directory below it (escaped like the rest). A file is then off exactly when its nearest package's frameworks load it. Every override turns only `noDefaultExport` off, so their order cannot turn the rule back on; exemption overrides still follow them in the synced file. In the run config the negation keeps its `!` in front of the anchored absolute path.
+- **Import, revised:** an imported per-path `noDefaultExport` off is already so only when its scope names at least one JavaScript or TypeScript file (`biome::EXTENSIONS`) and every such file matches the generated Biome overrides (the same set the override carries, read as Biome reads them: `*` inside one directory, `{…}` alternates, `\` escapes, negations), not `Conventions::dictates`. Files Biome does not lint (a stylesheet, JSON) are not counted either way. Routed-only files keep their exemption.
+- **Success criteria, amended:**
+  - Criterion 4 (integration, real Biome) adds a package nested inside another package's framework directory (`nuxt` at a parent, nested `modules/foo/package.json` declaring nothing): its `src/thing.ts` default export is reported, and a `modules/bar/x.ts` under the parent is not.
+  - Criterion 5 (unit, drift) adds the same nested-in-framework-directory layout, and the assertion is over every JavaScript or TypeScript file of each fixture: a path matches the generated overrides (positive globs of some override and none of that override's negations) exactly when `Conventions::dictates` holds and the path is not a routed-only file.
+  - Criterion 6 is replaced by: "On a fixture of a root `package.json` and 40 sibling packages each declaring `expo-router`, the overrides hold 41 entries of tool-config globs (the root's `*.config` and each package's) plus one `.<tool>rc` glob, and 40 framework overrides of that framework's translated globs each, with no negation (the packages do not nest). A test asserts those exact counts."
+  - New criterion: `tangle import` of a Biome override turning `noDefaultExport` off for a directory of files React Router's `app/routes.ts` names (outside `app/routes/`) writes an exemption; one over Expo Router's `src/app/**`, where that directory also holds a `.css` file, writes none.
+- Docs: state that the override follows each file's nearest `package.json` (native.md and README, which already say "the same ones the unused-code rules count as entries"); and in `docs/src/importing.md` and the README import bullet, say that an override over files only React Router's `app/routes.ts` names (outside the framework's own route shapes) is still exempted, as those files keep the rule.

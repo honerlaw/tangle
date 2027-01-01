@@ -3,6 +3,21 @@
 Releases follow semantic versioning: a major release changes what a repository must do. Each
 section below is the list of steps for a repository moving onto that release.
 
+## To 7.1
+
+7.1 accepts three things Expo Router apps, and other framework apps, need
+([What a framework requires](linters/native.md#what-a-framework-requires)): Biome's
+`noDefaultExport` is off in the files a framework or tool loads, a `process.env.EXPO_PUBLIC_*`
+read in an Expo package passes `noProcessEnv` and `noProcessGlobal`, and `expo-system-ui` counts
+as used when `app.json` sets a key that needs it ([Unused dependencies](rules/unused-code.md#unused-dependencies)).
+
+1. Run `tangle sync` if the synced configs are committed. Every `biome.jsonc` gains overrides (one
+   for tool configs, one per package with framework files), so until then `biome.jsonc` is an
+   `external-config` finding, with or without a framework.
+2. Remove the `[[exemptions]]` entries that covered these findings: each now exempts nothing and
+   is a `suppression-unused` finding. A `biome-ignore` comment for them can go too.
+3. Run `tangle baseline --lower` once if the baseline holds them: those entries are stale.
+
 ## To 7.0
 
 7.0 adds four React Native accessibility rules, the `a11y` family

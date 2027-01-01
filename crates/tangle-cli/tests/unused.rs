@@ -435,3 +435,41 @@ fn a_virtual_workspace_manifest_is_not_a_crate() {
         pairs(&[("unused-file", "a/src/stray.rs")])
     );
 }
+
+#[test]
+fn an_app_json_setting_uses_expo_system_ui() {
+    let dir = project(
+        "unused-dependency-app-json",
+        &[
+            ("tangle.toml", ALL),
+            (
+                "package.json",
+                r#"{"name":"root","private":true,"workspaces":["apps/*"]}"#,
+            ),
+            // Expo applies `userInterfaceStyle` on Android through `expo-system-ui`.
+            (
+                "apps/set/package.json",
+                r#"{"name":"set","main":"index.ts","dependencies":{"expo-system-ui":"*"}}"#,
+            ),
+            (
+                "apps/set/app.json",
+                r#"{"expo":{"name":"set","userInterfaceStyle":"automatic"}}"#,
+            ),
+            ("apps/set/index.ts", "export const a = 1;\n"),
+            // `ios.userInterfaceStyle` does not need it, so it is unused here.
+            (
+                "apps/unset/package.json",
+                r#"{"name":"unset","main":"index.ts","dependencies":{"expo-system-ui":"*"}}"#,
+            ),
+            (
+                "apps/unset/app.json",
+                r#"{"expo":{"name":"unset","ios":{"userInterfaceStyle":"dark"}}}"#,
+            ),
+            ("apps/unset/index.ts", "export const a = 1;\n"),
+        ],
+    );
+    assert_eq!(
+        findings(&dir, "unused-dependency"),
+        pairs(&[("unused-dependency", "expo-system-ui")])
+    );
+}

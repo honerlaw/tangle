@@ -435,6 +435,25 @@
   "formatter": {
     "enabled": true
   },
+  "overrides": [
+    {
+      "includes": [
+        "**/.*rc.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+        "*.config.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+        "packaging/npm/tangle/*.config.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+        "tools/release/*.config.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+        "tools/release/stubs/github/*.config.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
+        "tools/release/stubs/npm/*.config.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
+      ],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDefaultExport": "off"
+          }
+        }
+      }
+    }
+  ],
   "vcs": {
     "enabled": true,
     "clientKind": "git",

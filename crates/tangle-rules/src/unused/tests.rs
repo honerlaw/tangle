@@ -72,3 +72,26 @@ fn pnpm_lock_that_also_locks_pnpm_is_read_past_its_first_document() {
     assert_eq!(lock.peers(Path::new(""), "eslint"), ["jiti"]);
     assert_eq!(lock.peers(Path::new("apps/web"), "react-dom"), ["react"]);
 }
+
+#[test]
+fn app_json_settings_that_need_expo_system_ui() {
+    let needs = |json: &str| implied("app.json", &serde_json::from_str(json).unwrap()).collect::<Vec<_>>();
+    for set in [
+        r#"{"expo":{"userInterfaceStyle":"automatic"}}"#,
+        r#"{"expo":{"android":{"userInterfaceStyle":"dark"}}}"#,
+        r##"{"expo":{"backgroundColor":"#000000"}}"##,
+        r##"{"expo":{"ios":{"backgroundColor":"#000000"}}}"##,
+    ] {
+        assert_eq!(needs(set), ["expo-system-ui"], "{set}");
+    }
+    for unset in [
+        r#"{"expo":{"ios":{"userInterfaceStyle":"dark"}}}"#,
+        r##"{"expo":{"android":{"backgroundColor":"#000000"}}}"##,
+        r#"{"expo":{"name":"app","userInterfaceStyle":null}}"#,
+        r#"{"userInterfaceStyle":"automatic"}"#,
+    ] {
+        assert!(needs(unset).is_empty(), "{unset}");
+    }
+    let other = serde_json::json!({"expo":{"userInterfaceStyle":"automatic"}});
+    assert_eq!(implied("tsconfig.json", &other).count(), 0);
+}

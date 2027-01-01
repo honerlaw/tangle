@@ -104,6 +104,7 @@ each with its kind:
 | A rule that bans a whole environment | Biome `noNodejsModules`, `useImportExtensions` |
 | A duplicate of a tangle rule | Biome `noExcessiveCognitiveComplexity`, `noImportCycles`, `noUndeclaredDependencies`, `noUnresolvedImports` |
 | A duplicate of a Biome rule | oxlint `require-await`, `no-for-in-array` |
+| A rule a framework requires off, off only in the files it loads | Biome `noDefaultExport` |
 
 tangle never forces two rules that together reject every way of writing the same code.
 Whenever tsc runs, Biome's `useLiteralKeys` is off, because tsc's forced
@@ -111,6 +112,46 @@ Whenever tsc runs, Biome's `useLiteralKeys` is off, because tsc's forced
 `useLiteralKeys` rejects `env["KEY"]`. Read such a property as `env["KEY"]`. Where tsc does not
 run, the rule stays on; where it runs, the rule is off in every file, including files outside
 every tsc project.
+
+### What a framework requires
+
+A framework loads a route, and a tool loads its config, by the module's default export. So
+Biome's `noDefaultExport` is off in the files a framework or tool loads, and on everywhere else:
+
+- each package's framework files, the same ones the [unused-code rules](../rules/unused-code.md)
+  count as entries (Next.js, Expo Router, React Router and Remix, SvelteKit, Nuxt, Astro, Gatsby,
+  TanStack Router, Docusaurus, Remotion and Storybook files), where that package's `package.json`
+  or one above it declares the framework. A file belongs to its nearest `package.json`: a package
+  nested inside another's framework directory, such as `modules/foo/` under a Nuxt app, is judged
+  by its own paths, so `modules/foo/src/thing.ts` keeps the rule;
+- a `<tool>.config.*` file beside a `package.json` or `pyproject.toml`, or at the root;
+- a `.<tool>rc.*` file anywhere.
+
+The rule is off in every one of those files, not only in the ones whose framework reads the
+default export: a default export in a TanStack route, which exports `Route`, or in a Nuxt
+`utils/` file is not reported. A file that React Router's `app/routes.ts` names outside
+`app/routes/` keeps the rule, because it is a path, not a shape the synced config can hold
+without changing with every route. Exempt it with a citation.
+
+The override is in the run config and in the synced `biome.jsonc` alike, so an editor agrees.
+
+In a file whose nearest `package.json` declares `expo`, tangle drops the `noProcessEnv` and
+`noProcessGlobal` findings on a literal `process.env.EXPO_PUBLIC_<NAME>` read. Expo replaces
+that expression at build time, only in dot notation, and Metro cannot bundle `node:process`, so
+neither rule can be followed there. Neither rule takes an option, so tangle reads the source at
+each finding, after Biome runs:
+
+- still reported: a bracket read (`process.env["EXPO_PUBLIC_X"]`), a destructured name, any
+  other variable (`process.env.NODE_ENV`), `process.env` alone, any other use of `process`, and
+  a write to the variable (`=`, `??=`, `+=`, `++`, `delete`);
+- not dropped in a package whose own `package.json` does not declare `expo`, even when one above
+  it does.
+
+The synced `biome.jsonc` cannot express this, so Biome in an editor still marks those reads.
+Where tsc runs, its forced `--noPropertyAccessFromIndexSignature` reports
+`process.env.EXPO_PUBLIC_X` as TS4111 unless the name is declared on `NodeJS.ProcessEnv`
+(`interface ProcessEnv { EXPO_PUBLIC_API_URL?: string }` in a declaration file): declare each
+name the app reads.
 
 ## The repository owns facts, not policy
 

@@ -56,9 +56,7 @@ pub struct Outcome {
 }
 
 fn is_biome(rel: &Path) -> bool {
-    rel.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| biome::EXTENSIONS.contains(&e))
+    crate::dictated::is_script(rel)
 }
 
 fn is_python(rel: &Path) -> bool {
@@ -151,7 +149,8 @@ fn format_biome(
 ) -> Result<()> {
     let deps = biome::dependencies(req.root, req.files);
     let tsc = config.external.contains_key("tsc");
-    let text = biome::config(table, &deps, tsc, &config.exclude, &[], Form::Run)?;
+    // The formatter never reads the linter's overrides.
+    let text = biome::config(table, &deps, tsc, &[], &config.exclude, &[], Form::Run)?;
     let file = owned::run_config("biome.json", &text)?;
     let program = catalog::ready("biome")?.program;
     let head = [

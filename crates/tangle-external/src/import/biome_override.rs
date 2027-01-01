@@ -6,6 +6,8 @@ use super::found::{Found, already, not_carried};
 use super::overrides::Scope;
 use super::scope::BIOME;
 use super::walk::{Answer, strings};
+use crate::biome::FRAMEWORK_REQUIREMENT;
+use crate::dictated::{Dictated, is_script};
 use serde_json::Value;
 
 /// A setting of the override at `n`; `p` is its keys inside it.
@@ -35,6 +37,12 @@ pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&
             Some(r) => match left_off(ctx, r) {
                 Some(why) if is_off(value) => already(&format!("tangle leaves it off: {why}")),
                 Some(why) => not_carried(&format!("tangle leaves it off: {why}")),
+                None if *name == FRAMEWORK_REQUIREMENT.0 && is_off(value) && dictated_only(ctx, &scope) => {
+                    already(&format!(
+                        "tangle leaves it off in every file this names: {}",
+                        FRAMEWORK_REQUIREMENT.2
+                    ))
+                }
                 None => {
                     let id = format!("biome/lint/{}/{name}", r.group);
                     level(
@@ -51,6 +59,17 @@ pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&
         _ => not_carried("tangle has one setting per repository, not one per path"),
     };
     Some(vec![Found::new(key, what)])
+}
+
+/// Whether every JavaScript or TypeScript file the override names, and at least one, is in
+/// tangle's own [`FRAMEWORK_REQUIREMENT`] overrides: an exemption there would exempt nothing. Files
+/// only React Router's `app/routes.ts` names are not in them and keep the rule.
+fn dictated_only(ctx: &Ctx<'_>, scope: &Scope) -> bool {
+    let files: Vec<std::path::PathBuf> = ctx.files.iter().map(|f| f.to_path_buf()).collect();
+    let covers = Dictated::load(ctx.root, &files).matcher();
+    // Only the files Biome lints count: a stylesheet beside the routes neither needs nor blocks it.
+    let scripts = ctx.files.iter().copied().filter(|f| is_script(f)).collect();
+    scope.within(&scripts, covers)
 }
 
 /// Whether an override turns the formatter back on. Any `formatter` table does, unless it says

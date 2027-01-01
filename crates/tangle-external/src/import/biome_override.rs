@@ -6,7 +6,9 @@ use super::found::{Found, already, not_carried};
 use super::overrides::Scope;
 use super::scope::BIOME;
 use super::walk::{Answer, strings};
+use crate::biome::FRAMEWORK_REQUIREMENT;
 use serde_json::Value;
+use tangle_core::conventions::Conventions;
 
 /// A setting of the override at `n`; `p` is its keys inside it.
 pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&str], value: &Value) -> Answer {
@@ -35,6 +37,9 @@ pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&
             Some(r) => match left_off(ctx, r) {
                 Some(why) if is_off(value) => already(&format!("tangle leaves it off: {why}")),
                 Some(why) => not_carried(&format!("tangle leaves it off: {why}")),
+                None if *name == FRAMEWORK_REQUIREMENT.0 && is_off(value) && dictated_only(ctx, &scope) => already(
+                    "tangle turns it off in the files a framework or tool loads, and those are all this override names",
+                ),
                 None => {
                     let id = format!("biome/lint/{}/{name}", r.group);
                     level(
@@ -51,6 +56,14 @@ pub fn in_override(ctx: &Ctx<'_>, key: &[String], all: &[Value], n: &str, p: &[&
         _ => not_carried("tangle has one setting per repository, not one per path"),
     };
     Some(vec![Found::new(key, what)])
+}
+
+/// Whether every file the override names is one whose exports a framework or tool dictates, where
+/// tangle already has [`FRAMEWORK_REQUIREMENT`] off: an exemption there would exempt nothing.
+fn dictated_only(ctx: &Ctx<'_>, scope: &Scope) -> bool {
+    let files: Vec<std::path::PathBuf> = ctx.files.iter().map(|f| f.to_path_buf()).collect();
+    let conventions = Conventions::from_files(&files, |f| std::fs::read_to_string(ctx.root.join(f)).ok());
+    scope.within(ctx.files, |f| conventions.dictates(f))
 }
 
 /// Whether an override turns the formatter back on. Any `formatter` table does, unless it says

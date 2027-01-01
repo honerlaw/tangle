@@ -80,7 +80,10 @@ rule turned off everywhere, by one pattern or several: fix its findings, or acce
 `tangle baseline`. Nor is a value the formatter tangle runs would refuse, such as a `printWidth` above
 Biome's 320. A `select` is not turned into
 [`only`](linters/native.md#ruff-a-group-at-a-time); where `tangle.toml` already has one, the
-report says which entries it leaves off entirely, and they get no exemption. A Biome rule
+report says which entries it leaves off entirely, and they get no exemption. Biome's
+`noDefaultExport` turned off only in files a framework or tool loads, such as `src/app/**` in an
+Expo Router app, is already so and gets no exemption
+([What a framework requires](linters/native.md#what-a-framework-requires)). A Biome rule
 that has since been renamed is reported by its old name.
 
 `--reason` must cite a record, as every exemption's does, or nothing is written. It goes on every

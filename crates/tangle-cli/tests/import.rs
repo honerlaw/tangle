@@ -174,3 +174,26 @@ fn a_second_import_changes_nothing_and_what_is_written_stands() {
     assert!(report.contains("nothing new for tangle.toml"), "{report}");
     assert_eq!(read(&dir, "tangle.toml"), once);
 }
+
+#[test]
+fn a_default_export_off_where_the_framework_loads_the_file_is_already_so() {
+    let off = |glob: &str| {
+        format!(r#"{{"includes": ["{glob}"], "linter": {{"rules": {{"style": {{"noDefaultExport": "off"}}}}}}}}"#)
+    };
+    let biome = format!(r#"{{"overrides": [{}, {}]}}"#, off("src/app/**"), off("src/lib/**"));
+    let files = [
+        (
+            "package.json",
+            r#"{"name": "app", "dependencies": {"expo-router": "1"}}"#,
+        ),
+        ("biome.json", biome.as_str()),
+        ("src/app/_layout.tsx", "export default function L() {}\n"),
+        ("src/lib/x.ts", "export default 1;\n"),
+    ];
+    let dir = project("framework-default-export", &files);
+    import(&dir, &["--reason", REASON]);
+    let toml = read(&dir, "tangle.toml");
+    // Expo Router loads every file under src/app/, where tangle already has the rule off.
+    assert_eq!(toml.matches("[[exemptions]]").count(), 1, "{toml}");
+    assert!(toml.contains("path = \"src/lib/**\""), "{toml}");
+}

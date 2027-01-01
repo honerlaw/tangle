@@ -85,19 +85,59 @@ const FRAMEWORKS: &[Framework] = &[
     },
 ];
 
-/// Each framework's globs.
-static FILES: LazyLock<Vec<GlobSet>> = LazyLock::new(|| {
-    let forms = |p: &str| match p.strip_prefix("src?/") {
+/// One file from each framework's globs and one beside it that it does not load:
+/// `(dependency, loaded, not loaded)`, paths from the package directory. The unit tests and the
+/// Biome integration tests both check every row.
+pub const EXAMPLES: &[(&str, &str, &str)] = &[
+    ("next", "app/(shop)/[id]/page.tsx", "app/(shop)/[id]/helper.tsx"),
+    ("next", "src/app/api/x/route.ts", "src/lib/route.ts"),
+    ("next", "pages/api/hello.ts", "lib/hello.ts"),
+    ("next", "src/middleware.ts", "src/lib/middleware.ts"),
+    ("next", "src/app/icon2.tsx", "src/app/icon.test.tsx"),
+    (
+        "expo-router",
+        "src/app/(tabs)/_layout.tsx",
+        "src/components/_layout.tsx",
+    ),
+    ("expo-router", "app/(tabs)/[id].tsx", "components/[id].tsx"),
+    ("@react-router/dev", "app/routes/home.tsx", "app/lib/home.tsx"),
+    ("@remix-run/react", "app/entry.client.tsx", "app/client.tsx"),
+    (
+        "@sveltejs/kit",
+        "src/routes/a/+page.server.ts",
+        "src/routes/a/helper.ts",
+    ),
+    ("@sveltejs/kit", "src/hooks.server.ts", "src/lib/hooks.ts"),
+    ("nuxt", "server/api/x.get.ts", "lib/x.ts"),
+    ("nuxt", "app/composables/useX.ts", "app/lib/useX.ts"),
+    ("astro", "src/pages/rss.xml.ts", "src/lib/rss.ts"),
+    ("gatsby", "gatsby-node.js", "src/gatsby-node.js"),
+    ("@tanstack/react-router", "src/routes/a.tsx", "src/lib/a.tsx"),
+    ("@docusaurus/core", "sidebars.ts", "src/sidebars.ts"),
+    ("remotion", "remotion/Root.tsx", "remotion/Other.tsx"),
+    ("@storybook/react", "src/ui/button.stories.tsx", "src/ui/button.tsx"),
+];
+
+/// A pattern's forms: `src?/x` is `x` and `src/x`.
+fn forms(p: &str) -> Vec<String> {
+    match p.strip_prefix("src?/") {
         Some(rest) => vec![rest.to_string(), format!("src/{rest}")],
         None => vec![p.to_string()],
-    };
-    FRAMEWORKS
-        .iter()
-        .map(|f| globs(f.files.iter().flat_map(|p| forms(p))))
-        .collect()
-});
+    }
+}
+
+/// Framework `index`'s globs, each in every form, from the package directory and without the
+/// extension: `*` stays inside one directory, and `{…}` and `[…]` are as `globset` reads them.
+#[must_use]
+pub fn patterns(index: usize) -> Vec<String> {
+    FRAMEWORKS[index].files.iter().flat_map(|p| forms(p)).collect()
+}
+
+/// Each framework's globs.
+static FILES: LazyLock<Vec<GlobSet>> = LazyLock::new(|| (0..FRAMEWORKS.len()).map(|i| globs(patterns(i))).collect());
 
 /// The frameworks a `package.json` declares, in any section, by index.
+#[must_use]
 pub fn declared(manifest: &serde_json::Value) -> BTreeSet<usize> {
     let names: Vec<&String> = [
         "dependencies",
@@ -124,12 +164,14 @@ pub fn declared(manifest: &serde_json::Value) -> BTreeSet<usize> {
 }
 
 /// Whether one of the frameworks `used` names its routes in `app/routes.ts`.
+#[must_use]
 pub fn has_route_config(used: &BTreeSet<usize>) -> bool {
     used.iter()
         .any(|&i| FRAMEWORKS[i].dependencies.contains(&"@react-router/dev"))
 }
 
 /// Whether framework `index` loads `inside`, a path from the package directory without its extension.
+#[must_use]
 pub fn loads(index: usize, inside: &Path) -> bool {
     FILES[index].is_match(inside)
 }

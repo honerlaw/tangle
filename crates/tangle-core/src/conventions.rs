@@ -45,17 +45,23 @@ pub struct Conventions {
 impl Conventions {
     #[must_use]
     pub fn load(project: &Project) -> Self {
+        Self::from_files(project.files(), |f| project.read(f).ok())
+    }
+
+    /// The conventions of a project with these files (project-relative), read through `read`.
+    #[must_use]
+    pub fn from_files(files: &[PathBuf], read: impl Fn(&Path) -> Option<String>) -> Self {
         let mut out = Conventions::default();
         out.packages.insert(PathBuf::new());
         let mut own: BTreeMap<PathBuf, BTreeSet<usize>> = BTreeMap::new();
-        for f in project.files() {
+        for f in files {
             if in_node_modules(f) {
                 continue;
             }
             let dir = f.parent().map(Path::to_path_buf).unwrap_or_default();
             match f.file_name().and_then(|n| n.to_str()) {
                 Some("package.json") => {
-                    let manifest = project.read(f).ok().and_then(|t| serde_json::from_str(&t).ok());
+                    let manifest = read(f).and_then(|t| serde_json::from_str(&t).ok());
                     own.insert(
                         dir.clone(),
                         manifest.map(|m| frameworks::declared(&m)).unwrap_or_default(),
@@ -75,13 +81,13 @@ impl Conventions {
             out.npm.insert(dir.clone(), used);
         }
         // Every path is relative to `app/`, or to what `relative('./x')` gives.
-        for f in project.files().iter().filter(|f| script_stem(f) == Some("routes")) {
+        for f in files.iter().filter(|f| script_stem(f) == Some("routes")) {
             let app = f.ancestors().find(|d| {
                 let package = d.parent().and_then(|p| out.npm.get(p));
                 d.file_name().is_some_and(|n| n == "app") && package.is_some_and(frameworks::has_route_config)
             });
             let Some(app) = app else { continue };
-            let text = project.read(f).unwrap_or_default();
+            let text = read(f).unwrap_or_default();
             let relative = text.split("relative(").skip(1).filter_map(|r| r.split(QUOTES).nth(1));
             let bases: Vec<PathBuf> = [""].into_iter().chain(relative).map(|b| app.join(b)).collect();
             let named = named_modules(&text).flat_map(|p| bases.iter().map(move |b| normalize(&b.join(p))));
@@ -123,6 +129,20 @@ impl Conventions {
         let Some(stem) = script_stem(rel) else { return false };
         (stem.starts_with('.') && stem.ends_with("rc"))
             || (stem.ends_with(".config") && self.packages.contains(rel.parent().unwrap_or(Path::new(""))))
+    }
+
+    /// Each npm package directory, in path order, and the globs of the framework files it holds
+    /// ([`frameworks::patterns`]): from the directory, without the extension. With `**/.*rc` and
+    /// `<package>/*.config` for tool configs ([`Self::packages`]), these are every shape
+    /// [`Self::dictates`] gives a JavaScript or TypeScript file. Left out are the files React
+    /// Router's `app/routes.ts` names, which are paths, not shapes.
+    pub fn framework_patterns(&self) -> impl Iterator<Item = (&Path, Vec<String>)> {
+        self.npm.iter().map(|(dir, used)| {
+            (
+                dir.as_path(),
+                used.iter().flat_map(|&i| frameworks::patterns(i)).collect(),
+            )
+        })
     }
 
     /// The directories a manifest makes a package, the root included, in path order.
@@ -222,33 +242,7 @@ mod tests {
 
     #[test]
     fn each_framework_names_its_files_and_no_others() {
-        for (dep, runs, not) in [
-            ("next", "app/(shop)/[id]/page.tsx", "app/(shop)/[id]/helper.tsx"),
-            ("next", "src/app/api/x/route.ts", "src/lib/route.ts"),
-            ("next", "pages/api/hello.ts", "lib/hello.ts"),
-            ("next", "src/middleware.ts", "src/lib/middleware.ts"),
-            (
-                "expo-router",
-                "src/app/(tabs)/_layout.tsx",
-                "src/components/_layout.tsx",
-            ),
-            ("@react-router/dev", "app/routes/home.tsx", "app/lib/home.tsx"),
-            ("@remix-run/react", "app/entry.client.tsx", "app/client.tsx"),
-            (
-                "@sveltejs/kit",
-                "src/routes/a/+page.server.ts",
-                "src/routes/a/helper.ts",
-            ),
-            ("@sveltejs/kit", "src/hooks.server.ts", "src/lib/hooks.ts"),
-            ("nuxt", "server/api/x.get.ts", "lib/x.ts"),
-            ("nuxt", "app/composables/useX.ts", "app/lib/useX.ts"),
-            ("astro", "src/pages/rss.xml.ts", "src/lib/rss.ts"),
-            ("gatsby", "gatsby-node.js", "src/gatsby-node.js"),
-            ("@tanstack/react-router", "src/routes/a.tsx", "src/lib/a.tsx"),
-            ("@docusaurus/core", "sidebars.ts", "src/sidebars.ts"),
-            ("remotion", "remotion/Root.tsx", "remotion/Other.tsx"),
-            ("@storybook/react", "src/ui/button.stories.tsx", "src/ui/button.tsx"),
-        ] {
+        for &(dep, runs, not) in frameworks::EXAMPLES {
             let c = conventions(&[("web", dep)], &[]);
             assert!(c.runs(&Path::new("web").join(runs)), "{dep}: {runs}");
             assert!(c.dictates(&Path::new("web").join(runs)), "{dep}: {runs}");

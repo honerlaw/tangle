@@ -476,10 +476,14 @@ entries = ["tools/lint-fixtures/**", "evals/*.ts"]
     With no lockfile, or a yarn one, peers of registry packages are not known and a
     dependency used only as such a peer is reported.
 
-  A workspace package's use of a name only the root declares counts for the root. Framework
-  config keys are not read: a dependency that only a key implies (Expo installs
-  `expo-system-ui` for app.json's `userInterfaceStyle`) is never counted as used, so it needs a
-  cited exemption, and for the same reason it is never reported as undeclared.
+  A workspace package's use of a name only the root declares counts for the root. A setting in
+  a package's `app.json` that Expo applies through `expo-system-ui` uses it:
+  `expo.userInterfaceStyle` and `expo.android.userInterfaceStyle` (needed on Android),
+  `expo.backgroundColor` and `expo.ios.backgroundColor` (needed on iOS). `app.config.js` and
+  `app.config.ts` are code and are not read, so setting them there still needs a cited
+  exemption. No other framework config key is read: a dependency that only another key implies
+  is never counted as used, so it needs a cited exemption, and for the same reason it is never
+  reported as undeclared.
   `node_modules` is never read, so the answer is the same installed or not.
 - **`undeclared-dependency`**: a bare import of a package that neither the importing file's
   package nor the workspace root declares. Node built-ins, relative and `#` imports are
@@ -790,12 +794,31 @@ disallowed-methods = ["std::process::exit"]
   fights the formatter (`COM812`, `ISC001`), a rule that bans a whole environment (Biome
   `noNodejsModules`, `useImportExtensions`), or a duplicate of a tangle rule (Biome
   `noExcessiveCognitiveComplexity`, `noImportCycles`, `noUndeclaredDependencies`,
-  `noUnresolvedImports`), or a duplicate of a Biome rule (oxlint `require-await`). tangle never forces two rules that together reject every way of
+  `noUnresolvedImports`), a duplicate of a Biome rule (oxlint `require-await`), or a rule a
+  framework requires off, off only in the files it loads (Biome `noDefaultExport`, below). tangle never forces two rules that together reject every way of
   writing the same code: whenever tsc runs, Biome's `useLiteralKeys` is off, because tsc's
   forced `--noPropertyAccessFromIndexSignature` rejects `env.KEY` on an index-signature type
   and `useLiteralKeys` rejects `env["KEY"]`. Read such a property as `env["KEY"]`. Where tsc
   does not run, the rule stays on; where it runs, the rule is off in every file, including
   files outside every tsc project.
+- **What a framework requires.** A framework loads a route, and a tool its config, by the
+  module's default export, so Biome's `noDefaultExport` is off in those files and on
+  everywhere else: each package's framework files (the ones the unused-code rules count as
+  entries, where that package's `package.json` or one above it declares the framework), a
+  `<tool>.config.*` file beside a `package.json` or `pyproject.toml` or at the root, and a
+  `.<tool>rc.*` file anywhere. It is off in every such file, not only where the framework
+  reads the default export, so a default export in a TanStack route or a Nuxt `utils/` file is
+  not reported. A file React Router's `app/routes.ts` names outside `app/routes/` keeps the
+  rule (exempt it with a citation). The override is in the run config and the synced
+  `biome.jsonc` alike. In a file whose nearest `package.json` declares `expo`, tangle drops the
+  `noProcessEnv` and `noProcessGlobal` findings on a literal `process.env.EXPO_PUBLIC_<NAME>`
+  read, which Expo replaces at build time only in dot notation: neither rule takes an option,
+  so tangle reads the source at each finding. A bracket read, a destructured name, another
+  variable, any other use of `process`, and a write (`=`, `??=`, `+=`, `++`, `delete`) are still
+  reported, and so is the read in a package whose own `package.json` does not declare `expo`.
+  The synced `biome.jsonc` cannot express this, so an editor still marks those reads. Where tsc
+  runs, declare each such name on `NodeJS.ProcessEnv`: otherwise its forced
+  `--noPropertyAccessFromIndexSignature` reports the read as TS4111.
 - **The repository owns facts, not policy.** `format` takes formatter style, in the tool's own
   spelling (`semicolons = "asNeeded"` for Biome), and
   `rule-options` takes only options that name the repository's own entities or can only add
@@ -853,7 +876,9 @@ disallowed-methods = ["std::process::exit"]
   `biome.jsonc`, `.oxlintrc.json`, `clippy.toml` and `rustfmt.toml` at their roots, marked generated: the same rules, tangle's `exclude` as the
   tools' excludes, and each cited exemption as the tool's own per-path suppression, so an
   editor shows what `tangle check` reports. An exemption whose glob the tool cannot express is
-  left out and reported. Point the editor extension at the binary `tangle tools list` shows.
+  left out and reported. `biome.jsonc` also has `noDefaultExport` off where a framework or tool
+  loads the file, as `check` does; it cannot carry the accepted `process.env.EXPO_PUBLIC_*`
+  reads, which an editor still marks. Point the editor extension at the binary `tangle tools list` shows.
   Commit the synced files, or git-ignore them and run `tangle sync` in each clone.
   `external-config` catches a synced file that has drifted; `tangle sync --check` also catches
   one that is missing, so leave it out of CI when they are git-ignored.
@@ -862,8 +887,9 @@ disallowed-methods = ["std::process::exit"]
   tangle takes into `tangle.toml`: formatter style and rule options, and with
   `--reason "… (<record>)"` each rule turned off for some paths as an `[[exemptions]]` entry. Values
   already there win. Levels, thresholds, one tool's excludes and rules off everywhere are listed as
-  not carried, each with what to do. It changes no other file: delete the old configs, then
-  `tangle sync`. `--dry-run` only prints.
+  not carried, each with what to do. Biome's `noDefaultExport` off only in files a framework or
+  tool loads is already so and gets no exemption. It changes no other file: delete the old
+  configs, then `tangle sync`. `--dry-run` only prints.
 - **ty's environment.** ty resolves imports from `VIRTUAL_ENV`, else the nearest `.venv` from
   the project up to the root. A project that declares dependencies and has neither is a run
   error naming `uv sync`.
@@ -1100,6 +1126,20 @@ file-shape and unused-code rules, and ESLint where it has a flat config.
    a root in `[external.eslint]` lets them pass. Its `eslint-disable` comments must cite a record.
    To keep it out, use `enabled = false` with a cited reason.
 7. The Qlty plugin runs the file-shape and unused-code rules, so they report there too.
+
+### Upgrading to 6.1
+
+6.1 accepts three things Expo Router apps, and other framework apps, need
+([What a framework requires](#native-linters)): Biome's `noDefaultExport` is off in the files a
+framework or tool loads, a `process.env.EXPO_PUBLIC_*` read in an Expo package passes
+`noProcessEnv` and `noProcessGlobal`, and `expo-system-ui` counts as used when `app.json` sets a
+key that needs it.
+
+1. Run `tangle sync` if the synced configs are committed. Every `biome.jsonc` gains an override,
+   so until then `biome.jsonc` is an `external-config` finding, with or without a framework.
+2. Remove the `[[exemptions]]` entries that covered these findings: each now exempts nothing and
+   is a `suppression-unused` finding. A `biome-ignore` comment for them can go too.
+3. Run `tangle baseline --lower` once if the baseline holds them: those entries are stale.
 
 ### Upgrading to 6.0
 

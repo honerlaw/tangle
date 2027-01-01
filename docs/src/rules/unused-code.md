@@ -146,9 +146,14 @@ Limits to know:
 - With no lockfile, or a yarn one, peers of registry packages are not known, and a dependency
   used only as such a peer is reported.
 - A workspace package's use of a name only the root declares counts for the root.
-- Framework config keys are not read. A dependency that only a key implies (Expo installs
-  `expo-system-ui` for app.json's `userInterfaceStyle`) is never counted as used, so it needs
-  a cited [exemption](../exemptions.md). For the same reason it is never reported as
+- A setting in a package's `app.json` that Expo applies through `expo-system-ui` counts as a use
+  of it: `expo.userInterfaceStyle` and `expo.android.userInterfaceStyle` (needed on Android), and
+  `expo.backgroundColor` and `expo.ios.backgroundColor` (needed on iOS). `expo.ios.userInterfaceStyle`
+  and `expo.android.backgroundColor` do not. `app.config.js` and `app.config.ts` are code and are
+  not read, so a repository that sets these there still needs a cited
+  [exemption](../exemptions.md).
+- No other framework config key is read. A dependency that only another key implies is never
+  counted as used, so it needs a cited exemption. For the same reason it is never reported as
   undeclared.
 
 ## Undeclared dependencies

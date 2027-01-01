@@ -30,9 +30,12 @@ pub enum Form {
     Sync,
 }
 
-/// The six reasons tangle leaves a stable rule off: every exclusion names one.
+/// The reasons tangle leaves a stable rule off: every exclusion names one. A `framework
+/// requirement` is off only in the files the framework loads, by path; the others are off
+/// wherever they apply.
 pub const EXCLUSION_KINDS: &[&str] = &[
     "contradiction",
+    "framework requirement",
     "formatter conflict",
     "environment ban",
     "duplicate of a tangle rule",

@@ -47,6 +47,23 @@ impl Scope {
         scope
     }
 
+    /// Whether these are only files `inside` holds for: the scope was carried whole, some file of
+    /// `files` is in it, and every such file is `inside`.
+    pub fn within(
+        &self,
+        files: &std::collections::BTreeSet<&std::path::Path>,
+        inside: impl Fn(&std::path::Path) -> bool,
+    ) -> bool {
+        if self.globs.is_empty() || !self.left.is_empty() {
+            return false;
+        }
+        let Ok(set) = tangle_core::project::build_globset(&self.globs) else {
+            return false;
+        };
+        let mut named = files.iter().filter(|f| set.is_match(f)).peekable();
+        named.peek().is_some() && named.all(|f| inside(f))
+    }
+
     /// `rule` turned off in these files. `again` says a later override sets it to something else.
     pub fn off(&self, rule: String, again: bool) -> What {
         if again {

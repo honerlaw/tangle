@@ -13,7 +13,7 @@ pub mod config;
 pub mod conventions;
 pub mod exempt;
 pub mod finding;
-mod frameworks;
+pub mod frameworks;
 pub mod language;
 pub mod model;
 pub mod npm;

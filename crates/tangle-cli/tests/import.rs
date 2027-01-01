@@ -181,10 +181,11 @@ fn a_default_export_off_where_the_framework_loads_the_file_is_already_so() {
         format!(r#"{{"includes": ["{glob}"], "linter": {{"rules": {{"style": {{"noDefaultExport": "off"}}}}}}}}"#)
     };
     let biome = format!(
-        r#"{{"overrides": [{}, {}, {}]}}"#,
+        r#"{{"overrides": [{}, {}, {}, {}]}}"#,
         off("mobile/src/app/**"),
         off("mobile/src/lib/**"),
-        off("web/app/pages/**")
+        off("web/app/pages/**"),
+        off("nx/modules/**")
     );
     let files = [
         ("package.json", r#"{"name": "root", "private": true}"#),
@@ -203,13 +204,20 @@ fn a_default_export_off_where_the_framework_loads_the_file_is_already_so() {
         ),
         ("web/app/routes.ts", "export default [index(\"./pages/home.tsx\")];\n"),
         ("web/app/pages/home.tsx", "export default function H() {}\n"),
+        // Nuxt loads nx/modules/, but not the nested package's own src/.
+        ("nx/package.json", r#"{"name": "nx", "dependencies": {"nuxt": "3"}}"#),
+        ("nx/modules/bar/x.ts", "export default 1;\n"),
+        ("nx/modules/foo/package.json", r#"{"name": "foo"}"#),
+        ("nx/modules/foo/src/t.ts", "export default 1;\n"),
     ];
     let dir = project("framework-default-export", &files);
     import(&dir, &["--reason", REASON]);
     let toml = read(&dir, "tangle.toml");
     // Expo Router loads every file under mobile/src/app/, where tangle already has the rule off. The
-    // page only routes.ts names keeps the rule, so its exemption is written.
-    assert_eq!(toml.matches("[[exemptions]]").count(), 2, "{toml}");
+    // page only routes.ts names keeps the rule, and so does the package nested in nx/modules/, so
+    // their exemptions are written.
+    assert_eq!(toml.matches("[[exemptions]]").count(), 3, "{toml}");
     assert!(toml.contains("path = \"mobile/src/lib/**\""), "{toml}");
     assert!(toml.contains("path = \"web/app/pages/**\""), "{toml}");
+    assert!(toml.contains("path = \"nx/modules/**\""), "{toml}");
 }

@@ -43,8 +43,13 @@ fn only_a_whole_dot_read_is_inlined() {
     ] {
         assert!(!at(no), "{no}");
     }
-    // A column past the line, or on something else, is not a match.
+    // An assignment on a later line is still a write; a read ends at its own line otherwise.
+    assert!(!inlined("process.env.EXPO_PUBLIC_A\n  = \"1\";", 1));
+    assert!(!inlined("process.env.EXPO_PUBLIC_A\n\n  ??= \"1\";", 1));
+    assert!(inlined("f(process.env.EXPO_PUBLIC_A)\nconst b = 1;", 3));
+    // A column past the line, or on something else, is not a match, even with lines after it.
     assert!(!inlined("process.env.EXPO_PUBLIC_A", 40));
+    assert!(!inlined("a\nprocess.env.EXPO_PUBLIC_A", 3));
     assert!(!inlined("const a = process.env.EXPO_PUBLIC_A;", 1));
     // `undeleted` is not `delete`.
     assert!(at("undeleted(process.env.EXPO_PUBLIC_X);"));

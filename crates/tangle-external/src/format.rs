@@ -56,9 +56,7 @@ pub struct Outcome {
 }
 
 fn is_biome(rel: &Path) -> bool {
-    rel.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| biome::EXTENSIONS.contains(&e))
+    crate::dictated::is_script(rel)
 }
 
 fn is_python(rel: &Path) -> bool {

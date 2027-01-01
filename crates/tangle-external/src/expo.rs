@@ -83,24 +83,29 @@ impl Packages {
                 let text = texts
                     .entry(r.file.clone())
                     .or_insert_with(|| std::fs::read_to_string(root.join(&r.file)).ok());
-                let line = text
-                    .as_deref()
-                    .and_then(|t| t.lines().nth(r.line.saturating_sub(1) as usize));
-                !line.is_some_and(|l| inlined(l, r.column))
+                // From the finding's line to the end: an assignment may follow on a later line.
+                let from = text.as_deref().and_then(|t| {
+                    let skip = r.line.saturating_sub(1) as usize;
+                    let at: usize = t.split_inclusive('\n').take(skip).map(str::len).sum();
+                    t.get(at..).filter(|rest| !rest.is_empty())
+                });
+                !from.is_some_and(|f| inlined(f, r.column))
             })
             .collect()
     }
 }
 
-/// Whether the expression at `column` (1-based, in characters, as Biome reports it) of `line` is a
-/// read Expo inlines: `process.env.EXPO_PUBLIC_<NAME>`, whole, and not written to.
+/// Whether the expression at `column` (1-based, in characters, as Biome reports it) of the first
+/// line of `text` (that line and the rest of the file) is a read Expo inlines:
+/// `process.env.EXPO_PUBLIC_<NAME>`, whole, and not written to, on this line or a later one.
 #[must_use]
-pub fn inlined(line: &str, column: u32) -> bool {
+pub fn inlined(text: &str, column: u32) -> bool {
+    let line = text.lines().next().unwrap_or_default();
     let start = column.saturating_sub(1) as usize;
     let Some((at, _)) = line.char_indices().nth(start) else {
         return false;
     };
-    let (before, rest) = line.split_at(at);
+    let (before, rest) = text.split_at(at);
     let Some(after_prefix) = rest.strip_prefix(PREFIX) else {
         return false;
     };

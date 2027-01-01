@@ -36,3 +36,11 @@
 - Import fixture lesson: a package nested under a root that declares `expo-router` inherits it, so its `app/**` really is Expo Router's — the routed-file fixture has to sit beside the Expo package, not under it.
 - The import message now uses `FRAMEWORK_REQUIREMENT.2` (code review low: the reason text was unread). `tangle format` no longer builds the overrides (code review low: the formatter never reads them).
 - Code review lows kept as-is: a third copy of the manifest sections list in `expo.rs` and re-reading package.json per plan (small, bounded; noted for promote), `implied` had split `runs` from its doc comment — fixed.
+
+## Review triage 2027-01-01
+Code review (local-diff mode, fresh-context subagent) of the replan commit:
+- FIX (low) — `biome.rs` plan filter and `format.rs` `is_biome` hand-write the EXTENSIONS check: use `dictated::is_script`.
+- FIX (low) — `import.rs`: no import case for a package nested in another package's framework directory.
+- IGNORE — one failed run of the import test, then 7 passes: the Verifier ran the same fixed-directory test concurrently in the same target dir; not reproducible alone.
+- Absorbed fix: the EXPO_PUBLIC write check read only the finding's line, so `process.env.EXPO_PUBLIC_A` followed by `= "1"` on the next line was dropped as a read (Verifier second pass, reproduced). `inlined` now gets the text from the finding's line to the end of the file; the column and the preceding text stay on that line.
+- Verifier second pass: accept (all 12 criteria, both earlier defects re-tested fixed with its own fixtures).

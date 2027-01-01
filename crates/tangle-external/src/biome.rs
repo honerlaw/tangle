@@ -406,11 +406,7 @@ fn parser(root: &Path, files: &[PathBuf]) -> Parser {
 }
 
 pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
-    let files = routed(ctx, |rel| {
-        rel.extension()
-            .and_then(|e| e.to_str())
-            .is_some_and(|e| EXTENSIONS.contains(&e))
-    });
+    let files = routed(ctx, crate::dictated::is_script);
     if files.is_empty() {
         return Err(crate::tools::nothing_to_lint("biome", "JavaScript or TypeScript file"));
     }

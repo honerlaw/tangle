@@ -8,9 +8,9 @@
 //! the repository knows it, so it has no default.
 
 use crate::catalog;
+use crate::paths::project_path;
 use crate::tools::{
-    Ctx, Job, Output, Raw, accept, here, json, nothing_to_lint, options, outside_job, project_path, raw, routed, tail,
-    write,
+    Ctx, Job, Output, Raw, accept, here, json, nothing_to_lint, options, outside_job, raw, routed, tail, write,
 };
 use anyhow::{Context, Result, bail};
 use globset::{GlobBuilder, GlobSet, GlobSetBuilder};

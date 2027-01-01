@@ -11,10 +11,10 @@ tangle sync --check    # write nothing; exit 1 when one is missing or differs
 
 ## What it writes
 
-`ruff.toml`, `ty.toml` (one per ty root), `biome.jsonc`, `clippy.toml` and `rustfmt.toml`, at
+`ruff.toml`, `ty.toml` (one per ty root), `biome.jsonc`, `.oxlintrc.json`, `clippy.toml` and `rustfmt.toml`, at
 their roots, each marked generated.
 
-`ruff.toml`, `ty.toml` and `biome.jsonc` each hold:
+`ruff.toml`, `ty.toml`, `biome.jsonc` and `.oxlintrc.json` each hold:
 
 - the same rules `tangle check` runs;
 - tangle's `exclude`, as the tool's excludes;
@@ -43,6 +43,16 @@ To bring settings the other way, from configs the repository already has into `t
 Point the editor extension at the copy of the tool in tangle's cache, so the editor runs the
 version tangle pins. `tangle tools list` prints the cache directory and each tool's pinned
 version.
+
+## oxlint
+
+An editor needs `tsgolint` beside `oxlint`: point `OXLINT_TSGOLINT_PATH` at the copy in tangle's
+cache. It can differ from `tangle check` in two ways:
+
+- It judges under the tsconfig as written. tangle also applies the strict flags it forces on tsc, so
+  set those options in the tsconfig to see the same findings (`noUncheckedIndexedAccess` and
+  `exactOptionalPropertyTypes` change the most).
+- It also lints files no tsconfig includes, where types are missing and findings can be false.
 
 ## Rust
 

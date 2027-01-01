@@ -32,7 +32,8 @@ pub struct Directives {
 /// Where a directive counts, so one quoted in a string or a doc comment does not.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Place {
-    /// After a `//` or `/*` comment opener (JavaScript-family tools).
+    /// After a `//` or `/*` comment opener, or first on a line of its own, as inside a longer block
+    /// comment (JavaScript-family tools).
     Comment,
     /// Inside a `#` comment, which is where Python reads it.
     Anywhere,
@@ -50,6 +51,8 @@ const RS: &[&str] = &["rs"];
 
 static ESLINT_RE: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\beslint-disable(?:-next-line|-line)?\b").expect("regex"));
+static OXLINT_RE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"\boxlint-disable(?:-next-line|-line)?\b").expect("regex"));
 static BIOME_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\bbiome-ignore(?:-all|-start)?\b").expect("regex"));
 static TSC_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"@ts-(?:expect-error|ignore|nocheck)\b").expect("regex"));
 static RUFF_RE: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"#\s*(?:(?:ruff|flake8):\s*)?noqa\b").expect("regex"));
@@ -66,6 +69,12 @@ pub static ESLINT: Directives = Directives {
     extensions: JS,
     also: nothing,
     pattern: &ESLINT_RE,
+    place: Place::Comment,
+};
+pub static OXLINT: Directives = Directives {
+    extensions: JS,
+    also: nothing,
+    pattern: &OXLINT_RE,
     place: Place::Comment,
 };
 pub static BIOME: Directives = Directives {
@@ -219,7 +228,10 @@ impl Directives {
         let m = self.pattern.find(line)?;
         let before = &line[..m.start()];
         let counts = match self.place {
-            Place::Comment => before.contains("//") || before.contains("/*") || before.trim_start().starts_with('*'),
+            Place::Comment => {
+                let start = before.trim_start();
+                start.is_empty() || start.starts_with('*') || before.contains("//") || before.contains("/*")
+            }
             Place::Anywhere => true,
             Place::LineStart => before.trim().is_empty(),
         };
@@ -300,6 +312,21 @@ pub fn uncited(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_directive_counts_wherever_a_comment_can_start_it() {
+        for line in [
+            "// oxlint-disable-next-line",
+            "x(); /* oxlint-disable-line */",
+            " * oxlint-disable",
+            // Inside a block comment opened on an earlier line.
+            "oxlint-disable",
+            "   oxlint-disable typescript/no-floating-promises",
+        ] {
+            assert!(OXLINT.find(line).is_some(), "{line}");
+        }
+        assert!(OXLINT.find("const name = \"oxlint-disable\";").is_none());
+    }
 
     #[test]
     fn a_noqa_that_names_only_rules_left_out_is_not_judged_yet() {

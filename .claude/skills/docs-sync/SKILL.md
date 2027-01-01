@@ -38,7 +38,7 @@ Start from this map, then search, because one fact often appears on several page
 | `crates/tangle-core/src/complexity.rs` | `rules/import-graph.md` (hotspots) |
 | `crates/tangle-shape/src/` | `rules/file-shape.md` |
 | `crates/tangle-declare/src/`, `crates/tangle-select/src/` | `rules/declarative-checks.md` |
-| `crates/tangle-external/src/`: `detect.rs`, `ruff.rs`, `ty.rs`, `biome.rs`, `rust.rs`, `tools.rs`, `install.rs`, `owned.rs`; `catalog/` | `linters/native.md` |
+| `crates/tangle-external/src/`: `detect.rs`, `ruff.rs`, `ty.rs`, `biome.rs`, `oxlint.rs`, `oxlint/`, `tsconfig.rs`, `rust.rs`, `tools.rs`, `install.rs`, `owned.rs`; `catalog/` | `linters/native.md` |
 | `crates/tangle-external/src/lib.rs` | `linters/native.md`, `linters/outside.md`, `how-a-run-executes.md` |
 | `crates/tangle-external/src/`: `outside.rs`, `kustomize.rs`, `squawk.rs`, `catalog.rs`; `catalog/` | `linters/outside.md` |
 | `crates/tangle-external/src/sync.rs`, `owned.rs` | `editors.md` |

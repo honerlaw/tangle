@@ -621,6 +621,84 @@ sha256 = "05e787e03ae6fab32f20da72cecfd46f9791ae5794358e7aafd2c3af8c21a770"
 binary-sha256 = "05e787e03ae6fab32f20da72cecfd46f9791ae5794358e7aafd2c3af8c21a770"
 checked = "measured"
 
+[tools."oxlint"]
+version = "1.100.0"
+
+[[tools."oxlint".artifacts]]
+platform = "macos-aarch64"
+source = "release"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.100.0/oxlint-aarch64-apple-darwin.tar.gz"
+sha256 = "d2d2c88510fae0adffa7a6fa0bfd76a8dda6b955f5fd6a7c839065329ff586af"
+member = "oxlint-aarch64-apple-darwin"
+binary-sha256 = "feb360ac793e5befc826b97e1be84466eb9da326a0ea03deb97f3c643b9596d9"
+checked = "measured"
+
+[[tools."oxlint".artifacts]]
+platform = "macos-x86_64"
+source = "release"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.100.0/oxlint-x86_64-apple-darwin.tar.gz"
+sha256 = "2c465e0559931ba1cb925cc21726f4c5b89db3fa2817b427e0b33c4edf3286ad"
+member = "oxlint-x86_64-apple-darwin"
+binary-sha256 = "49d2cffef03f67c248ec25c36be267925b78df3b90e83c90e0693adc3ffa999e"
+checked = "measured"
+
+[[tools."oxlint".artifacts]]
+platform = "linux-x86_64"
+source = "release"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.100.0/oxlint-x86_64-unknown-linux-musl.tar.gz"
+sha256 = "b6a5e915b89e9881a80b1c6767a48e9e5263b6bc480ae0ced03608e48b45ace9"
+member = "oxlint-x86_64-unknown-linux-musl"
+binary-sha256 = "5c0ea18fdca519123e67c09295808e797b6c30d7edab2914d87932c0632908ca"
+checked = "measured"
+
+[[tools."oxlint".artifacts]]
+platform = "linux-aarch64"
+source = "release"
+url = "https://github.com/oxc-project/oxc/releases/download/oxlint_v1.100.0/oxlint-aarch64-unknown-linux-musl.tar.gz"
+sha256 = "275c5797a51309321a63a6adf940a700f7ba72b68e57587c92e9367f54e78dcb"
+member = "oxlint-aarch64-unknown-linux-musl"
+binary-sha256 = "7b3345fa5c01ffb749a4da07450462efe7a732c50e56d1da969727e94e85ce7a"
+checked = "measured"
+
+[tools."tsgolint"]
+version = "7.1.2000"
+
+[[tools."tsgolint".artifacts]]
+platform = "macos-aarch64"
+source = "npm"
+url = "https://registry.npmjs.org/@oxlint-tsgolint/darwin-arm64/-/darwin-arm64-7.1.2000.tgz"
+sha256 = "2ee0450dd746b3cb68e27220f6b2eb7517ae89ee15786760713170a285bedf61"
+member = "package/tsgolint"
+binary-sha256 = "bf1dba253b56a9aba4d1ce60f5841174b92c496ba0df0d40373b00f44066131b"
+checked = "upstream"
+
+[[tools."tsgolint".artifacts]]
+platform = "macos-x86_64"
+source = "npm"
+url = "https://registry.npmjs.org/@oxlint-tsgolint/darwin-x64/-/darwin-x64-7.1.2000.tgz"
+sha256 = "42c42067e3e644930fb256cc0403073a7db4bcf17b8e4c6ca77fc651a13e4de6"
+member = "package/tsgolint"
+binary-sha256 = "028f6293e08084aec18057a04c315f28822ada4c1734e821720c8099e9a77080"
+checked = "upstream"
+
+[[tools."tsgolint".artifacts]]
+platform = "linux-x86_64"
+source = "npm"
+url = "https://registry.npmjs.org/@oxlint-tsgolint/linux-x64/-/linux-x64-7.1.2000.tgz"
+sha256 = "3d34e0f21098ebd5787a00edfd673805f41b6f599c68ba04697a4a4da8a0874f"
+member = "package/tsgolint"
+binary-sha256 = "604a769fd88d17360eee43f83cc4c78ca3d735191f07e0a97d465805a9f3dd4b"
+checked = "upstream"
+
+[[tools."tsgolint".artifacts]]
+platform = "linux-aarch64"
+source = "npm"
+url = "https://registry.npmjs.org/@oxlint-tsgolint/linux-arm64/-/linux-arm64-7.1.2000.tgz"
+sha256 = "8449253e08d4f306e79929230635beeed12a14693208d9aa82b13a835ed1f4c6"
+member = "package/tsgolint"
+binary-sha256 = "b4b7bdc439f7a1f815afa330d1d6d0e80f0f38925cbf1b7db73657ce3ec184aa"
+checked = "upstream"
+
 [tools."trufflehog"]
 version = "3.100.1"
 

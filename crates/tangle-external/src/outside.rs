@@ -16,9 +16,9 @@
 
 use crate::catalog::{self, Unavailable};
 use crate::directives::{self, is_dockerfile};
+use crate::paths::{project_path, slash};
 use crate::tools::{
-    Ctx, Job, Output, Raw, Tool, accept, here, json, nothing_to_lint, options, outside_job, project_path, raw, routed,
-    slash, tail, write,
+    Ctx, Job, Output, Raw, Tool, accept, here, json, nothing_to_lint, options, outside_job, raw, routed, tail, write,
 };
 use anyhow::{Context, Result, anyhow, bail};
 use serde::Deserialize;

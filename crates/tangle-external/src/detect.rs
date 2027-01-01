@@ -1,7 +1,7 @@
 //! Language detection: the language linters a repository gets without naming them. Rust gets
 //! clippy and rustfmt per Cargo workspace root; Python gets Ruff over every Python file and ty
 //! per project; TypeScript and JavaScript get Biome over every such file and tsc per
-//! `tsconfig.json`. An `[external.<tool>]` section supplies facts and may set the roots
+//! `tsconfig.json`, and oxlint over the tsc projects it can judge ([`oxlint::assign`]). An `[external.<tool>]` section supplies facts and may set the roots
 //! detection would choose; `enabled = false` with a reason citing a record switches a tool off.
 //!
 //! The outside linters are detected too, each from the files it lints ([`OUTSIDE_DETECTED`]).
@@ -13,7 +13,7 @@
 //! `package.json` declares it ([`eslint_configs`]); a section replaces that.
 
 use crate::selection::Selection;
-use crate::{directives, kustomize, outside, squawk};
+use crate::{directives, kustomize, outside, oxlint, squawk, tsconfig};
 use anyhow::{Result, bail};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -66,12 +66,14 @@ pub struct Resolved {
     pub disabled: Vec<Disabled>,
     /// Why the reason for `[external.ruff] only` does not qualify, so every rule runs.
     pub uncited_only: Option<String>,
-    /// The outside tools, and `eslint`, that run with no section of their own, each with the first file it was
+    /// The outside tools, `eslint` and `oxlint`, that run with no section of their own, each with the first file it was
     /// detected from.
     pub detected: BTreeMap<String, PathBuf>,
     /// The tools that have something to lint but need a fact from the repository first, each with
     /// the first file they would lint.
     pub missing: Vec<(&'static str, PathBuf)>,
+    /// The tsc projects oxlint is not run on, each with why.
+    pub skipped: Vec<(String, String)>,
 }
 
 impl Resolved {
@@ -88,7 +90,7 @@ impl Resolved {
 ///
 /// When an `[external.<tool>]` section's `enabled` or `reason` has the wrong type, a reason comes
 /// without `enabled = false` or Ruff's `only`, or `only` names no rule or comes with
-/// `enabled = false`.
+/// `enabled = false`, or `[external.oxlint] projects` names one oxlint would never find.
 pub fn resolve(config: &Config, root: &Path, files: &[PathBuf]) -> Result<Resolved> {
     let mut external = config.external.clone();
     let uncited_only = narrowing(&mut external, root, &config.record_prefixes())?;
@@ -136,6 +138,13 @@ pub fn resolve(config: &Config, root: &Path, files: &[PathBuf]) -> Result<Resolv
             );
         }
     }
+    let skipped = if off.contains("oxlint") {
+        Vec::new()
+    } else {
+        // Where tsc is switched off, the projects it would have had.
+        let found = || detected_scope("tsc", root, files).map_or_else(Vec::new, |(_, p)| p);
+        oxlint::assign(&mut external, &mut detected, root, files, found)?
+    };
     let mut config = config.clone();
     config.external = external;
     Ok(Resolved {
@@ -144,6 +153,7 @@ pub fn resolve(config: &Config, root: &Path, files: &[PathBuf]) -> Result<Resolv
         uncited_only,
         detected,
         missing,
+        skipped,
     })
 }
 
@@ -364,7 +374,7 @@ pub fn cargo_roots(root: &Path, files: &[PathBuf]) -> Vec<String> {
             nearest.is_none_or(|(w, ws)| membership(w, ws, dir) == Membership::Excluded)
         })
         .map(|(dir, _)| {
-            let s = crate::tools::slash(dir);
+            let s = crate::paths::slash(dir);
             if s.is_empty() { ".".into() } else { s }
         })
         .collect();
@@ -387,7 +397,7 @@ fn membership(w: &Path, workspace: &toml::Value, dir: &Path) -> Membership {
     let Ok(rel) = dir.strip_prefix(w) else {
         return Membership::Stray;
     };
-    let rel = crate::tools::slash(rel);
+    let rel = crate::paths::slash(rel);
     let globs = |key: &str| -> Vec<String> {
         workspace
             .get(key)
@@ -448,7 +458,7 @@ fn eslint_configs(root: &Path, files: &[PathBuf]) -> Vec<PathBuf> {
 
 /// The directory of `file` as a root: `.` for the project's own.
 fn directory(file: &Path) -> String {
-    match crate::tools::slash(file.parent().unwrap_or(Path::new(""))) {
+    match crate::paths::slash(file.parent().unwrap_or(Path::new(""))) {
         d if d.is_empty() => ".".into(),
         d => d,
     }
@@ -475,61 +485,11 @@ fn declares(root: &Path, config: &Path, package: &str) -> bool {
     false
 }
 
-static TRAILING_COMMA: std::sync::LazyLock<regex::Regex> =
-    std::sync::LazyLock::new(|| regex::Regex::new(r",(\s*[}\]])").expect("regex"));
-
-/// A tsconfig read as JSON with comments and trailing commas, as tsc reads it.
-fn jsonc(text: &str) -> Option<serde_json::Value> {
-    serde_json::from_str(&TRAILING_COMMA.replace_all(&strip_comments(text), "$1")).ok()
-}
-
-type Chars<'a> = std::iter::Peekable<std::str::Chars<'a>>;
-
-/// `text` without its `//` and `/* */` comments; strings are kept whole.
-fn strip_comments(text: &str) -> String {
-    let mut out = String::with_capacity(text.len());
-    let mut chars = text.chars().peekable();
-    while let Some(c) = chars.next() {
-        match (c, chars.peek()) {
-            ('"', _) => copy_string(&mut chars, &mut out),
-            ('/', Some('/')) => while chars.next_if(|n| *n != '\n').is_some() {},
-            ('/', Some('*')) => skip_block_comment(&mut chars),
-            _ => out.push(c),
-        }
-    }
-    out
-}
-
-/// Copy a string literal whose opening quote was just read, escapes and all.
-fn copy_string(chars: &mut Chars<'_>, out: &mut String) {
-    out.push('"');
-    while let Some(c) = chars.next() {
-        out.push(c);
-        match c {
-            '\\' => out.extend(chars.next()),
-            '"' => return,
-            _ => {}
-        }
-    }
-}
-
-/// Skip a block comment whose `/` was just read.
-fn skip_block_comment(chars: &mut Chars<'_>) {
-    chars.next();
-    let mut last = ' ';
-    for n in chars.by_ref() {
-        if last == '*' && n == '/' {
-            return;
-        }
-        last = n;
-    }
-}
-
 /// tsc's projects: each `tsconfig.json`, root-relative. A solution-style one (`"files": []` and
 /// no `include`) checks nothing itself; the projects its `references` name take its place (Vite's
 /// `tsconfig.app.json` and `tsconfig.node.json`).
 fn tsconfigs(root: &Path, files: &[PathBuf]) -> Vec<String> {
-    let listed: BTreeSet<String> = files.iter().map(|f| crate::tools::slash(f)).collect();
+    let listed: BTreeSet<String> = files.iter().map(|f| crate::paths::slash(f)).collect();
     let mut out = BTreeSet::new();
     for f in files
         .iter()
@@ -539,12 +499,10 @@ fn tsconfigs(root: &Path, files: &[PathBuf]) -> Vec<String> {
             continue;
         };
         // tsc reports a tsconfig it cannot parse.
-        let solution = jsonc(&text).filter(|c| {
-            c.get("files").and_then(|v| v.as_array()).is_some_and(Vec::is_empty) && c.get("include").is_none()
-        });
+        let solution = tsconfig::jsonc(&text).filter(tsconfig::is_solution);
         match solution {
             None => {
-                out.insert(crate::tools::slash(f));
+                out.insert(crate::paths::slash(f));
             }
             Some(config) => out.extend(references(f, &config, &listed)),
         }
@@ -555,40 +513,10 @@ fn tsconfigs(root: &Path, files: &[PathBuf]) -> Vec<String> {
 /// The projects a solution-style tsconfig at `f` references, other than `tsconfig.json` files
 /// (each is found on its own, solution or not).
 fn references(f: &Path, config: &serde_json::Value, listed: &BTreeSet<String>) -> Vec<String> {
-    let dir = f.parent().unwrap_or(Path::new(""));
-    let paths = config
-        .get("references")
-        .and_then(|v| v.as_array())
+    tsconfig::reference_targets(f, config)
         .into_iter()
-        .flatten();
-    paths
-        .filter_map(|r| r.get("path")?.as_str())
-        .map(|path| {
-            let target = normalize(&dir.join(path));
-            let target = if target.extension().is_some_and(|e| e == "json") {
-                target
-            } else {
-                target.join("tsconfig.json")
-            };
-            crate::tools::slash(&target)
-        })
         .filter(|t| listed.contains(t) && t != "tsconfig.json" && !t.ends_with("/tsconfig.json"))
         .collect()
-}
-
-/// `a/./b/../c` as `a/c`, without touching the file system.
-fn normalize(p: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for c in p.components() {
-        match c {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 #[cfg(test)]
@@ -729,13 +657,6 @@ reason = "later"
         assert!(r.disabled.iter().any(|d| d.tool == "tsc" && d.problem.is_some()));
         assert!(ext.contains_key("ruff") && ext.contains_key("biome"));
         let _ = std::fs::remove_dir_all(&dir);
-    }
-
-    #[test]
-    fn a_tsconfig_is_read_as_tsc_reads_it() {
-        let v = jsonc("{\n  // \"files\": [],\n  \"include\": [\"https://x/*\"], /* c */\n}").unwrap();
-        assert!(v.get("files").is_none());
-        assert_eq!(v["include"][0], "https://x/*");
     }
 
     #[test]

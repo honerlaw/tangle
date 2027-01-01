@@ -69,7 +69,7 @@ Dependabot and Renovate can then propose new versions.
 
 tangle itself is one binary. A run also needs the tools it is asked to run:
 
-- **Ruff, ty, Biome and the outside linters** are fetched by tangle into its cache on first
+- **Ruff, ty, Biome, oxlint and the outside linters** are fetched by tangle into its cache on first
   use, at the versions the release pins. `tangle tools fetch` fetches them ahead of time. See
   [Outside linters](linters/outside.md).
 - **ESLint and tsc** run from the repository's `node_modules`; **rustfmt and clippy** run from

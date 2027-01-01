@@ -173,7 +173,7 @@ pub(crate) fn python_projects(files: &[PathBuf]) -> Vec<String> {
     let mut out: Vec<String> = files
         .iter()
         .filter(|f| f.file_name().is_some_and(|n| n == "pyproject.toml"))
-        .map(|f| crate::tools::slash(f.parent().unwrap_or(Path::new(""))))
+        .map(|f| crate::paths::slash(f.parent().unwrap_or(Path::new(""))))
         .collect();
     out.sort();
     out.dedup();
@@ -189,7 +189,7 @@ fn src(root: &Path, projects: &[String], form: Form) -> toml::Value {
     for d in dirs {
         for sub in [d.clone(), if d.is_empty() { "src".into() } else { format!("{d}/src") }] {
             out.push(match (form, sub.as_str()) {
-                (Form::Run, _) => crate::tools::slash(&root.join(&sub)),
+                (Form::Run, _) => crate::paths::slash(&root.join(&sub)),
                 (Form::Sync, "") => ".".into(),
                 (Form::Sync, _) => sub,
             });
@@ -441,7 +441,7 @@ mod tests {
         assert_eq!(src, [".", "src", "packages/pipeline", "packages/pipeline/src"]);
         let run = config(&dir, &files, &table(""), &[], &[], Form::Run).unwrap();
         assert!(
-            run.contains(&crate::tools::slash(&dir.join("packages/pipeline/src"))),
+            run.contains(&crate::paths::slash(&dir.join("packages/pipeline/src"))),
             "{run}"
         );
         let _ = std::fs::remove_dir_all(&dir);

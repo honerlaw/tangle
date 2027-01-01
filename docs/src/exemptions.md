@@ -50,6 +50,7 @@ A native linter's own suppressions are held to the same rule when tangle runs th
 | Tool | Directives |
 |---|---|
 | ESLint | `eslint-disable`, `eslint-disable-line`, `eslint-disable-next-line` |
+| oxlint | `oxlint-disable`, `oxlint-disable-line`, `oxlint-disable-next-line` |
 | Biome | `biome-ignore`, `biome-ignore-all`, `biome-ignore-start`, `biome-ignore-end` |
 | tsc | `@ts-expect-error`, `@ts-ignore`, `@ts-nocheck` |
 | Ruff | `# noqa`, `# ruff: noqa`, `# flake8: noqa` |

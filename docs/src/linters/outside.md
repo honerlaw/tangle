@@ -98,12 +98,12 @@ Each tangle release pins one version of every outside tool.
   against upstream's checksum file where one exists) and the extracted binary's.
 - **Every run re-hashes** the cached binary. A mismatch is a run error, never a silent
   re-fetch.
-- **Sources** are tried in order: the upstream release, a PyPI wheel, then `go install` of a
-  module whose `h1:` sum is recorded.
+- **Sources** are tried in order: the upstream release (for `tsgolint`, its npm package), a PyPI
+  wheel, then `go install` of a module whose `h1:` sum is recorded.
 - **checkov** is a `uv` virtual environment installed with `--require-hashes` from a
   compiled-in lock and verified file by file, so it needs `uv` on `PATH`.
 - **Your own binary.** `TANGLE_TOOL_<NAME>` points at a binary of your own, which must report
-  the pinned version.
+  the pinned version (`tsgolint` reports none, so it must be the same bytes).
 
 `tangle tools list` shows each tool's pinned version and cache state, `tangle tools fetch`
 fetches ahead of time, and `tangle tools verify` hashes every cached tool against the catalog.

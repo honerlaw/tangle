@@ -1,6 +1,6 @@
 # Native linters
 
-One config for the language linters. tangle runs seven of them and reports what they find as
+One config for the language linters. tangle runs eight of them and reports what they find as
 ordinary findings.
 
 | Tool | Name | Lints | Runs from | Config |
@@ -8,12 +8,13 @@ ordinary findings.
 | Ruff | `ruff` | Python, lint and format | tangle's catalog, pinned | tangle writes it |
 | ty | `ty` | Python types | tangle's catalog, pinned | tangle writes it |
 | Biome | `biome` | TypeScript and JavaScript, lint and format | tangle's catalog, pinned | tangle writes it |
+| oxlint | `oxlint` | TypeScript, type-aware rules only | tangle's catalog, pinned | tangle writes it |
 | ESLint | `eslint` | TypeScript and JavaScript | The repository's `node_modules` | The repository's own |
 | tsc | `tsc` | TypeScript types | The repository's `node_modules` | The repository's tsconfig, with strict flags forced |
 | rustfmt | `rustfmt` | Rust formatting | The repository's Rust toolchain | tangle writes it |
 | clippy | `clippy` | Rust | The repository's Rust toolchain | tangle writes it |
 
-- Ruff, ty and Biome are **owned**: tangle runs them from its catalog, at pinned versions
+- Ruff, ty, Biome and oxlint are **owned**: tangle runs them from its catalog, at pinned versions
   verified by checksum, under a config it writes from `tangle.toml`.
 - tsc, rustfmt and clippy run from the repository's own install, because they must match the
   TypeScript and Rust the build uses. tangle sets their strictness and writes rustfmt's and
@@ -32,6 +33,7 @@ No section is needed to turn these on: tangle runs each language's linters on wh
 | `.rs` files and a `Cargo.toml` | clippy (`--workspace`) and rustfmt, once per Cargo workspace root: a `Cargo.toml` with `[workspace]`, a package outside every workspace, or one its workspace excludes. A package inside a workspace that neither lists nor excludes it (a test fixture) is skipped: cargo refuses to build it there |
 | `.py` / `.pyi` files | Ruff over every Python file; ty once per `pyproject.toml` project, or at the root when there is none |
 | `.ts` `.tsx` `.mts` `.cts` `.js` `.jsx` `.mjs` `.cjs` files | Biome over every such file; tsc once per `tsconfig.json` under a `package.json` that declares `typescript`. A solution-style one (`"files": []`, no `include`) gives way to the projects its `references` name (Vite's `tsconfig.app.json` and `tsconfig.node.json`) |
+| The tsc projects above that lock TypeScript 6 or later | oxlint, for its type-aware rules ([below](#type-aware-typescript-rules)) |
 | `eslint.config.{js,mjs,cjs,ts,mts,cts}` under a `package.json` that declares `eslint` | ESLint, once per config directory that has a TypeScript or JavaScript file of its own, each run leaving out the directories nested configs take |
 
 ESLint's legacy `.eslintrc*` configs are not detected: ESLint 9 dropped them. With an
@@ -90,6 +92,7 @@ disallowed-methods = ["std::process::exit"]
 - **ty** sets every rule to error.
 - **Biome** turns on every stable rule, and a framework's rules (React, Next.js, Vue, test
   runners: Biome's domains) when a `package.json` depends on that framework.
+- **oxlint** runs every stable [type-aware rule](#type-aware-typescript-rules).
 
 Thresholds stay at each tool's defaults. The rules tangle leaves off are listed in the code,
 each with its kind:
@@ -100,6 +103,7 @@ each with its kind:
 | A rule that fights the formatter | Ruff `COM812`, `ISC001` |
 | A rule that bans a whole environment | Biome `noNodejsModules`, `useImportExtensions` |
 | A duplicate of a tangle rule | Biome `noExcessiveCognitiveComplexity`, `noImportCycles`, `noUndeclaredDependencies`, `noUnresolvedImports` |
+| A duplicate of a Biome rule | oxlint `require-await`, `no-for-in-array` |
 
 tangle never forces two rules that together reject every way of writing the same code.
 Whenever tsc runs, Biome's `useLiteralKeys` is off, because tsc's forced
@@ -126,6 +130,7 @@ The allowlists:
 | Ruff | `line-length`, `indent-width`, `quote-style`, `indent-style`, `line-ending`, `skip-magic-trailing-comma`, `docstring-code-format` | `isort`: `known-first-party`, `known-third-party`, `known-local-folder`, `extra-standard-library`; `flake8-tidy-imports`: `banned-api`, `banned-module-level-imports`; `flake8-import-conventions`: `extend-aliases`, `banned-aliases`, `banned-from`; `flake8-bugbear`: `extend-immutable-calls`; `flake8-type-checking`: `runtime-evaluated-base-classes`, `runtime-evaluated-decorators`; `pep8-naming`: `classmethod-decorators`, `staticmethod-decorators`; `pydocstyle`: `property-decorators` |
 | Biome | `indent-style`, `indent-width`, `line-width`, `line-ending`, `bracket-spacing`, `quote-style`, `jsx-quote-style`, `quote-properties`, `trailing-commas`, `semicolons`, `arrow-parentheses`, `bracket-same-line` | `noReactNativeRawText`: `skip`; `noRestrictedImports`: `paths`, `patterns`; `noRestrictedGlobals`: `deniedGlobals`; `noRestrictedTypes`: `types`; `useExhaustiveDependencies`: `hooks` |
 | ty | none | none (`roots` names its projects) |
+| oxlint | none | none (`projects` names its projects) |
 | rustfmt | `style`: rustfmt's stable options (`max_width`, `hard_tabs`, `tab_spaces`, `newline_style`, `use_small_heuristics`, `fn_params_layout`, `reorder_imports`, `reorder_modules`, `use_field_init_shorthand`, `use_try_shorthand`, `match_arm_leading_pipes`, `match_block_trailing_comma`, `merge_derives`, `remove_nested_parens`, `force_explicit_abi`, `style_edition` and the `*_width` heuristics) | none |
 | clippy | none | `disallowed-macros`, `disallowed-methods`, `disallowed-names`, `disallowed-types`, `doc-valid-idents` |
 
@@ -162,7 +167,49 @@ Without `only`, every stable rule runs.
 - **Not part of the selection:** syntax errors and `ruff format --check` still run. To leave
   formatting for later, exempt `ruff/format` with a cited reason.
 
-ty and Biome have no `only`.
+ty, Biome and oxlint have no `only`.
+
+## Type-aware TypeScript rules
+
+`no-floating-promises`, `no-misused-promises`, the `no-unsafe-*` family and
+`switch-exhaustiveness-check` need TypeScript's types, which Biome does not read. tangle runs them
+with `oxlint` and `tsgolint`, the type checker behind it, both from its catalog. Neither needs an
+install in the repository, and they run on TypeScript 7, which typescript-eslint does not load.
+
+```toml
+[external.oxlint]
+projects = ["packages/api/tsconfig.json"]   # default: the tsc projects it can judge
+```
+
+- **Every stable type-aware rule, at error,** and nothing else of oxlint's: Biome covers the rules
+  that need no types. The list, generated from the pinned release, is
+  `crates/tangle-external/catalog/oxlint-rules.json`. Left off: four that duplicate a Biome rule
+  (`require-await`, `prefer-readonly`, `prefer-reduce-type-parameter`, `no-for-in-array`), two that
+  contradict one (`promise-function-async`, `non-nullable-type-assertion-style`), and
+  `prefer-readonly-parameter-types`, which rejects every parameter of a library type.
+- **Which projects.** The tsc projects that lock TypeScript 6 or later: `tsgolint` applies
+  TypeScript 7's semantics whatever is installed, and under 5.x it would report false
+  `no-unsafe-*` findings. A project must be a `tsconfig.json`, or one that a `tsconfig.json`
+  references, because that is how `tsgolint` finds it. The summary of a check names each tsc
+  project left out, with the reason. `[external.oxlint] projects` replaces that choice, and runs an
+  older TypeScript too.
+- **Which files.** Those a project's `files` or `include` names, where the nearest `tsconfig.json`
+  above the file leads to that project. Not linted: a file reached only through an import, one
+  under a nested `tsconfig.json` that is not a project here, and one whose name contains `.min.`,
+  `-min.` or `_min.`, which oxlint takes for a bundle.
+- **The flags tangle forces on tsc hold here too,** so a rule does not call `String(parts[0])`
+  unnecessary where tsc rejects the code without it. Nothing in the repository is written for it.
+- **Install first.** Without the repository's packages every import is untyped and every use of one
+  a false finding. So a project whose `typescript` is not installed, or not at the locked version,
+  is not linted: it is an `oxlint/not-evaluated` finding (where tsc runs, tsc's own error ends the run
+  first). So is a project `tsgolint` cannot load, such as one on `moduleResolution: "node10"`, which
+  TypeScript 7 removed. With `[external.oxlint] projects`, a project that is not installed ends the
+  run.
+- **`oxlint-disable` comments** must cite a record. An `eslint-disable` comment does not silence
+  oxlint.
+
+To run an oxlint of your own (its other rules, or `jsPlugins`), switch tangle's off with a cited
+reason.
 
 ## tsc, clippy and rustfmt, strict by tangle
 
@@ -218,7 +265,8 @@ For the tools tangle writes a config for, these do not reach a run:
 - `biome.json` and `biome.jsonc`, nested ones included;
 - `clippy.toml`, `.clippy.toml` (unless `.cargo/config.toml` forces `CLIPPY_CONF_DIR`, as
   above), `rustfmt.toml`, `.rustfmt.toml`;
-- the `RUFF_*`, `TY_*` and `BIOME_*` variables.
+- `.oxlintrc.json`, `.oxlintrc.jsonc` and `oxlint.config.ts`, nested ones included;
+- the `RUFF_*`, `TY_*`, `BIOME_*`, `OXLINT_*`, `OXC_*` and `TSGOLINT_*` variables.
 
 ESLint's config and the tsconfigs are the repository's own and are read.
 [How a run executes](../how-a-run-executes.md#configuration) lists everything that is still
@@ -229,9 +277,9 @@ read.
 `external-config` reports:
 
 - a config file `tangle sync` did not write, or one that differs from what it writes
-  ([`tangle import`](../importing.md) moves its settings into `tangle.toml`);
-- a repository dependency on `ruff`, `ty` or `@biomejs/biome` locked at another version than
-  tangle's;
+  ([`tangle import`](../importing.md) moves its settings into `tangle.toml`, except oxlint's);
+- a repository dependency on `ruff`, `ty`, `@biomejs/biome`, `oxlint` or `oxlint-tsgolint` locked
+  at another version than tangle's;
 - an `exclude` glob or an exemption that a tool's synced config cannot express, so an editor
   still lints or shows what it covers.
 
@@ -269,7 +317,7 @@ other.
 ESLint's warnings are findings too, as under `--max-warnings 0`. `warnings = false` on a root lets
 them pass.
 
-A linter's own suppression comments (`eslint-disable`, `noqa`, `#[allow]` and the rest) are
+A linter's own suppression comments (`eslint-disable`, `oxlint-disable`, `noqa`, `#[allow]` and the rest) are
 held to tangle's citation rule. See [Exemptions](../exemptions.md#native-directives).
 
 ## The pool
@@ -278,5 +326,7 @@ Every job runs in one pool, `--jobs` wide, largest first.
 
 - Ruff and Biome get the workspace's files in chunks, each chunk single-threaded.
 - ty runs as one job per root, each on its own threads.
+- oxlint runs as one job on its own threads, or as several where the file names outgrow one command
+  line.
 - ESLint runs with its content-keyed cache in `node_modules/.cache/tangle/` and skips what
   git ignores.

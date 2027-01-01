@@ -12,7 +12,8 @@
 
 use crate::catalog;
 use crate::owned::{self, Exempted, Form, GENERATED};
-use crate::tools::{Ctx, Job, dir, here, outside_job, parse_ty, slash};
+use crate::paths::slash;
+use crate::tools::{Ctx, Job, dir, here, outside_job, parse_ty};
 use anyhow::{Result, bail};
 use std::path::{Path, PathBuf};
 

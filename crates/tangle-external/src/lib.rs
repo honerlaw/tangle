@@ -3,6 +3,7 @@
 //!
 //! - **Native linters** (Biome, ESLint, tsc, Ruff, ty, rustfmt, clippy) run from the
 //!   repository's own install, at the version its lockfile records ([`tools`]).
+//! - **oxlint** adds the type-aware TypeScript rules, from tangle's catalog ([`oxlint`]).
 //! - **Outside linters** (actionlint, zizmor, shellcheck, hadolint, tflint, checkov,
 //!   kube-linter, kubeconform, osv-scanner, trufflehog) are fetched at tangle's pinned
 //!   versions and checked by sha256 ([`catalog`], [`outside`]); `[external.kustomize]` renders
@@ -42,6 +43,8 @@ pub mod install;
 pub mod kustomize;
 pub mod outside;
 pub mod owned;
+pub mod oxlint;
+mod paths;
 pub mod ruff;
 mod ruff_rules;
 pub mod rust;
@@ -49,12 +52,14 @@ pub mod selection;
 pub mod squawk;
 pub mod sync;
 pub mod tools;
+mod tsconfig;
 pub mod ty;
 
 use anyhow::{Context as _, Result, bail};
 use catalog::Unavailable;
+use owned::NOT_EVALUATED;
 use rayon::prelude::*;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::Mutex;
@@ -86,6 +91,8 @@ pub struct External {
     disabled: Vec<detect::Disabled>,
     /// Why `[external.ruff] only` does not apply: its reason cites no record.
     uncited_only: Option<String>,
+    /// The tsc projects oxlint is not run on, each with why.
+    skipped: Vec<(String, String)>,
     jobs: usize,
 }
 
@@ -110,9 +117,6 @@ pub const BUILD: RuleInfo = RuleInfo {
     options: &[],
 };
 
-/// The check id of a detected tool's failure: `hadolint/not-evaluated`.
-const NOT_EVALUATED: &str = "not-evaluated";
-
 /// What reads the rendered cluster, as rule-id prefixes: unchecked when it cannot be built.
 const CLUSTER_CHECKS: [&str; 5] = [
     "kube-linter/",
@@ -124,7 +128,8 @@ const CLUSTER_CHECKS: [&str; 5] = [
 ];
 
 /// The catalog tools a project needs fetched: every enabled outside tool, detected or
-/// configured, plus the tools those run (actionlint runs shellcheck on `run:` blocks).
+/// configured, plus the tools those run (actionlint runs shellcheck on `run:` blocks, and oxlint
+/// runs tsgolint).
 ///
 /// # Errors
 ///
@@ -138,8 +143,10 @@ pub fn fetched_tools(config: &Config, root: &Path, files: &[PathBuf]) -> Result<
         .filter(|k| catalog.tools.contains_key(k.as_str()))
         .cloned()
         .collect();
-    if out.iter().any(|t| t == "actionlint") && !out.iter().any(|t| t == "shellcheck") {
-        out.push("shellcheck".into());
+    for (tool, runs) in [("actionlint", "shellcheck"), ("oxlint", "tsgolint")] {
+        if out.iter().any(|t| t == tool) && !out.iter().any(|t| t == runs) {
+            out.push(runs.into());
+        }
     }
     out.sort();
     Ok(out)
@@ -172,6 +179,7 @@ pub fn from_config(config: &Config, root: &Path, files: &[PathBuf], jobs: usize,
         uncited_only,
         detected,
         missing,
+        skipped,
     } = detect::resolve(config, root, files)?;
     let config = &config;
     let wanted =
@@ -222,6 +230,11 @@ pub fn from_config(config: &Config, root: &Path, files: &[PathBuf], jobs: usize,
         config: config.clone(),
         disabled,
         uncited_only,
+        skipped: if wanted(&["oxlint", "oxlint/"]) {
+            skipped
+        } else {
+            Vec::new()
+        },
         jobs: jobs.max(1),
     })
 }
@@ -252,11 +265,26 @@ impl Rule for External {
 
     fn notes(&self) -> Vec<String> {
         let narrowed = self.tools.iter().filter_map(|(t, table)| selection(t, table));
-        narrowed
-            .map(|s| {
-                let (on, all) = s.count();
-                format!("ruff: {on} of {all} rules on ([external.ruff] only)")
-            })
+        let ruff = narrowed.map(|s| {
+            let (on, all) = s.count();
+            format!("ruff: {on} of {all} rules on ([external.ruff] only)")
+        });
+        // One note per reason, naming every project it holds for.
+        let mut left_out: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
+        for (project, why) in &self.skipped {
+            left_out.entry(why).or_default().push(project);
+        }
+        let oxlint = left_out
+            .into_iter()
+            .map(|(why, projects)| format!("oxlint: left out {}: {why}", projects.join(", ")));
+        ruff.chain(oxlint).collect()
+    }
+
+    fn left_out(&self) -> Vec<&'static str> {
+        let ran = self.tools.iter().any(|(t, _)| t.name == "oxlint");
+        (!ran && !self.skipped.is_empty())
+            .then_some("oxlint")
+            .into_iter()
             .collect()
     }
 
@@ -282,9 +310,15 @@ impl Rule for External {
         let mut failures = Failures::new();
         let mut jobs = self.plan(ws, &scratch.0, k8s.as_ref(), !findings.is_empty(), &mut failures)?;
         jobs.sort_by_key(|j| std::cmp::Reverse(j.weight));
+        // A project can include files outside its own directory.
+        let handed: HashSet<PathBuf> = jobs
+            .iter()
+            .filter(|j| j.tool == "oxlint")
+            .flat_map(|j| j.args.iter().map(PathBuf::from))
+            .collect();
         // The directive scan reads every file a tool lints: it runs while the tools do.
         let (done, uncited) = std::thread::scope(|scope| {
-            let scan = scope.spawn(|| self.uncited_directives(ws));
+            let scan = scope.spawn(|| self.uncited_directives(ws, &handed));
             let done = run_pool(jobs, root, self.jobs);
             (done, scan.join().expect("the directive scan does not panic"))
         });
@@ -296,9 +330,9 @@ impl Rule for External {
         );
         // A tool may report a file outside the repository's own tree (one it reached through
         // a symlink or an ignored directory): tangle checks only the workspace.
-        let known: std::collections::HashSet<&Path> = ws.files().iter().map(PathBuf::as_path).collect();
+        let known: HashSet<&Path> = ws.files().iter().map(PathBuf::as_path).collect();
         // Overlapping runs (two tsconfigs that both include `src/`) report one problem twice.
-        let mut seen = std::collections::HashSet::new();
+        let mut seen = HashSet::new();
         let reported = raws
             .into_iter()
             .filter(|(_, raw)| raw.file.as_os_str().is_empty() || known.contains(raw.file.as_path()))
@@ -586,7 +620,7 @@ impl External {
             .collect()
     }
 
-    fn uncited_directives(&self, ws: &Workspace<'_>) -> Result<Vec<Finding>> {
+    fn uncited_directives(&self, ws: &Workspace<'_>, oxlint: &HashSet<PathBuf>) -> Result<Vec<Finding>> {
         let records = ws.config().record_prefixes();
         let mut out = Vec::new();
         for (tool, table) in &self.tools {
@@ -594,11 +628,14 @@ impl External {
                 .iter()
                 .map(|d| PathBuf::from(d.trim_start_matches("./").trim_start_matches('.')))
                 .collect();
+            let covers = |rel: &PathBuf| {
+                dirs.iter().any(|d| rel.starts_with(d)) || (tool.name == "oxlint" && oxlint.contains(rel))
+            };
             let only = selection(tool, table);
             let found: Vec<Finding> = ws
                 .files()
                 .par_iter()
-                .filter(|rel| tool.directives.reads(rel) && dirs.iter().any(|d| rel.starts_with(d)))
+                .filter(|rel| tool.directives.reads(rel) && covers(rel))
                 .flat_map_iter(|rel| {
                     let text = std::fs::read_to_string(ws.root().join(rel)).unwrap_or_default();
                     directives::uncited(
@@ -732,7 +769,7 @@ fn not_evaluated(tool: &str, file: &Path, failures: &[String]) -> Finding {
 /// ` (given a, b, c and 4 more)`: the workspace files among a job's arguments.
 fn handed(args: &[String], files: &[PathBuf]) -> String {
     const SHOWN: usize = 3;
-    let known: std::collections::HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
+    let known: HashSet<&Path> = files.iter().map(PathBuf::as_path).collect();
     let given: Vec<&str> = args
         .iter()
         .map(|a| a.strip_prefix("--lockfile=").unwrap_or(a))
@@ -808,7 +845,7 @@ fn run_pool(jobs: Vec<Job>, root: &Path, width: usize) -> Vec<Done> {
 }
 
 /// Variables outside tools read as configuration; a hermetic job runs without them.
-const SCRUBBED_PREFIXES: [&str; 16] = [
+const SCRUBBED_PREFIXES: [&str; 19] = [
     // clippy: CLIPPY_CONF_DIR, CLIPPY_ARGS (tangle sets the one it means), and the rustc flags a
     // variable could add, `--cap-lints` among them.
     "CLIPPY_",
@@ -818,6 +855,9 @@ const SCRUBBED_PREFIXES: [&str; 16] = [
     "RUFF_",
     "TY_",
     "BIOME_",
+    "OXLINT_",
+    "OXC_",
+    "TSGOLINT_",
     "SQUAWK_",
     "SHELLCHECK_",
     "HADOLINT_",

@@ -21,7 +21,8 @@ can still read a file that `exclude` drops.
 
 ### 2. Assemble the rules
 
-- The built-in rule plugins are created: the import-graph rules, unused code and file shape.
+- The built-in rule plugins are created: the import-graph rules, unused code, file shape and
+  React Native accessibility.
 - The declarative checks are built from the `[[checks]]` entries, and the linters from the
   `[external.<tool>]` sections.
 - Config is read while the rules are assembled, so some mistakes stop the run here, before any
@@ -70,8 +71,9 @@ The plugins run one after another, in this order:
    it);
 2. unused code;
 3. file shape;
-4. the declarative checks;
-5. the linters, native and outside.
+4. React Native accessibility;
+5. the declarative checks;
+6. the linters, native and outside.
 
 Three things to know about this step:
 
@@ -147,7 +149,8 @@ Each statement below is true for the part of a run it names, and not beyond it.
 
 tangle's own rules execute nothing from the repository:
 
-- the import-graph rules, file shape and unused code parse source files and read manifests,
+- the import-graph rules, file shape, unused code and React Native accessibility parse source
+  files and read manifests,
   lockfiles and config files;
 - no declarative check runs code from the repository.
 
@@ -175,7 +178,7 @@ there takes the place of the tool: the repository's own command runs instead, an
 are not the tool's.
 
 Run `tangle check` on a repository you would run `npm test` or `cargo build` on. To skip the
-linters, run `tangle check --only graph,unused,shape,declarative`.
+linters, run `tangle check --only graph,unused,shape,a11y,declarative`.
 
 ### Configuration
 

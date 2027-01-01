@@ -15,6 +15,7 @@
   - [Import bans](rules/import-bans.md)
 - [File shape](rules/file-shape.md)
 - [Unused code](rules/unused-code.md)
+- [React Native accessibility](rules/react-native-a11y.md)
 - [Declarative checks](rules/declarative-checks.md)
 - [Native linters](linters/native.md)
   - [Formatting](linters/formatting.md)

@@ -42,7 +42,7 @@ it; `tests = []` counts every importer toward fan-in. The same list tells the
 
 ## `[rules.<id>]`
 
-Every rule of the graph, unused and shape families takes a section, and every such section
+Every rule of the graph, unused, shape and a11y families takes a section, and every such section
 takes `severity` and `reason`. The meta rules and the `external-*` rules take no section: naming one is an
 unknown-rule error.
 
@@ -71,6 +71,7 @@ Each rule's own keys are on its page. A section replaces a rule's defaults key b
 | `[rules.file-length]` | `limits` | [File shape](rules/file-shape.md#file-length) |
 | `[rules.copied-code]` | `paths`, `extensions`, `exclude`, `min-tokens`, `min-files` | [File shape](rules/file-shape.md#copied-code) |
 | `[rules.cognitive-complexity]` | `paths`, `exclude`, `max` | [File shape](rules/file-shape.md#cognitive-complexity) |
+| `[rules.a11y-pressable-role-or-label]`, `[rules.a11y-valid-role]`, `[rules.a11y-image-description]`, `[rules.a11y-text-input-label]` | `paths`, `exclude`, `components` (given on one, it applies to all four) | [React Native accessibility](rules/react-native-a11y.md) |
 | `[rules.unused-file]` | `entries` | [Unused code](rules/unused-code.md) |
 | `[rules.unused-export]` | `entries` | [Unused code](rules/unused-code.md) |
 | `[rules.unused-dependency]` | none | [Unused code](rules/unused-code.md) |

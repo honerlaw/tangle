@@ -37,6 +37,7 @@ Start from this map, then search, because one fact often appears on several page
 | `conventions.rs`, `frameworks.rs`, `commands.rs` in `crates/tangle-core/src/`; `outside.rs`, `tool_config.rs`, `lookup.rs` in `crates/tangle-lang-typescript/src/` | `rules/unused-code.md` |
 | `crates/tangle-core/src/complexity.rs` | `rules/import-graph.md` (hotspots) |
 | `crates/tangle-shape/src/` | `rules/file-shape.md` |
+| `crates/tangle-a11y/src/` | `rules/react-native-a11y.md` |
 | `crates/tangle-declare/src/`, `crates/tangle-select/src/` | `rules/declarative-checks.md` |
 | `crates/tangle-external/src/`: `detect.rs`, `ruff.rs`, `ty.rs`, `biome.rs`, `oxlint.rs`, `oxlint/`, `tsconfig.rs`, `rust.rs`, `tools.rs`, `install.rs`, `owned.rs`; `catalog/` | `linters/native.md` |
 | `crates/tangle-external/src/lib.rs` | `linters/native.md`, `linters/outside.md`, `how-a-run-executes.md` |

@@ -22,6 +22,10 @@ finding is `<tool>/<check>`, such as `eslint/no-console` or `ruff/F401`.
 | `file-length` | shape | error | A file longer than its limit (200 lines of code) |
 | `copied-code` | shape | error | 100 or more copied tokens between two files, or inside one |
 | `cognitive-complexity` | shape | error | A function whose cognitive complexity exceeds `max` (15) |
+| `a11y-pressable-role-or-label` | a11y | error | A React Native pressable with neither a role nor a label |
+| `a11y-valid-role` | a11y | error | An `accessibilityRole` or `role` React Native does not accept |
+| `a11y-image-description` | a11y | error | A React Native image with neither a description nor a decorative mark |
+| `a11y-text-input-label` | a11y | error | A React Native text input with no label |
 | `unused-file` | unused | error | A source file no entry reaches through imports |
 | `unused-export` | unused | error | A TypeScript/JavaScript export no import in the project uses |
 | `unused-dependency` | unused | error | An npm dependency nothing imports, runs or configures |
@@ -41,6 +45,7 @@ Where each is explained:
 - graph: [Import-graph rules](import-graph.md) and [Import bans](import-bans.md);
 - shape: [File shape](file-shape.md);
 - unused: [Unused code](unused-code.md);
+- a11y: [React Native accessibility](react-native-a11y.md);
 - `kustomize/build`: [Outside linters](../linters/outside.md#kustomize);
 - `external-config` and `external-coverage`: [Native linters](../linters/native.md) and
   [Outside linters](../linters/outside.md);
@@ -56,6 +61,7 @@ Where each is explained:
 | `graph` | The import-graph rules |
 | `unused` | `unused-file`, `unused-export`, `unused-dependency`, `undeclared-dependency` |
 | `shape` | `one-export`, `file-length`, `copied-code`, `cognitive-complexity` |
+| `a11y` | `a11y-pressable-role-or-label`, `a11y-valid-role`, `a11y-image-description`, `a11y-text-input-label` |
 | `declarative` | Every `[[checks]]` entry |
 | `external` | Every native and outside linter, with `external-config`, `external-coverage` and `kustomize/build` |
 
@@ -92,7 +98,7 @@ A linter's findings take exemptions and baseline entries like any other finding.
 
 ## Severity
 
-A rule of the graph, unused or shape family takes a `[rules.<id>]` section, where its
+A rule of the graph, unused, shape or a11y family takes a `[rules.<id>]` section, where its
 severity can be changed or the rule turned off:
 
 ```toml

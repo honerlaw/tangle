@@ -11,6 +11,7 @@ repository = "https://github.com/honerlaw/tangle"
 rust-version = "1.88"
 
 [workspace.dependencies]
+tangle-a11y = { path = "crates/tangle-a11y" }
 tangle-core = { path = "crates/tangle-core" }
 tangle-lang-python = { path = "crates/tangle-lang-python" }
 tangle-lang-rust = { path = "crates/tangle-lang-rust" }

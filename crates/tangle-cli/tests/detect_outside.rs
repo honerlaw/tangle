@@ -253,7 +253,7 @@ fn tangles_own_rules_run_nothing_external() {
     f.write(&[("kustomization.yaml", "helmCharts: [] # BROKEN\n")]);
     // Any tool that started would fail; Qlty's plugin runs exactly this.
     let out = f
-        .command(&["check", ".", "--only", "graph,unused,shape,declarative"])
+        .command(&["check", ".", "--only", "graph,unused,shape,a11y,declarative"])
         .env("TANGLE_TOOL_TRUFFLEHOG", f.root.join("bin/absent"))
         .output()
         .unwrap();

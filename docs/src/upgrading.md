@@ -3,6 +3,28 @@
 Releases follow semantic versioning: a major release changes what a repository must do. Each
 section below is the list of steps for a repository moving onto that release.
 
+## To 7.0
+
+7.0 adds four React Native accessibility rules, the `a11y` family
+([React Native accessibility](rules/react-native-a11y.md)). They run without configuration.
+
+1. Run `tangle check`. Expect `a11y-pressable-role-or-label`, `a11y-valid-role`,
+   `a11y-image-description` and `a11y-text-input-label` findings. They come only from elements
+   bound to `react-native` in each file, so a repository with no React Native code sees none.
+   Fix them, or `tangle baseline` the rest.
+2. Two of the rules are policy, not fact. A bare `<Image>` is reported although a screen reader
+   skips it: write a description or a decorative mark (`accessible={false}`). A text input with
+   only a `placeholder` is reported: give it `accessibilityLabel` or `aria-label`.
+3. An app built on its own components, or on a library such as Tamagui, can name them in
+   `components` under any of the four rules. Name only components that set no role or label of
+   their own: Tamagui's `Button` sets `role="button"` itself, so naming it as a pressable reports
+   every use.
+4. Test files are left out by default. A `[rules.<a11y rule>]` section with its own `exclude`
+   replaces that default.
+5. Under Qlty the plugin now runs `tangle check --only graph,unused,shape,a11y,declarative`, so
+   the new findings appear there too. A Qlty setup that pins tangle below 7.0 keeps the older
+   plugin command; the plugin and tangle move to 7.0 together.
+
 ## To 6.0
 
 6.0 adds type-aware TypeScript rules, run by `oxlint`

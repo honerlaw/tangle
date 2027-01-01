@@ -26,7 +26,7 @@ Qlty downloads the binary from the repository's GitHub releases (`tangle-<target
 ## What the plugin runs
 
 ```sh
-tangle check . --only graph,unused,shape,declarative --format sarif
+tangle check . --only graph,unused,shape,a11y,declarative --format sarif
 ```
 
 - It runs once over the whole repository: a literal `.` target, no batching and no result

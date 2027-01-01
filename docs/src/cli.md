@@ -42,7 +42,7 @@ directory. [How a run executes](how-a-run-executes.md) describes what happens.
 | `--format text\|sarif\|json` | Output format. Default `text`. |
 | `-o`, `--output FILE` | Write the report to a file instead of stdout. |
 | `--strict` | Treat unresolved imports as findings (`unresolved-import`). |
-| `--only NAMES` | Run only these rule ids, tools or families (`graph`, `unused`, `shape`, `declarative`, `external`). Repeatable or comma-separated. An unknown name is an error. |
+| `--only NAMES` | Run only these rule ids, tools or families (`graph`, `unused`, `shape`, `a11y`, `declarative`, `external`). Repeatable or comma-separated. An unknown name is an error. |
 | `--config FILE` | Config file. Default `<PATH>/tangle.toml` when present. |
 | `--baseline FILE` | Baseline file. Default `<PATH>/tangle-baseline.json` when present. Only new or worsened findings are reported. |
 | `--no-baseline` | Ignore any baseline and report every finding. Conflicts with `--baseline`. |
@@ -70,6 +70,7 @@ stale.
 | `graph` | The import-graph rules |
 | `unused` | `unused-file`, `unused-export`, `unused-dependency`, `undeclared-dependency` |
 | `shape` | `one-export`, `file-length`, `copied-code`, `cognitive-complexity` |
+| `a11y` | `a11y-pressable-role-or-label`, `a11y-valid-role`, `a11y-image-description`, `a11y-text-input-label` |
 | `declarative` | Every `[[checks]]` entry |
 | `external` | Every native and outside linter |
 | a rule id | That rule, such as `banned-edges`, or a check's `id`. `external-coverage` is valid only when a linter or kustomize is assembled, and `external-config` only when Ruff, ty, Biome, oxlint, clippy or rustfmt is |

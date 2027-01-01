@@ -2,7 +2,10 @@
 
 tangle writes the configs of the linters it owns, so an editor extension that reads a
 repository's `ruff.toml` or `biome.jsonc` would otherwise see nothing. `tangle sync` writes
-those files into the repository, so an editor shows what `tangle check` reports.
+those files into the repository, so an editor shows what those linters report in `tangle check`.
+tangle's own rules (the import graph, file shape, unused code and
+[React Native accessibility](rules/react-native-a11y.md)) have no editor config and run in
+`tangle check` only.
 
 ```sh
 tangle sync            # write the synced configs

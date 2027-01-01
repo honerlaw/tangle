@@ -19,6 +19,7 @@ Every finding ends in one of three places:
 | Import graph | Import cycles, coupling and god modules, re-export fan-out, complexity × coupling hotspots, layering, banned imports, groups that must stay independent, unresolved imports | [Import-graph rules](rules/import-graph.md), [Import bans](rules/import-bans.md) |
 | File shape | Too many exports in a file, files that are too long, copied code, functions whose cognitive complexity is too high | [File shape](rules/file-shape.md) |
 | Unused code | Unused files, unused exports, unused npm dependencies, undeclared npm dependencies | [Unused code](rules/unused-code.md) |
+| React Native accessibility | Pressables with neither a role nor a label, invalid roles, images with no description, text inputs with no label | [React Native accessibility](rules/react-native-a11y.md) |
 | Declarative checks | Conventions you state in `tangle.toml`: values that must agree across files, code patterns, coverage lists, required and forbidden files | [Declarative checks](rules/declarative-checks.md) |
 | Native linters | What Ruff, ty, Biome, oxlint, ESLint, tsc, rustfmt and clippy report, with every stable rule on; tool configs that drifted; source files no tool covers | [Native linters](linters/native.md), [Formatting](linters/formatting.md) |
 | Outside linters | Problems in workflows, shell scripts, Dockerfiles, Terraform, Kubernetes manifests, Postgres migrations, dependencies and secrets | [Outside linters](linters/outside.md) |

@@ -1004,7 +1004,6 @@ impl Lock {
     }
 }
 
-/// A `scripts` word runs `dep`: its name, its last path segment, or a command it installs.
 /// The dependencies the settings of config file `name` need ([`IMPLIED`]).
 fn implied<'a>(name: &'a str, config: &'a Value) -> impl Iterator<Item = &'static str> + 'a {
     IMPLIED
@@ -1020,6 +1019,7 @@ fn implied<'a>(name: &'a str, config: &'a Value) -> impl Iterator<Item = &'stati
         .map(|(_, _, dep)| *dep)
 }
 
+/// A `scripts` word runs `dep`: its name, its last path segment, or a command it installs.
 fn runs(dep: &str, words: &BTreeSet<String>) -> bool {
     let last = dep.rsplit('/').next().unwrap_or(dep);
     words.contains(dep)

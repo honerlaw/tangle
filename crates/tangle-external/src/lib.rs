@@ -36,6 +36,7 @@
 pub mod biome;
 pub mod catalog;
 pub mod detect;
+pub mod dictated;
 pub mod directives;
 mod expo;
 pub mod format;

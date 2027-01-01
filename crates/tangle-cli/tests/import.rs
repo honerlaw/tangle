@@ -180,20 +180,36 @@ fn a_default_export_off_where_the_framework_loads_the_file_is_already_so() {
     let off = |glob: &str| {
         format!(r#"{{"includes": ["{glob}"], "linter": {{"rules": {{"style": {{"noDefaultExport": "off"}}}}}}}}"#)
     };
-    let biome = format!(r#"{{"overrides": [{}, {}]}}"#, off("src/app/**"), off("src/lib/**"));
+    let biome = format!(
+        r#"{{"overrides": [{}, {}, {}]}}"#,
+        off("mobile/src/app/**"),
+        off("mobile/src/lib/**"),
+        off("web/app/pages/**")
+    );
     let files = [
+        ("package.json", r#"{"name": "root", "private": true}"#),
+        ("biome.json", biome.as_str()),
         (
-            "package.json",
+            "mobile/package.json",
             r#"{"name": "app", "dependencies": {"expo-router": "1"}}"#,
         ),
-        ("biome.json", biome.as_str()),
-        ("src/app/_layout.tsx", "export default function L() {}\n"),
-        ("src/lib/x.ts", "export default 1;\n"),
+        ("mobile/src/app/_layout.tsx", "export default function L() {}\n"),
+        // Biome does not lint a stylesheet, so it neither needs the exemption nor blocks "already so".
+        ("mobile/src/app/global.css", "body {}\n"),
+        ("mobile/src/lib/x.ts", "export default 1;\n"),
+        (
+            "web/package.json",
+            r#"{"name": "web", "dependencies": {"@react-router/dev": "7"}}"#,
+        ),
+        ("web/app/routes.ts", "export default [index(\"./pages/home.tsx\")];\n"),
+        ("web/app/pages/home.tsx", "export default function H() {}\n"),
     ];
     let dir = project("framework-default-export", &files);
     import(&dir, &["--reason", REASON]);
     let toml = read(&dir, "tangle.toml");
-    // Expo Router loads every file under src/app/, where tangle already has the rule off.
-    assert_eq!(toml.matches("[[exemptions]]").count(), 1, "{toml}");
-    assert!(toml.contains("path = \"src/lib/**\""), "{toml}");
+    // Expo Router loads every file under mobile/src/app/, where tangle already has the rule off. The
+    // page only routes.ts names keeps the rule, so its exemption is written.
+    assert_eq!(toml.matches("[[exemptions]]").count(), 2, "{toml}");
+    assert!(toml.contains("path = \"mobile/src/lib/**\""), "{toml}");
+    assert!(toml.contains("path = \"web/app/pages/**\""), "{toml}");
 }

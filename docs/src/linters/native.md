@@ -121,7 +121,9 @@ Biome's `noDefaultExport` is off in the files a framework or tool loads, and on 
 - each package's framework files, the same ones the [unused-code rules](../rules/unused-code.md)
   count as entries (Next.js, Expo Router, React Router and Remix, SvelteKit, Nuxt, Astro, Gatsby,
   TanStack Router, Docusaurus, Remotion and Storybook files), where that package's `package.json`
-  or one above it declares the framework;
+  or one above it declares the framework. A file belongs to its nearest `package.json`: a package
+  nested inside another's framework directory, such as `modules/foo/` under a Nuxt app, is judged
+  by its own paths, so `modules/foo/src/thing.ts` keeps the rule;
 - a `<tool>.config.*` file beside a `package.json` or `pyproject.toml`, or at the root;
 - a `.<tool>rc.*` file anywhere.
 

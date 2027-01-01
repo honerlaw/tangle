@@ -14,6 +14,7 @@
 //! ```
 
 use crate::catalog;
+use crate::dictated::Dictated;
 use crate::owned::{self, Exempted, Form, GENERATED};
 use crate::tools::{Ctx, Job, Parser, here, outside_job, parse_biome, routed};
 use anyhow::{Result, bail};
@@ -22,7 +23,6 @@ use serde_json::{Map, Value, json};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
-use tangle_core::conventions::Conventions;
 
 /// Rules tangle leaves off, each with its kind.
 pub const EXCLUDED: &[(&str, &str, &str)] = &[
@@ -78,7 +78,7 @@ pub const CONTRADICTS_TSC: (&str, &str, &str) = (
 
 /// A rule tangle turns off only in the files a framework or tool loads, with its kind: the
 /// framework loads a route, and a tool its config, by the module's default export, so the rule
-/// cannot be followed there. The files are [`dictated`]'s globs, in the run config and the synced
+/// cannot be followed there. The files are [`Dictated`]'s globs, in the run config and the synced
 /// `biome.jsonc` alike; everywhere else the rule stays on.
 pub const FRAMEWORK_REQUIREMENT: (&str, &str, &str) = (
     "noDefaultExport",
@@ -125,7 +125,7 @@ const REMOVED: &[(&str, &str)] = &[
 const CHUNK: usize = 500;
 
 /// The extensions Biome lints for tangle.
-pub const EXTENSIONS: &[&str] = &["js", "jsx", "mjs", "cjs", "ts", "tsx", "mts", "cts"];
+pub use crate::dictated::EXTENSIONS;
 
 #[derive(Debug, Deserialize)]
 pub struct Rules {
@@ -201,110 +201,6 @@ fn read(table: &toml::Table) -> Result<Options> {
         )?;
     }
     Ok(Options { format, rule_options })
-}
-
-/// Characters Biome's globs read as syntax; a path is written with each escaped.
-const GLOB_SYNTAX: &[char] = &['\\', '*', '?', '[', ']', '{', '}', '!'];
-
-/// `path` as a Biome glob that matches only itself.
-fn literal(path: &Path) -> String {
-    let mut out = String::new();
-    for c in path.to_string_lossy().chars() {
-        if GLOB_SYNTAX.contains(&c) {
-            out.push('\\');
-        }
-        out.push(c);
-    }
-    out
-}
-
-/// A `globset` pattern from a package directory, without the extension, as Biome globs: each
-/// `{…}` expanded (Biome cannot nest them), each `[…]` class spelled out as `{…}` (Biome has none),
-/// `/**` at the end followed by `/*`, and the script extensions added. Patterns whose classes are
-/// not a plain range or list are left out, which no framework row has.
-fn biome_globs(dir: &Path, pattern: &str) -> Vec<String> {
-    let prefix = if dir.as_os_str().is_empty() {
-        String::new()
-    } else {
-        format!("{}/", literal(dir))
-    };
-    let extensions = format!(".{{{}}}", EXTENSIONS.join(","));
-    owned::expand_braces(pattern)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|p| {
-            let p = classes(&p)?;
-            let tail = if p == "**" || p.ends_with("/**") { "/*" } else { "" };
-            Some(format!("{prefix}{p}{tail}{extensions}"))
-        })
-        .collect()
-}
-
-/// `icon[0-9]` as `icon{0,1,…,9}`; at most one class per pattern, as in the framework table.
-fn classes(p: &str) -> Option<String> {
-    let Some(open) = p.find('[') else {
-        return Some(p.to_string());
-    };
-    let close = open + p[open..].find(']')?;
-    let body: Vec<char> = p[open + 1..close].chars().collect();
-    let mut set = Vec::new();
-    let mut i = 0;
-    while i < body.len() {
-        if i + 2 < body.len() && body[i + 1] == '-' {
-            set.extend(body[i]..=body[i + 2]);
-            i += 3;
-        } else {
-            set.push(body[i]);
-            i += 1;
-        }
-    }
-    if set.is_empty() || set.iter().any(|c| GLOB_SYNTAX.contains(c) || *c == ',') || p[close..].contains('[') {
-        return None;
-    }
-    let alternatives: Vec<String> = set.iter().map(char::to_string).collect();
-    Some(format!(
-        "{}{{{}}}{}",
-        &p[..open],
-        alternatives.join(","),
-        &p[close + 1..]
-    ))
-}
-
-/// The Biome globs of every JavaScript and TypeScript file whose exports a framework or a tool
-/// dictates ([`tangle_core::conventions::Conventions::dictates`]): each package's framework
-/// files, `<package>/*.config.*` and `.<tool>rc.*` anywhere. [`FRAMEWORK_REQUIREMENT`] is off in them.
-#[must_use]
-pub fn dictated(root: &Path, files: &[PathBuf]) -> Vec<String> {
-    let conventions = Conventions::from_files(files, |f| std::fs::read_to_string(root.join(f)).ok());
-    let extensions = format!(".{{{}}}", EXTENSIONS.join(","));
-    let mut out = vec![format!("**/.*rc{extensions}")];
-    out.extend(conventions.packages().map(|dir| {
-        if dir.as_os_str().is_empty() {
-            format!("*.config{extensions}")
-        } else {
-            format!("{}/*.config{extensions}", literal(dir))
-        }
-    }));
-    for (dir, patterns) in conventions.framework_patterns() {
-        for p in patterns {
-            out.extend(biome_globs(dir, &p));
-        }
-    }
-    let mut seen = BTreeSet::new();
-    out.retain(|g| seen.insert(g.clone()));
-    out
-}
-
-/// `dictated` anchored at `root`, for a config tangle writes outside the project: Biome reads an
-/// override's globs from the config file's directory, so the run config needs absolute ones. The
-/// synced `biome.jsonc` sits at the root and keeps them relative.
-#[must_use]
-pub fn anchored(root: &Path, dictated: Vec<String>) -> Vec<String> {
-    let base = literal(root);
-    dictated
-        .into_iter()
-        .map(|g| format!("{}/{g}", base.trim_end_matches('/')))
-        .collect()
 }
 
 /// Every package any `package.json` in the workspace depends on.
@@ -433,7 +329,7 @@ pub fn config(
     table: &toml::Table,
     deps: &BTreeSet<String>,
     tsc: bool,
-    dictated: &[String],
+    dictated: &[Vec<String>],
     exclude: &[String],
     exempted: &[Exempted],
     form: Form,
@@ -465,10 +361,13 @@ pub fn config(
             .iter()
             .find(|r| r.name == FRAMEWORK_REQUIREMENT.0)
             .map_or("style", |r| r.group.as_str());
-        cfg["overrides"] = json!([{
-            "includes": dictated,
-            "linter": { "rules": { group: { FRAMEWORK_REQUIREMENT.0: "off" } } },
-        }]);
+        let off = |includes: &Vec<String>| {
+            json!({
+                "includes": includes,
+                "linter": { "rules": { group: { FRAMEWORK_REQUIREMENT.0: "off" } } },
+            })
+        };
+        cfg["overrides"] = Value::Array(dictated.iter().map(off).collect());
     }
     if form == Form::Sync {
         synced_scope(&mut cfg, exclude, exempted);
@@ -516,7 +415,7 @@ pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
         return Err(crate::tools::nothing_to_lint("biome", "JavaScript or TypeScript file"));
     }
     let deps = dependencies(ctx.root, ctx.files);
-    let dictated = anchored(ctx.root, dictated(ctx.root, ctx.files));
+    let dictated = Dictated::load(ctx.root, ctx.files).anchored(ctx.root);
     let text = config(table, &deps, ctx.tsc, &dictated, ctx.exclude, &[], Form::Run)?;
     let file = owned::run_config("biome.json", &text)?;
     let program = catalog::ready("biome")?.program;
@@ -546,123 +445,12 @@ pub fn plan(ctx: &Ctx<'_>, table: &toml::Table) -> Result<Vec<Job>> {
 mod tests {
     use super::*;
 
-    /// A project on disk holding `files` (project-relative path, text), and its file list.
-    fn project(name: &str, files: &[(String, String)]) -> (PathBuf, Vec<PathBuf>) {
-        let dir = std::env::temp_dir().join(format!("tangle-biome-{name}-{}", std::process::id()));
-        let _ = std::fs::remove_dir_all(&dir);
-        for (rel, text) in files {
-            let p = dir.join(rel);
-            std::fs::create_dir_all(p.parent().unwrap()).unwrap();
-            std::fs::write(p, text).unwrap();
-        }
-        (dir, files.iter().map(|(rel, _)| PathBuf::from(rel)).collect())
-    }
-
-    fn manifest(dep: &str) -> String {
-        format!(r#"{{"name":"x","devDependencies":{{"{dep}":"1"}}}}"#)
-    }
-
-    /// Whether Biome glob `globs` match `path`, read the way Biome reads them: `*` inside one
-    /// directory, `{…}` alternatives and `\` escapes.
-    fn matches(globs: &[String], path: &str) -> bool {
-        globs.iter().any(|g| {
-            globset::GlobBuilder::new(g)
-                .literal_separator(true)
-                .backslash_escape(true)
-                .build()
-                .unwrap_or_else(|e| panic!("{g}: {e}"))
-                .compile_matcher()
-                .is_match(path)
-        })
-    }
-
-    #[test]
-    fn dictated_globs_match_exactly_what_conventions_dictates() {
-        for (n, &(dep, runs, not)) in tangle_core::frameworks::EXAMPLES.iter().enumerate() {
-            // A package whose own manifest declares the framework, one under a parent that
-            // declares it, and one whose directory name is glob syntax.
-            for dir in ["web", "apps/[a]{b}", "parent/child"] {
-                let mut files = vec![
-                    (
-                        format!("{dir}/package.json"),
-                        manifest(if dir == "parent/child" { "left-pad" } else { dep }),
-                    ),
-                    (format!("{dir}/{runs}"), String::new()),
-                    (format!("{dir}/{not}"), String::new()),
-                ];
-                if dir == "parent/child" {
-                    files.push(("parent/package.json".into(), manifest(dep)));
-                }
-                let (root, list) = project(&format!("examples-{n}"), &files);
-                let globs = dictated(&root, &list);
-                let conventions = Conventions::from_files(&list, |f| std::fs::read_to_string(root.join(f)).ok());
-                for path in [format!("{dir}/{runs}"), format!("{dir}/{not}")] {
-                    assert_eq!(
-                        matches(&globs, &path),
-                        conventions.dictates(Path::new(&path)),
-                        "{dep}: {path} in {globs:?}"
-                    );
-                }
-                assert!(matches(&globs, &format!("{dir}/{runs}")), "{dep}: {dir}/{runs}");
-            }
-        }
-    }
-
-    #[test]
-    fn tool_configs_are_dictated_where_conventions_says() {
-        let files: Vec<(String, String)> = [
-            ("package.json", manifest("left-pad")),
-            ("web/package.json", manifest("left-pad")),
-            ("vite.config.ts", String::new()),
-            ("web/vitest.config.mts", String::new()),
-            ("web/.eslintrc.js", String::new()),
-            (".prettierrc.cjs", String::new()),
-            ("web/src/feature.config.ts", String::new()),
-            ("web/src/index.ts", String::new()),
-            ("web/src/app/page.tsx", String::new()),
-        ]
-        .into_iter()
-        .map(|(a, b)| (a.to_string(), b))
-        .collect();
-        let (root, list) = project("tool-configs", &files);
-        let globs = dictated(&root, &list);
-        let conventions = Conventions::from_files(&list, |f| std::fs::read_to_string(root.join(f)).ok());
-        for (path, yes) in [
-            ("vite.config.ts", true),
-            ("web/vitest.config.mts", true),
-            ("web/.eslintrc.js", true),
-            (".prettierrc.cjs", true),
-            ("web/src/feature.config.ts", false),
-            ("web/src/index.ts", false),
-            ("web/src/app/page.tsx", false),
-        ] {
-            assert_eq!(matches(&globs, path), yes, "{path} in {globs:?}");
-            assert_eq!(conventions.dictates(Path::new(path)), yes, "{path}");
-        }
-    }
-
-    #[test]
-    fn the_override_grows_with_packages_times_their_framework_globs() {
-        let mut files = vec![("package.json".to_string(), r#"{"name":"root"}"#.to_string())];
-        for i in 0..40 {
-            files.push((format!("apps/a{i}/package.json"), manifest("expo-router")));
-        }
-        let (root, list) = project("many-packages", &files);
-        let expo = tangle_core::frameworks::EXAMPLES
-            .iter()
-            .filter(|(d, _, _)| *d == "expo-router")
-            .count();
-        assert!(expo > 0);
-        // One package: its framework globs and its tool-config glob, past the root's config glob
-        // and the one `.<tool>rc` glob.
-        let per_package = dictated(&root, &list[..2]).len() - 2;
-        assert_eq!(dictated(&root, &list).len(), 40 * per_package + 2);
-        assert_eq!(per_package, 3, "src/app/**, app/** and *.config");
-    }
-
     #[test]
     fn the_override_is_in_the_run_and_the_synced_config() {
-        let dictated = vec!["app/**/*.{ts,tsx}".to_string()];
+        let dictated = vec![
+            vec!["**/.*rc.{ts,tsx}".to_string()],
+            vec!["app/**/*.{ts,tsx}".to_string(), "!app/pkg/**".to_string()],
+        ];
         let ex = [Exempted {
             code: "lint/suspicious/noConsole".into(),
             glob: "scripts/*.ts".into(),
@@ -670,15 +458,17 @@ mod tests {
         for form in [Form::Run, Form::Sync] {
             let text = config(&table(""), &BTreeSet::new(), false, &dictated, &[], &ex, form).unwrap();
             let cfg: Value = serde_json::from_str(text.trim_start_matches(|c| c != '{')).unwrap();
-            assert_eq!(cfg["overrides"][0]["includes"][0], "app/**/*.{ts,tsx}");
-            assert_eq!(
-                cfg["overrides"][0]["linter"]["rules"]["style"]["noDefaultExport"],
-                "off"
-            );
-            // Exemptions follow it in the synced file only.
+            assert_eq!(cfg["overrides"][1]["includes"][1], "!app/pkg/**");
+            for n in [0, 1] {
+                assert_eq!(
+                    cfg["overrides"][n]["linter"]["rules"]["style"]["noDefaultExport"],
+                    "off"
+                );
+            }
+            // Exemptions follow them in the synced file only.
             assert_eq!(
                 cfg["overrides"].as_array().unwrap().len(),
-                if form == Form::Sync { 2 } else { 1 }
+                if form == Form::Sync { 3 } else { 2 }
             );
         }
         assert!(owned::EXCLUSION_KINDS.contains(&FRAMEWORK_REQUIREMENT.1));
@@ -688,26 +478,6 @@ mod tests {
                 .iter()
                 .any(|r| r.name == FRAMEWORK_REQUIREMENT.0 && r.group == "style")
         );
-    }
-
-    #[test]
-    fn classes_and_braces_become_flat_alternatives() {
-        assert_eq!(classes("icon[0-3]").unwrap(), "icon{0,1,2,3}");
-        assert_eq!(classes("a[xy]b").unwrap(), "a{x,y}b");
-        assert!(classes("a[0-1][2-3]").is_none());
-        let g = biome_globs(Path::new("w"), "app/**/{page,icon[0-1]}");
-        assert_eq!(
-            g,
-            [
-                "w/app/**/page.{js,jsx,mjs,cjs,ts,tsx,mts,cts}",
-                "w/app/**/icon{0,1}.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"
-            ]
-        );
-        assert_eq!(
-            biome_globs(Path::new(""), "src/app/**"),
-            ["src/app/**/*.{js,jsx,mjs,cjs,ts,tsx,mts,cts}"]
-        );
-        assert_eq!(literal(Path::new("apps/[a]{b}")), "apps/\\[a\\]\\{b\\}");
     }
 
     fn table(s: &str) -> toml::Table {

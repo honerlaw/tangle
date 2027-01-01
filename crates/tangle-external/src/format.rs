@@ -151,8 +151,8 @@ fn format_biome(
 ) -> Result<()> {
     let deps = biome::dependencies(req.root, req.files);
     let tsc = config.external.contains_key("tsc");
-    let dictated = biome::anchored(req.root, biome::dictated(req.root, req.files));
-    let text = biome::config(table, &deps, tsc, &dictated, &config.exclude, &[], Form::Run)?;
+    // The formatter never reads the linter's overrides.
+    let text = biome::config(table, &deps, tsc, &[], &config.exclude, &[], Form::Run)?;
     let file = owned::run_config("biome.json", &text)?;
     let program = catalog::ready("biome")?.program;
     let head = [

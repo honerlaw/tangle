@@ -109,12 +109,17 @@ fn a_default_export_passes_only_where_a_framework_or_tool_loads_it() {
             "import { index } from \"@react-router/dev/routes\";\n\nexport default [index(\"./pages/home.tsx\")];\n",
         ),
         ("rr/app/pages/home.tsx", EXPORT),
+        // A package inside another package's framework directory: judged by its own manifest.
+        ("nx/modules/bar/x.ts", EXPORT),
+        ("nx/modules/foo/src/thing.ts", EXPORT),
     ]);
     for (dir, dep) in [
         ("parent", "expo-router"),
         ("parent/child", "left-pad"),
         ("apps/[a]", "expo-router"),
         ("rr", "@react-router/dev"),
+        ("nx", "nuxt"),
+        ("nx/modules/foo", "left-pad"),
     ] {
         files.push((format!("{dir}/package.json"), manifest(dep)));
     }
@@ -124,6 +129,7 @@ fn a_default_export_passes_only_where_a_framework_or_tool_loads_it() {
         "parent/child/lib/x.ts",
         "apps/[a]/lib/x.ts",
         "rr/app/pages/home.tsx",
+        "nx/modules/foo/src/thing.ts",
     ]
     .into_iter()
     .map(String::from)

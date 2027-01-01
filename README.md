@@ -804,7 +804,8 @@ disallowed-methods = ["std::process::exit"]
 - **What a framework requires.** A framework loads a route, and a tool its config, by the
   module's default export, so Biome's `noDefaultExport` is off in those files and on
   everywhere else: each package's framework files (the ones the unused-code rules count as
-  entries, where that package's `package.json` or one above it declares the framework), a
+  entries, where that package's `package.json` or one above it declares the framework, each file
+  judged from its nearest `package.json`), a
   `<tool>.config.*` file beside a `package.json` or `pyproject.toml` or at the root, and a
   `.<tool>rc.*` file anywhere. It is off in every such file, not only where the framework
   reads the default export, so a default export in a TanStack route or a Nuxt `utils/` file is
@@ -888,8 +889,9 @@ disallowed-methods = ["std::process::exit"]
   `--reason "… (<record>)"` each rule turned off for some paths as an `[[exemptions]]` entry. Values
   already there win. Levels, thresholds, one tool's excludes and rules off everywhere are listed as
   not carried, each with what to do. Biome's `noDefaultExport` off only in files a framework or
-  tool loads is already so and gets no exemption. It changes no other file: delete the old
-  configs, then `tangle sync`. `--dry-run` only prints.
+  tool loads is already so and gets no exemption; one over files only React Router's
+  `app/routes.ts` names is still exempted, since they keep the rule. It changes no other file:
+  delete the old configs, then `tangle sync`. `--dry-run` only prints.
 - **ty's environment.** ty resolves imports from `VIRTUAL_ENV`, else the nearest `.venv` from
   the project up to the root. A project that declares dependencies and has neither is a run
   error naming `uv sync`.
@@ -1135,8 +1137,8 @@ framework or tool loads, a `process.env.EXPO_PUBLIC_*` read in an Expo package p
 `noProcessEnv` and `noProcessGlobal`, and `expo-system-ui` counts as used when `app.json` sets a
 key that needs it.
 
-1. Run `tangle sync` if the synced configs are committed. Every `biome.jsonc` gains an override,
-   so until then `biome.jsonc` is an `external-config` finding, with or without a framework.
+1. Run `tangle sync` if the synced configs are committed. Every `biome.jsonc` gains overrides (one
+   for tool configs, one per package with framework files), so until then `biome.jsonc` is an `external-config` finding, with or without a framework.
 2. Remove the `[[exemptions]]` entries that covered these findings: each now exempts nothing and
    is a `suppression-unused` finding. A `biome-ignore` comment for them can go too.
 3. Run `tangle baseline --lower` once if the baseline holds them: those entries are stale.

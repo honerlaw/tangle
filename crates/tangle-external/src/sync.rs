@@ -100,7 +100,7 @@ pub fn sync_plan(root: &Path, config: &Config, files: &[PathBuf]) -> Result<Sync
             "biome" => {
                 let deps = crate::biome::dependencies(root, files);
                 let tsc = config.external.contains_key("tsc");
-                let dictated = crate::biome::dictated(root, files);
+                let dictated = crate::dictated::Dictated::load(root, files).overrides;
                 let text = crate::biome::config(table, &deps, tsc, &dictated, &config.exclude, &exempted, Form::Sync)?;
                 plan.files.push(("biome.jsonc".into(), text));
                 crate::biome::inexpressible(&exempted)

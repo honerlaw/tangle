@@ -83,29 +83,33 @@ impl Packages {
                 let text = texts
                     .entry(r.file.clone())
                     .or_insert_with(|| std::fs::read_to_string(root.join(&r.file)).ok());
-                // From the finding's line to the end: an assignment may follow on a later line.
-                let from = text.as_deref().and_then(|t| {
-                    let skip = r.line.saturating_sub(1) as usize;
-                    let at: usize = t.split_inclusive('\n').take(skip).map(str::len).sum();
-                    t.get(at..).filter(|rest| !rest.is_empty())
-                });
-                !from.is_some_and(|f| inlined(f, r.column))
+                // The whole file: a write or `delete` may sit on another line than the read.
+                let Some(t) = text.as_deref() else {
+                    return true;
+                };
+                let skip = r.line.saturating_sub(1) as usize;
+                let start: usize = t.split_inclusive('\n').take(skip).map(str::len).sum();
+                !inlined_in(t, start, r.column)
             })
             .collect()
     }
 }
 
-/// Whether the expression at `column` (1-based, in characters, as Biome reports it) of the first
-/// line of `text` (that line and the rest of the file) is a read Expo inlines:
-/// `process.env.EXPO_PUBLIC_<NAME>`, whole, and not written to, on this line or a later one.
-#[must_use]
-pub fn inlined(text: &str, column: u32) -> bool {
-    let line = text.lines().next().unwrap_or_default();
-    let start = column.saturating_sub(1) as usize;
-    let Some((at, _)) = line.char_indices().nth(start) else {
+/// Whether the expression at `column` (1-based, in characters, as Biome reports it) of the line
+/// that starts at byte `start` of `text` is a read Expo inlines: `process.env.EXPO_PUBLIC_<NAME>`,
+/// whole, and not written to. What comes before and after it is read across lines, as JavaScript
+/// reads it: `delete`, a prefix `++` or a `.` may end an earlier line, and `=` may start a later
+/// one, but a `++` or `--` after a line break is a new statement (no postfix operator follows a
+/// line break).
+pub fn inlined_in(text: &str, start: usize, column: u32) -> bool {
+    let Some(from) = text.get(start..) else {
         return false;
     };
-    let (before, rest) = text.split_at(at);
+    let line = from.lines().next().unwrap_or_default();
+    let Some((at, _)) = line.char_indices().nth(column.saturating_sub(1) as usize) else {
+        return false;
+    };
+    let (before, rest) = text.split_at(start + at);
     let Some(after_prefix) = rest.strip_prefix(PREFIX) else {
         return false;
     };
@@ -127,9 +131,12 @@ pub fn inlined(text: &str, column: u32) -> bool {
     if deleted || before.ends_with("++") || before.ends_with("--") {
         return false;
     }
-    let after = after.trim_start();
+    let trimmed = after.trim_start();
+    let broken = after[..after.len() - trimmed.len()].contains('\n');
+    let after = trimmed;
     let assigned = after.starts_with('=') && !after.starts_with("==") && !after.starts_with("=>");
-    !(assigned || WRITES.iter().any(|w| after.starts_with(w)))
+    let postfix_gone = |w: &&str| broken && (*w == "++" || *w == "--");
+    !(assigned || WRITES.iter().filter(|w| !postfix_gone(w)).any(|w| after.starts_with(w)))
 }
 
 #[cfg(test)]

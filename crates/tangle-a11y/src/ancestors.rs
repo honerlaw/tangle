@@ -29,7 +29,7 @@ pub fn around(node: Node<'_>, src: &[u8], kinds: &Kinds<'_>, kind: Kind) -> Arou
     if kind != Kind::Image {
         return Around::Judged(None);
     }
-    for (anc_node, anc) in &enclosing {
+    for (i, (anc_node, anc)) in enclosing.iter().enumerate() {
         match is_group(anc, kinds) {
             Tri::No => continue,
             Tri::Maybe => return Around::Unjudged,
@@ -38,13 +38,27 @@ pub fn around(node: Node<'_>, src: &[u8], kinds: &Kinds<'_>, kind: Kind) -> Arou
         if anc.names(&LABELS) {
             return Around::Named;
         }
-        return match other_content(*anc_node, node, src, kinds) {
-            Tri::No => Around::Judged(Some(anc.name.clone())),
-            Tri::Yes => Around::Named,
-            Tri::Maybe => Around::Unjudged,
+        // `TouchableWithoutFeedback` renders its child as the unit, keeping the child's label.
+        let clones = kinds.bindings.export(&anc.name).as_deref() == Some("TouchableWithoutFeedback");
+        let (group_node, group) = match i.checked_sub(1) {
+            Some(inner) if clones => (enclosing[inner].0, &enclosing[inner].1),
+            _ => (*anc_node, anc),
         };
+        return named_by(group_node, group, node, src, kinds);
     }
     Around::Judged(None)
+}
+
+/// The verdict of `group`, the unit a screen reader focuses, on the `image` inside it.
+fn named_by(group_node: Node<'_>, group: &Element<'_>, image: Node<'_>, src: &[u8], kinds: &Kinds<'_>) -> Around {
+    if group.names(&LABELS) {
+        return Around::Named;
+    }
+    match other_content(group_node, image, src, kinds) {
+        Tri::No => Around::Judged(Some(group.name.clone())),
+        Tri::Yes => Around::Named,
+        Tri::Maybe => Around::Unjudged,
+    }
 }
 
 /// The elements enclosing `node`, innermost first: those it is a child of, and those it is passed

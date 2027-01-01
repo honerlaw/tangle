@@ -166,6 +166,18 @@ fn every_touchable_is_a_pressable() {
         rn("<TouchableWithoutFeedback onPress={f}>{children}</TouchableWithoutFeedback>"),
         []
     );
+    // Its child is the unit a screen reader focuses: the child's label names the image in it.
+    let labelled = "<TouchableWithoutFeedback onPress={f}><View accessibilityRole=\"button\" accessibilityLabel=\"Close\"><Image source={x} /></View></TouchableWithoutFeedback>";
+    assert_eq!(rn(labelled), []);
+    let icon_only =
+        "<TouchableWithoutFeedback onPress={f}><View><Image source={x} /></View></TouchableWithoutFeedback>";
+    let both = [
+        (Check::PressableRoleOrLabel, "TouchableWithoutFeedback"),
+        (Check::ImageDescription, "Image"),
+    ];
+    let mut expected: Vec<(Check, String)> = both.iter().map(|(c, n)| (*c, (*n).to_string())).collect();
+    expected.sort();
+    assert_eq!(rn(icon_only), expected);
     // The others render a view of their own: a labelled child does not label them.
     let highlight = "<TouchableHighlight onPress={f}><View accessibilityLabel=\"Close\" /></TouchableHighlight>";
     assert_eq!(rn(highlight), one(Check::PressableRoleOrLabel, "TouchableHighlight"));

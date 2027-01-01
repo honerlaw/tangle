@@ -565,8 +565,9 @@ components = { IconButton = "pressable", Avatar = "image", Field = "text-input",
 
 - **Pressable.** A role or a label passes. `TouchableWithoutFeedback` renders no view of its
   own: it renders its only child and passes on only the props it is given, so a role, a label or
-  a spread on that child passes it too. So does a pressable left out as one unit: itself
-  `accessible={false}` (its children are then read on their own), hidden with `aria-hidden`,
+  a spread on that child passes it too, as does a child tangle cannot read (`{children}`). That
+  child is also the unit that names the images inside it. A pressable left out as one unit passes
+  too: itself `accessible={false}` (its children are then read on their own), hidden with `aria-hidden`,
   `accessibilityElementsHidden` or `importantForAccessibility` `"no"` / `"no-hide-descendants"`,
   or inside an element that hides its descendants. A modal's dismiss backdrop is such a case.
   `aria-hidden` hides only as `true` (`aria-hidden` or `aria-hidden={true}`): React Native reads
@@ -583,6 +584,9 @@ components = { IconButton = "pressable", Avatar = "image", Field = "text-input",
   button. A nested pressable is a control of its own and names nothing around it. A pressable with
   `accessible={false}` neither names nor hides what it holds.
 - **Text input.** A label passes, and so does a hiding mark on the input or an enclosing element.
+  On an enclosing element, `importantForAccessibility="no"` leaves out only that element, not
+  the input inside it, so only `"no-hide-descendants"`, `aria-hidden` and
+  `accessibilityElementsHidden` count there.
   `placeholder` is not a label: it disappears once text is typed, and WCAG 2.2's 3.3.2 does not
   accept it as one.
 - **Roles.** `accessibilityRole` takes React Native's `AccessibilityRole` values (40 in 0.89.1) and

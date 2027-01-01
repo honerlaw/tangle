@@ -177,3 +177,34 @@ fn the_first_star_that_has_a_name_provides_it() {
         &["x.ios.ts", "x.android.ts"],
     );
 }
+
+#[test]
+fn a_platform_without_a_variant_falls_back_to_the_directory() {
+    check(
+        "file-and-directory",
+        NATIVE,
+        USE,
+        &[("x.android.ts", A), ("x/index.ts", A), ("x/index.ios.ts", A)],
+        &["x.android.ts", "x/index.ts", "x/index.ios.ts"],
+    );
+}
+
+#[test]
+fn a_later_star_serves_the_platforms_an_earlier_one_does_not() {
+    check(
+        "partial-star",
+        NATIVE,
+        "import { a } from './barrel';\nconsole.log(a);\n",
+        &[
+            (
+                "barrel.ts",
+                "export * from './x';\nexport * from './y';\nexport * from './z';\n",
+            ),
+            PAIR[0],
+            ("x.android.ts", "export const other = 1;\n"),
+            ("y.ts", A),
+            ("z.ts", A),
+        ],
+        &["x.ios.ts", "y.ts"],
+    );
+}

@@ -4,7 +4,7 @@ mod suffixes;
 
 use std::collections::BTreeSet;
 use suffixes::{A, NATIVE, PAIR, USE, check, graph, reaches, set};
-use tangle_core::Graph;
+use tangle_core::{EdgeKind, Graph};
 
 #[test]
 fn files_loaded_by_path_and_package_entries_have_variants() {
@@ -80,6 +80,22 @@ fn the_list_is_inherited() {
         &shared,
         &both,
     );
+    for (name, base) in [
+        ("workspace-field", "@acme/tsconfig"),
+        ("workspace-directory", "@acme/tsconfig/rn"),
+    ] {
+        let files = [
+            (
+                "config/package.json",
+                r#"{"name":"@acme/tsconfig","tsconfig":"native.json"}"#,
+            ),
+            ("config/native.json", NATIVE),
+            ("config/rn/tsconfig.json", NATIVE),
+            PAIR[0],
+            PAIR[1],
+        ];
+        check(name, &extend(&format!("\"{base}\"")), USE, &files, &both);
+    }
     // The base is not installed, so the tsconfig cannot be loaded.
     let missing = r#"{"extends":"expo/tsconfig.base","compilerOptions":{"moduleSuffixes":[".ios",".android",""]}}"#;
     check("uninstalled", missing, USE, &PAIR, &both);
@@ -127,4 +143,50 @@ fn packages_resolve_when_the_list_has_no_empty_suffix() {
     assert_eq!(reaches(&g, "main.ts"), set(&["y.ts"]));
     let packages: BTreeSet<String> = g.externals.values().flatten().cloned().collect();
     assert_eq!(packages, set(&["dep", "fs"]));
+}
+
+#[test]
+fn a_referenced_project_gives_its_own_files_the_list() {
+    let native = r#"{"extends":"expo/tsconfig.base","include":["src"],"exclude":["src/web/**"],
+        "compilerOptions":{"moduleSuffixes":[".ios",".android",""]}}"#;
+    let g = graph(
+        "references",
+        &[
+            (
+                "tsconfig.json",
+                r#"{"files":[],"references":[{"path":"./tools"},{"path":"./tsconfig.app.json"}]}"#,
+            ),
+            ("tsconfig.app.json", native),
+            ("tools/tsconfig.json", "{}"),
+            ("tools/main.ts", USE),
+            ("tools/x.ios.ts", A),
+            ("src/main.ts", USE),
+            ("src/x.ios.ts", A),
+            ("src/x.android.ts", A),
+            ("src/web/main.ts", USE),
+            ("src/web/x.ios.ts", A),
+        ],
+    );
+    assert_eq!(reaches(&g, "src/main.ts"), set(&["src/x.ios.ts", "src/x.android.ts"]));
+    assert_eq!(g.edges.len(), 2);
+    assert_eq!(g.unresolved.len(), 2, "{:?}", g.unresolved);
+}
+
+#[test]
+fn a_base_named_without_json_is_inherited() {
+    let g = graph(
+        "base-name",
+        &[
+            ("tsconfig.json", r#"{"extends":"./tsconfig.base"}"#),
+            (
+                "tsconfig.base.json",
+                r#"{"compilerOptions":{"verbatimModuleSyntax":true}}"#,
+            ),
+            ("main.ts", "import { T } from './t';\nexport const x: T = 1;\n"),
+            ("t.ts", "export type T = number;\n"),
+        ],
+    );
+    // `verbatimModuleSyntax` keeps the import, though it is only used as a type.
+    let kinds: Vec<EdgeKind> = g.edges.iter().map(|e| e.kind).collect();
+    assert_eq!(kinds, [EdgeKind::Runtime]);
 }

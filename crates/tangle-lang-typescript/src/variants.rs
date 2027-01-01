@@ -4,7 +4,6 @@
 use crate::session::TsSession;
 use crate::view::{SOURCE_EXTENSIONS, View, without_suffix};
 use std::collections::BTreeSet;
-use std::ffi::OsStr;
 use std::path::Path;
 use tangle_core::{LocalId, Resolution};
 
@@ -37,7 +36,7 @@ impl TsSession {
         let Resolution::Internal { module, symbol } = found else {
             return found;
         };
-        let modules = self.variants(view, module, || plain().modules() == [module]);
+        let modules = self.variants(view, module, plain);
         if modules.len() == 1 || from.is_some_and(|f| modules.contains(&f)) {
             // A variant that imports its own name finds itself on its own platform.
             let module = from.filter(|f| modules.contains(f)).unwrap_or(module);
@@ -46,32 +45,54 @@ impl TsSession {
         Resolution::Variants { modules, symbol }
     }
 
-    /// `module` and the files beside it that differ from it only in a listed suffix.
-    fn variants(&self, view: &View, module: LocalId, written_out: impl FnOnce() -> bool) -> Vec<LocalId> {
+    /// `module` and what other platforms load for the same import. `plain` is what it resolves to
+    /// without suffixes.
+    fn variants(&self, view: &View, module: LocalId, plain: impl FnOnce() -> Resolution) -> Vec<LocalId> {
+        let Some(base) = self.without_listed(view, module) else {
+            return self.beside(view, module, None);
+        };
+        let plain = plain();
+        if plain.modules() == [module] {
+            return self.beside(view, module, None);
+        }
+        let mut out = self.beside(view, module, Some(base));
+        // A platform without a variant here loads what the import finds without suffixes, which
+        // may be elsewhere: `x/index.ts` beside `x.android.ts`.
+        if view.listed.iter().any(String::is_empty) {
+            out.extend(plain.modules().iter().flat_map(|m| self.beside(view, *m, None)));
+            out.sort_unstable();
+            out.dedup();
+        }
+        out
+    }
+
+    /// The name of `module`'s file without the listed suffix it carries, if it carries one.
+    fn without_listed(&self, view: &View, module: LocalId) -> Option<&str> {
+        without_suffix(self.stem(module)?, &view.listed)
+    }
+
+    /// The name of `module`'s file without its extension (`.d.ts` is one).
+    fn stem(&self, module: LocalId) -> Option<&str> {
+        let name = self.modules[module].path.file_name()?.to_str()?;
+        let extensions = SOURCE_EXTENSIONS.iter().filter(|e| name.ends_with(**e));
+        name.strip_suffix(extensions.max_by_key(|e| e.len())?)
+    }
+
+    /// `module` and the files in its directory named `base` (its own name when `None`) and a
+    /// listed suffix.
+    fn beside(&self, view: &View, module: LocalId, base: Option<&str>) -> Vec<LocalId> {
         let path = &self.modules[module].path;
-        let name = path.file_name().and_then(OsStr::to_str).unwrap_or_default();
-        // `.d.ts` is one extension.
-        let extension = SOURCE_EXTENSIONS
-            .iter()
-            .filter(|e| name.ends_with(**e))
-            .max_by_key(|e| e.len());
-        let Some(stem) = extension.and_then(|e| name.strip_suffix(e)) else {
+        let Some(stem) = self.stem(module) else {
             return vec![module];
         };
-        let base = match without_suffix(stem, &view.listed) {
-            Some(base) if !written_out() => base,
-            _ => stem,
+        let base = base.unwrap_or(stem);
+        let named = |s: &String| {
+            SOURCE_EXTENSIONS
+                .iter()
+                .find_map(|e| self.index.get(&path.with_file_name(format!("{base}{s}{e}"))).copied())
         };
-        let mut out: BTreeSet<LocalId> = view
-            .listed
-            .iter()
-            .filter(|s| format!("{base}{s}") != stem)
-            .filter_map(|s| {
-                SOURCE_EXTENSIONS
-                    .iter()
-                    .find_map(|e| self.index.get(&path.with_file_name(format!("{base}{s}{e}"))).copied())
-            })
-            .collect();
+        let others = view.listed.iter().filter(|s| format!("{base}{s}") != stem);
+        let mut out: BTreeSet<LocalId> = others.filter_map(named).collect();
         out.insert(module);
         out.into_iter().collect()
     }

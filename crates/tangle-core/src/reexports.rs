@@ -125,15 +125,44 @@ fn next(exports: &[Exports<'_>], module: ModuleId, symbol: &str) -> Vec<Target> 
     if symbol == "default" {
         return Vec::new();
     }
-    let has = |g: ModuleId| provides(exports, g, symbol, &mut HashSet::new());
-    ex.globs
-        .iter()
-        .map(|group| group.iter().copied().filter(|g| has(*g)).collect::<Vec<_>>())
-        .find(|group| !group.is_empty())
-        .unwrap_or_default()
-        .into_iter()
-        .map(|g| (g, Some(symbol.to_string())))
-        .collect()
+    let mut out = Vec::new();
+    // Modules already searched in vain: a wide barrel's `export *`s share much of what is below.
+    let mut missed = HashSet::new();
+    for group in &ex.globs {
+        let found = providers(exports, group, symbol, &mut missed);
+        let all = found.len() == group.len();
+        out.extend(found.into_iter().map(|g| (g, Some(symbol.to_string()))));
+        // The first `export *` that has the name provides it. Where only some platforms'
+        // variants have it, the others take it from a later one.
+        if all {
+            break;
+        }
+    }
+    out
+}
+
+/// The modules of `group` that make `symbol` available. `missed` holds modules already searched
+/// in vain, and gains those searched in vain here.
+fn providers(
+    exports: &[Exports<'_>],
+    group: &[ModuleId],
+    symbol: &str,
+    missed: &mut HashSet<ModuleId>,
+) -> Vec<ModuleId> {
+    if let [only] = group {
+        return Vec::from_iter(provides(exports, *only, symbol, missed).then_some(*only));
+    }
+    let mut out = Vec::new();
+    for g in group {
+        // Variants can find the name in the same place, so what a hit searched is not a miss.
+        let mut visited = missed.clone();
+        if provides(exports, *g, symbol, &mut visited) {
+            out.push(*g);
+        } else {
+            *missed = visited;
+        }
+    }
+    out
 }
 
 /// Whether `module` makes `symbol` available, directly or through glob re-exports.

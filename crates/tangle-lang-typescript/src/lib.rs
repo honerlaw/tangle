@@ -11,6 +11,7 @@ mod extract;
 mod lookup;
 mod outside;
 mod package;
+mod projects;
 mod session;
 mod tool_config;
 mod tsconfig;

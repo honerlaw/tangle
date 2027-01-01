@@ -66,8 +66,12 @@ every platform's file:
 - Otherwise the importer's platform does not matter: `a.ios.ts` importing `./b` also reaches
   `b.android.ts`. A cycle or a banned import can therefore be reported that no single platform
   has.
-- The list comes from the nearest `tsconfig.json`, or from one it `extends` by a relative path
-  or through a workspace package (`@acme/tsconfig/native.json`, by its path in that package).
+- Where a platform has no `x` file of its own or a plain one, the directory serves it:
+  `x.android.ts` beside `x/index.ts` reaches both.
+- The list comes from the nearest `tsconfig.json`, or from the first project it `references` that
+  includes the file. Either can inherit it through `extends`, by a relative path or from a
+  workspace package (`@acme/tsconfig/native.json`, found by its path or the package's `tsconfig`
+  field, not its `exports`).
   A list that only a base installed from npm sets is not read: repeat it in your own
   `tsconfig.json`.
 - What files outside the graph name (`.html`, `.vue`, `.svelte`, `.astro` and `.mdx` files,

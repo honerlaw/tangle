@@ -1157,8 +1157,10 @@ When two `package.json` files share a name, the first in path order wins.
   `x.ios.ts` importing `./x` finds itself. Otherwise the importer's platform does not
   matter (`a.ios.ts` importing `./b` also reaches `b.android.ts`), so a cycle or a
   banned import can be reported that no single platform has. The list comes from the
-  nearest `tsconfig.json`, or one it `extends` by a relative path or through a
-  workspace package; one that only a base from npm sets is not read. What files outside
+  nearest `tsconfig.json`, or the first project it `references` that includes the
+  file; either can inherit it through `extends`, by a relative path or from a
+  workspace package (by path or its `tsconfig` field, not its `exports`). One that
+  only a base from npm sets is not read. What files outside
   the graph name (`.html`, `.vue`, tool configs, Dockerfiles, …) resolves without it.
 - Assets (`./theme.css`, `@/logo.png`) are ignored; packages outside the
   workspace and Node built-ins are external.

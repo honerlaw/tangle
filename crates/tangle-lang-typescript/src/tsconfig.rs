@@ -1,6 +1,7 @@
 //! The `tsconfig.json` compiler options that decide whether TypeScript elides imports.
 
 use crate::package::package_name;
+use crate::projects::{Referenced, referenced};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -18,7 +19,7 @@ pub struct Elision {
 }
 
 /// Strip `//` and `/* */` comments and trailing commas, which tsconfig files allow.
-pub fn strip_jsonc(text: &str) -> String {
+fn strip_jsonc(text: &str) -> String {
     let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
     let mut i = 0;
@@ -60,6 +61,15 @@ pub fn strip_jsonc(text: &str) -> String {
         i += len;
     }
     out
+}
+
+/// A tsconfig as JSON; null when it cannot be read.
+fn read(project: &Project, config: &Path) -> serde_json::Value {
+    project
+        .read(config)
+        .ok()
+        .and_then(|t| serde_json::from_str(&strip_jsonc(&t)).ok())
+        .unwrap_or_default()
 }
 
 /// A tsconfig's module aliases: `paths` patterns (`@/*`) to targets (`./src/*`), resolved
@@ -123,6 +133,16 @@ struct Loaded {
     root_dir: Option<PathBuf>,
     /// `moduleSuffixes` (`.ios`, `.android`, the empty one), in order.
     suffixes: Option<Arc<Vec<String>>>,
+    /// The nearest `tsconfig.json` itself.
+    config: Option<PathBuf>,
+}
+
+/// `path` with `.json` added unless it has it (`tsconfig.base` → `tsconfig.base.json`).
+fn with_json(mut path: PathBuf) -> PathBuf {
+    if path.extension().is_none_or(|e| e != "json") {
+        path.as_mut_os_string().push(".json");
+    }
+    path
 }
 
 /// The `moduleSuffixes` these compiler options set.
@@ -140,6 +160,8 @@ pub struct Tsconfigs<'p> {
     workspace: &'p BTreeMap<String, PathBuf>,
     by_file: HashMap<PathBuf, Loaded>,
     by_dir: HashMap<PathBuf, Loaded>,
+    /// The projects each nearest tsconfig references.
+    references: HashMap<PathBuf, Arc<Vec<Referenced>>>,
 }
 
 impl<'p> Tsconfigs<'p> {
@@ -149,6 +171,7 @@ impl<'p> Tsconfigs<'p> {
             workspace,
             by_file: HashMap::new(),
             by_dir: HashMap::new(),
+            references: HashMap::new(),
         }
     }
 
@@ -162,19 +185,44 @@ impl<'p> Tsconfigs<'p> {
         self.nearest(dir).paths
     }
 
-    /// The `moduleSuffixes` that apply to a source file in `dir`, if its tsconfig sets any.
-    pub fn suffixes_for_dir(&mut self, dir: &Path) -> Option<Arc<Vec<String>>> {
-        self.nearest(dir).suffixes
+    /// The `moduleSuffixes` that apply to `file`: its nearest tsconfig's, or those of the first
+    /// project that tsconfig references which has the file.
+    pub fn suffixes_for(&mut self, file: &Path) -> Option<Arc<Vec<String>>> {
+        let nearest = self.nearest(file.parent().unwrap_or(Path::new("")));
+        let Some(config) = nearest.config else {
+            return nearest.suffixes;
+        };
+        let references = self
+            .references
+            .entry(config)
+            .or_insert_with_key(|config| Arc::new(referenced(self.project, config, read)))
+            .clone();
+        match references.iter().find(|r| r.has(file)) {
+            Some(r) => self.load(&r.config, 0).suffixes,
+            None => nearest.suffixes,
+        }
     }
 
-    /// A base named through a workspace package (`@acme/tsconfig/native.json`), by its path in
-    /// that package.
+    /// A base named through a workspace package, where TypeScript looks: the file
+    /// (`@acme/tsconfig/native.json`, with or without `.json`), the directory's `tsconfig.json`,
+    /// and for the package alone what its `package.json` names as `tsconfig`.
     fn workspace_base(&self, base: &str) -> Option<PathBuf> {
         let name = package_name(base);
         let dir = self.workspace.get(name)?;
-        let file = base[name.len()..].trim_start_matches('/');
-        let file = if file.is_empty() { "tsconfig.json" } else { file };
-        Some(normalize(&dir.join(file)))
+        let sub = base[name.len()..].trim_start_matches('/');
+        let named = || {
+            let manifest = read(self.project, &dir.join("package.json"));
+            Some(manifest.get("tsconfig")?.as_str()?.to_string())
+        };
+        let sub = if sub.is_empty() {
+            named().unwrap_or_default()
+        } else {
+            sub.to_string()
+        };
+        let path = normalize(&dir.join(sub));
+        [with_json(path.clone()), path.join("tsconfig.json")]
+            .into_iter()
+            .find(|p| self.project.contains(p))
     }
 
     fn nearest(&mut self, dir: &Path) -> Loaded {
@@ -183,7 +231,9 @@ impl<'p> Tsconfigs<'p> {
         }
         let config = dir.join("tsconfig.json");
         let loaded = if self.project.contains(&config) {
-            self.load(&config, 0)
+            let mut loaded = self.load(&config, 0);
+            loaded.config = Some(config);
+            loaded
         } else {
             match dir.parent() {
                 Some(parent) => self.nearest(parent),
@@ -241,17 +291,11 @@ impl<'p> Tsconfigs<'p> {
             // rarely set these options.
             let relative = base.starts_with('.');
             let path = if relative {
-                Some(normalize(&dir.join(&base)))
+                Some(with_json(normalize(&dir.join(&base)))).filter(|p| self.project.contains(p))
             } else {
                 self.workspace_base(&base)
             };
-            let Some(mut path) = path else { continue };
-            if path.extension().is_none_or(|e| e != "json") {
-                path.as_mut_os_string().push(".json");
-            }
-            if !self.project.contains(&path) {
-                continue;
-            }
+            let Some(path) = path else { continue };
             let inherited = self.load(&path, depth + 1);
             // A later base that does not set the suffixes keeps an earlier one's.
             let suffixes = inherited.suffixes.clone().or(loaded.suffixes.take());
@@ -268,12 +312,7 @@ impl<'p> Tsconfigs<'p> {
         if let Some(l) = self.by_file.get(config) {
             return l.clone();
         }
-        let json: serde_json::Value = self
-            .project
-            .read(config)
-            .ok()
-            .and_then(|t| serde_json::from_str(&strip_jsonc(&t)).ok())
-            .unwrap_or_default();
+        let json = read(self.project, config);
         let dir = config.parent().unwrap_or(Path::new("")).to_path_buf();
         // Inherited first, then this file's own options override.
         let mut loaded = if depth < 8 {

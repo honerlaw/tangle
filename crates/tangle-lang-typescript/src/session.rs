@@ -54,7 +54,7 @@ pub struct TsSession {
     pub views: Vec<View>,
     /// The view each module's nearest tsconfig asks for.
     pub module_views: Vec<usize>,
-    /// The same per package directory, for the files `package.json` names.
+    /// The same per package directory that has such a module, for the files `package.json` names.
     pub package_views: HashMap<PathBuf, usize>,
     /// Workspace package name → its directory (relative to the root). When two packages
     /// share a name, the first directory in path order wins.
@@ -69,6 +69,21 @@ pub struct TsSession {
 
 pub fn is_bare(spec: &str) -> bool {
     !spec.starts_with('.') && !spec.starts_with('/') && !spec.starts_with('#')
+}
+
+/// The view each package's own files have, where a tsconfig gives them suffixes.
+fn package_views(
+    modules: &[ModuleDecl],
+    views: &[usize],
+    manifests: &BTreeMap<PathBuf, serde_json::Value>,
+) -> HashMap<PathBuf, usize> {
+    let mut out = HashMap::new();
+    for (module, view) in modules.iter().zip(views).filter(|(_, view)| **view != 0) {
+        let package = module.path.ancestors().skip(1).find(|d| manifests.contains_key(*d));
+        out.entry(package.unwrap_or(Path::new("")).to_path_buf())
+            .or_insert(*view);
+    }
+    out
 }
 
 impl TsSession {
@@ -138,8 +153,7 @@ impl TsSession {
             index.insert(f.clone(), modules.len());
             elision.push(tsconfigs.for_dir(f.parent().unwrap_or(Path::new(""))));
             paths.push(tsconfigs.paths_for_dir(f.parent().unwrap_or(Path::new(""))));
-            let suffixes = tsconfigs.suffixes_for_dir(f.parent().unwrap_or(Path::new("")));
-            module_views.push(views.of(suffixes.as_deref(), project));
+            module_views.push(views.of(tsconfigs.suffixes_for(f).as_deref(), project));
             modules.push(ModuleDecl {
                 path: f.clone(),
                 name: f.with_extension("").to_string_lossy().replace('\\', "/"),
@@ -147,13 +161,7 @@ impl TsSession {
             });
         }
 
-        let package_views = manifests
-            .keys()
-            .map(|dir| {
-                let suffixes = tsconfigs.suffixes_for_dir(dir);
-                (dir.clone(), views.of(suffixes.as_deref(), project))
-            })
-            .collect();
+        let package_views = package_views(&modules, &module_views, &manifests);
         let layouts = tsconfigs.output_layouts();
         let manifests = manifests.into_iter().collect();
         TsSession {

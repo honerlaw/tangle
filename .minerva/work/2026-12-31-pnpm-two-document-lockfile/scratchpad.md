@@ -10,3 +10,8 @@
 - [solo] scope check: one unit, one PR, both pnpm-lock readers (tier: solo predicate — one concern, two `docs.first()` calls found by grep, no interface change)
 - [solo] approach: read every document (tier: solo predicate — enumerated every-document vs last-document; the first covers all the second does without relying on order; real pnpm 12.31.0 lockfile inspected)
 - [solo] whole-proposal: sound, each criterion is a named test or a command (tier: solo predicate — bounded fix to documented behaviour, no knowledge conflict)
+
+## Work notes 2026-12-31
+- Both new tests failed before the fix ("does not lock typescript"; peers empty). After it: whole workspace passes, `tangle check .` 0 findings.
+- Real repo installed by pnpm 12.31.0 (two documents): tsc runs and reports a planted TS2322.
+- docs-sync: README.md and docs/src already say pnpm-lock.yaml is read; no page states anything the fix makes false. No docs change.

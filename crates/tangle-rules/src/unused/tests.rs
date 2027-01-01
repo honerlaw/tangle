@@ -63,3 +63,12 @@ fn pnpm_lock_resolves_by_importer_version() {
         "not the root's dependency"
     );
 }
+
+#[test]
+fn pnpm_lock_that_also_locks_pnpm_is_read_past_its_first_document() {
+    // What pnpm 12 writes when package.json has a `packageManager` field.
+    let text = "---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    configDependencies: {}\n    packageManagerDependencies:\n      pnpm:\n        specifier: 12.31.0\n        version: 12.31.0\n\npackages:\n\n  pnpm@12.31.0:\n    resolution: {integrity: sha512-x}\n\n---\nlockfileVersion: '9.0'\n\nimporters:\n\n  .:\n    devDependencies:\n      eslint:\n        specifier: ^10\n        version: 10.15.0(jiti@2.7.0)\n\n  apps/web:\n    dependencies:\n      react-dom:\n        specifier: 19.2.0\n        version: 19.2.0(react@19.2.0)\n\npackages:\n\n  eslint@10.15.0:\n    peerDependencies:\n      jiti: '*'\n\n  react-dom@19.2.0:\n    peerDependencies:\n      react: ^19.2.0\n";
+    let lock = Lock::pnpm(PathBuf::new(), text).unwrap();
+    assert_eq!(lock.peers(Path::new(""), "eslint"), ["jiti"]);
+    assert_eq!(lock.peers(Path::new("apps/web"), "react-dom"), ["react"]);
+}

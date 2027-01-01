@@ -50,7 +50,7 @@ like Next.js and the rest, loads a route by it), a literal `process.env.EXPO_PUB
     is declared*: a new config interface, or the genuinely unused case hidden.
 
 ## Implications
-- Upgrading (6.1) rewrites every synced `biome.jsonc`, frameworks or not; exemptions that covered
+- Upgrading (7.1) rewrites every synced `biome.jsonc`, frameworks or not; exemptions that covered
   these findings become `suppression-unused`, and baselines need `tangle baseline --lower`.
 - `crates/tangle-external/src/dictated/tests.rs` checks, over every JS/TS file of fixtures built
   from `frameworks::EXAMPLES`, that the overrides agree with `Conventions::dictates`;

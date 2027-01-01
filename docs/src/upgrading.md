@@ -12,7 +12,8 @@ read in an Expo package passes `noProcessEnv` and `noProcessGlobal`, and `expo-s
 as used when `app.json` sets a key that needs it ([Unused dependencies](rules/unused-code.md#unused-dependencies)).
 
 1. Run `tangle sync` if the synced configs are committed. Every `biome.jsonc` gains overrides (one
-   for tool configs, one per package with framework files), so until then `biome.jsonc` is an `external-config` finding, with or without a framework.
+   for tool configs, one per package with framework files), so until then `biome.jsonc` is an
+   `external-config` finding, with or without a framework.
 2. Remove the `[[exemptions]]` entries that covered these findings: each now exempts nothing and
    is a `suppression-unused` finding. A `biome-ignore` comment for them can go too.
 3. Run `tangle baseline --lower` once if the baseline holds them: those entries are stale.

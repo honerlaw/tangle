@@ -1129,20 +1129,6 @@ file-shape and unused-code rules, and ESLint where it has a flat config.
    To keep it out, use `enabled = false` with a cited reason.
 7. The Qlty plugin runs the file-shape and unused-code rules, so they report there too.
 
-### Upgrading to 6.1
-
-6.1 accepts three things Expo Router apps, and other framework apps, need
-([What a framework requires](#native-linters)): Biome's `noDefaultExport` is off in the files a
-framework or tool loads, a `process.env.EXPO_PUBLIC_*` read in an Expo package passes
-`noProcessEnv` and `noProcessGlobal`, and `expo-system-ui` counts as used when `app.json` sets a
-key that needs it.
-
-1. Run `tangle sync` if the synced configs are committed. Every `biome.jsonc` gains overrides (one
-   for tool configs, one per package with framework files), so until then `biome.jsonc` is an `external-config` finding, with or without a framework.
-2. Remove the `[[exemptions]]` entries that covered these findings: each now exempts nothing and
-   is a `suppression-unused` finding. A `biome-ignore` comment for them can go too.
-3. Run `tangle baseline --lower` once if the baseline holds them: those entries are stale.
-
 ### Upgrading to 6.0
 
 6.0 adds type-aware TypeScript rules, run by `oxlint` ([Type-aware TypeScript rules](#type-aware-typescript-rules)). Nothing changes for a repository with no
@@ -1183,6 +1169,21 @@ tsc project on TypeScript 6 or later.
 5. Under Qlty the plugin now runs `tangle check --only graph,unused,shape,a11y,declarative`, so
    the new findings appear there too. A Qlty setup that pins tangle below 7.0 keeps the older
    plugin command; the plugin and tangle move to 7.0 together.
+
+### Upgrading to 7.1
+
+7.1 accepts three things Expo Router apps, and other framework apps, need
+([What a framework requires](#native-linters)): Biome's `noDefaultExport` is off in the files a
+framework or tool loads, a `process.env.EXPO_PUBLIC_*` read in an Expo package passes
+`noProcessEnv` and `noProcessGlobal`, and `expo-system-ui` counts as used when `app.json` sets a
+key that needs it.
+
+1. Run `tangle sync` if the synced configs are committed. Every `biome.jsonc` gains overrides (one
+   for tool configs, one per package with framework files), so until then `biome.jsonc` is an
+   `external-config` finding, with or without a framework.
+2. Remove the `[[exemptions]]` entries that covered these findings: each now exempts nothing and
+   is a `suppression-unused` finding. A `biome-ignore` comment for them can go too.
+3. Run `tangle baseline --lower` once if the baseline holds them: those entries are stale.
 
 ### Outside linters
 

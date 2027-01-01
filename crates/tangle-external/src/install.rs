@@ -97,7 +97,8 @@ fn npm_locked(lockfile: &Path, lock_dir: &Path, package_dir: &Path) -> Result<Op
 }
 
 /// `importers["<importer dir>"].{dev,,optional}Dependencies[pkg].version`, before any
-/// `(peer@x)` suffix.
+/// `(peer@x)` suffix. With a `packageManager` field pnpm 12 writes two documents, the first
+/// locking pnpm itself under the same `.` importer, so every document is read.
 fn pnpm_locked(lockfile: &Path, lock_dir: &Path, importer: &Path, pkg: &str) -> Result<Option<String>> {
     use tangle_select::doc::{Format, parse};
     let text = std::fs::read_to_string(lockfile)?;
@@ -106,12 +107,14 @@ fn pnpm_locked(lockfile: &Path, lock_dir: &Path, importer: &Path, pkg: &str) -> 
         k if k.is_empty() => ".".to_string(),
         k => k,
     };
-    let Some(imp) = docs.first().and_then(|d| d.get("importers")).and_then(|i| i.get(&key)) else {
-        return Ok(None);
-    };
-    Ok(["devDependencies", "dependencies", "optionalDependencies"]
+    Ok(docs
         .iter()
-        .find_map(|section| imp.get(section)?.get(pkg)?.get("version")?.text())
+        .filter_map(|d| d.get("importers")?.get(&key))
+        .find_map(|imp| {
+            ["devDependencies", "dependencies", "optionalDependencies"]
+                .iter()
+                .find_map(|section| imp.get(section)?.get(pkg)?.get("version")?.text())
+        })
         .map(|v| v.split('(').next().unwrap_or(v).to_string()))
 }
 
@@ -267,6 +270,31 @@ mod tests {
             ],
         );
         assert_eq!(node(&root, &root, "eslint", "eslint").unwrap().version, "10.15.0");
+    }
+
+    #[test]
+    fn a_pnpm_lockfile_that_also_locks_pnpm_is_read_past_its_first_document() {
+        // What pnpm 12 writes when package.json has a `packageManager` field.
+        let root = tree(
+            "pnpm-documents",
+            &[
+                ("node_modules/.bin/tsc", ""),
+                ("node_modules/typescript/package.json", r#"{"version": "7.1.2"}"#),
+                ("node_modules/.bin/eslint", ""),
+                ("node_modules/eslint/package.json", r#"{"version": "10.15.0"}"#),
+                (
+                    "pnpm-lock.yaml",
+                    "---\nlockfileVersion: '9.0'\nimporters:\n  .:\n    configDependencies: {}\n    packageManagerDependencies:\n      pnpm:\n        specifier: 12.31.0\n        version: 12.31.0\n---\nlockfileVersion: '9.0'\nimporters:\n  .:\n    devDependencies:\n      eslint:\n        specifier: ^10\n        version: 10.14.0(jiti@2.7.0)\n      typescript:\n        specifier: 7.1.2\n        version: 7.1.2\n",
+                ),
+            ],
+        );
+        assert_eq!(node(&root, &root, "tsc", "typescript").unwrap().version, "7.1.2");
+        assert_eq!(npm_lock_version(&root, &root, "typescript").as_deref(), Some("7.1.2"));
+        let err = node(&root, &root, "eslint", "eslint").unwrap_err().to_string();
+        assert!(
+            err.contains("eslint 10.15.0 is installed but pnpm-lock.yaml locks 10.14.0"),
+            "{err}"
+        );
     }
 
     #[test]

@@ -898,7 +898,9 @@ impl Lock {
     fn pnpm(dir: PathBuf, text: &str) -> Option<Lock> {
         use tangle_select::doc::{Format, Node, parse};
         let docs = parse(text, Format::Yaml).ok()?;
-        let doc = docs.first()?;
+        if docs.is_empty() {
+            return None;
+        }
         let entries = |n: Option<&Node>| -> Vec<(String, Node)> {
             match n.map(|n| &n.value) {
                 Some(tangle_select::doc::Value::Map(e)) => e
@@ -908,9 +910,12 @@ impl Lock {
                 _ => Vec::new(),
             }
         };
-        let mut versions = HashMap::new();
-        for (importer, node) in entries(doc.get("importers")) {
-            let mut resolved = HashMap::new();
+        // With a `packageManager` field pnpm 12 writes two documents, the first locking pnpm
+        // itself. Both have a `.` importer, so an importer's entries are merged.
+        let all = |key: &str| docs.iter().flat_map(|d| entries(d.get(key))).collect::<Vec<_>>();
+        let mut versions: HashMap<String, HashMap<String, String>> = HashMap::new();
+        for (importer, node) in all("importers") {
+            let resolved = versions.entry(importer).or_default();
             for section in SECTIONS {
                 for (name, dep) in entries(node.get(section)) {
                     // v9 `{specifier, version}`; v5 a bare version.
@@ -922,10 +927,9 @@ impl Lock {
                     resolved.insert(name, v.split('(').next().unwrap_or(v).to_string());
                 }
             }
-            versions.insert(importer, resolved);
         }
         let mut peers = HashMap::new();
-        for (key, node) in entries(doc.get("packages")) {
+        for (key, node) in all("packages") {
             let key = key.trim_start_matches('/');
             let key = key.split('(').next().unwrap_or(key).to_string();
             let names: BTreeSet<String> = entries(node.get("peerDependencies"))

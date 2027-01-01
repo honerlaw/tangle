@@ -1,5 +1,8 @@
 //! End to end: the React Native accessibility rules on issue #30's trial, their shared
-//! `components` table, a JSX-comment exemption, `--only a11y`, and their baseline keys.
+//! `components` table, a JSX-comment exemption, `--only a11y`, and their baseline keys. The
+//! config errors and which files are judged are in `config`.
+
+mod config;
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -109,25 +112,6 @@ fn the_issues_trial_with_and_without_components() {
     let (code, text) = run(&dir, &["check", "--only", "a11y-valid-role", "--no-baseline"]);
     assert_eq!(code, Some(1), "{text}");
     assert!(text.contains("tangle: 1 finding"), "{text}");
-}
-
-#[test]
-fn a_kind_outside_the_three_is_a_config_error() {
-    let dir = project(
-        "a11y-bad-kind",
-        &[
-            ("package.json", PACKAGE),
-            ("src/screen.tsx", TRIAL),
-            (
-                "tangle.toml",
-                "[rules.a11y-image-description]\ncomponents = { Card = \"card\" }\n",
-            ),
-        ],
-    );
-    let (code, text) = run(&dir, &["check", "--only", "a11y"]);
-    assert_eq!(code, Some(2), "{text}");
-    assert!(text.contains("`Card` acts as \"card\""), "{text}");
-    assert!(text.contains("kinds: pressable, image, text-input"), "{text}");
 }
 
 #[test]

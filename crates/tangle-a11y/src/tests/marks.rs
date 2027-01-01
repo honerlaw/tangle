@@ -108,6 +108,22 @@ fn text_inputs() {
     assert_eq!(rn("<TextInput accessibilityLabel=\"Email\" />"), []);
     assert_eq!(rn("<TextInput aria-label={label} />"), []);
     assert_eq!(rn("<TextInput aria-hidden />"), []);
+    assert_eq!(rn("<TextInput accessibilityElementsHidden />"), []);
+    // A prop's JSX is enclosed by the element it is passed to.
+    assert_eq!(rn("<View aria-hidden render={<TextInput />} />"), []);
+    assert_eq!(rn("<View aria-hidden render={<Image source={x} />} />"), []);
+    // Where a component places an image passed in a prop is unknown: it is not reported as the
+    // group's only content.
+    assert_eq!(rn("<Pressable role=\"button\" icon={<Image source={x} />} />"), []);
+    assert_eq!(rn("<TextInput importantForAccessibility=\"no\" />"), []);
+    assert_eq!(
+        rn("<TextInput importantForAccessibility=\"no-hide-descendants\" />"),
+        []
+    );
+    assert_eq!(
+        rn("<TextInput aria-hidden={false} />"),
+        one(Check::TextInputLabel, "TextInput")
+    );
     assert_eq!(
         rn("<TextInput role=\"none\" />"),
         one(Check::TextInputLabel, "TextInput")

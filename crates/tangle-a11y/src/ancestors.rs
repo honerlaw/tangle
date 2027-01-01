@@ -47,10 +47,11 @@ pub fn around(node: Node<'_>, src: &[u8], kinds: &Kinds<'_>, kind: Kind) -> Arou
     Around::Judged(None)
 }
 
-/// The `jsx_element`s enclosing `node`, innermost first.
+/// The elements enclosing `node`, innermost first: those it is a child of, and those it is passed
+/// to in a prop (`<View aria-hidden render={<Image … />} />`).
 fn enclosing<'t>(node: Node<'t>, src: &'t [u8]) -> impl Iterator<Item = (Node<'t>, Element<'t>)> + 't {
     std::iter::successors(node.parent(), Node::parent)
-        .filter(|n| n.kind() == "jsx_element")
+        .filter(|n| matches!(n.kind(), "jsx_element" | "jsx_self_closing_element"))
         .filter_map(move |n| Element::read(n, src).map(|e| (n, e)))
 }
 
@@ -90,7 +91,11 @@ fn is_group(el: &Element<'_>, kinds: &Kinds<'_>) -> Tri {
 /// names nothing around it). The elements on the way down to the image are wrappers and do not
 /// count.
 fn other_content(group: Node<'_>, image: Node<'_>, src: &[u8], kinds: &Kinds<'_>) -> Tri {
-    if group.has_error() {
+    // An image passed in one of the group's props is placed where the component chooses.
+    let in_a_prop = group
+        .child_by_field_name("open_tag")
+        .is_none_or(|tag| tag.start_byte() <= image.start_byte() && image.end_byte() <= tag.end_byte());
+    if group.has_error() || in_a_prop {
         return Tri::Maybe;
     }
     let mut cursor = group.walk();

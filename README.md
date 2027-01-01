@@ -518,7 +518,9 @@ with no React Native code gets no finding.
   destructured `require('react-native')`, and a top-level `const { Pressable } = RN`. A
   react-native-web app that imports from `react-native` through an alias is covered too.
 - **Not bound:** an element of the same name from another package (`react-native-svg`'s `Image`,
-  react-native-paper's `TextInput`, which its `label` prop labels) or defined locally. An import
+  react-native-paper's `TextInput`, which its `label` prop labels) or defined locally. Bindings
+  are read at the file's top level, so a parameter or inner variable that shadows a
+  `react-native` import is still read as React Native's. An import
   through a re-export (`export { Pressable } from 'react-native'` in a `ui` barrel) is not followed:
   name such a component in `components`.
 
@@ -563,6 +565,9 @@ components = { IconButton = "pressable", Avatar = "image", Field = "text-input",
   `accessible={false}` (its children are then read on their own), hidden with `aria-hidden`,
   `accessibilityElementsHidden` or `importantForAccessibility` `"no"` / `"no-hide-descendants"`,
   or inside an element that hides its descendants. A modal's dismiss backdrop is such a case.
+  `aria-hidden` hides only as `true` (`aria-hidden` or `aria-hidden={true}`): React Native reads
+  the string `"true"` as no mark, and so does the rule. JSX passed in a prop
+  (`<View aria-hidden render={<Image … />} />`) is enclosed by the element it is passed to.
 - **Image.** A description (`alt`, or any of the labels) passes, and so does a decorative mark:
   `accessible={false}`, `aria-hidden` or `accessibilityElementsHidden` true,
   `importantForAccessibility` `"no"` or `"no-hide-descendants"`, or a role of `none` (or
@@ -594,11 +599,20 @@ Nothing that tangle cannot read as a literal is reported:
 - a prop whose value is not a literal (`accessibilityLabel={t('save')}`, `accessible={isOn}`)
   counts as present. An empty string (`accessibilityLabel=""`) does not, and a literal `false`
   (`aria-hidden={false}`) is no mark;
-- an image or text input inside an element with a spread, or with a non-literal `accessible`,
-  `aria-hidden`, `accessibilityElementsHidden` or `importantForAccessibility`, is not judged;
+- an image or text input inside an element with a spread is not judged for a missing prop, and
+  neither is any element inside one with a non-literal `accessible`, `aria-hidden`,
+  `accessibilityElementsHidden` or `importantForAccessibility`, or whose opening tag holds a
+  parse error;
+- an image in a pressable (or an `accessible` element) that also holds a parse error, or that is
+  passed to it in a prop, is not reported as its only content: what else names it is unknown;
 - an element whose opening tag holds a parse error (a syntax error, or Flow syntax the TypeScript
-  grammar does not read) is not judged. The rest of the file is, and the run does not fail;
+  grammar does not read) is not judged at all, nor is one inside a stretch of the file the parser
+  could not read, whose enclosing elements are unknown. The rest of the file is judged, and the
+  run does not fail;
 - elements created by `React.createElement` or `Animated.createAnimatedComponent`.
+
+`a11y-valid-role` needs no context: it judges a string-literal role on every judged element but
+the two the last parse-error bullet leaves out entirely.
 
 #### Findings and exemptions
 

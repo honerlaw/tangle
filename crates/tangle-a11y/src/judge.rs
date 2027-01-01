@@ -7,14 +7,6 @@ use crate::kinds::{Kind, Kinds, LABELS};
 use crate::roles::{ACCESSIBILITY_ROLES, ROLES};
 use tree_sitter::Node;
 
-/// An image's description: the labels and `alt`.
-const DESCRIPTIONS: [&str; 5] = [
-    "alt",
-    "accessibilityLabel",
-    "aria-label",
-    "aria-labelledby",
-    "accessibilityLabelledBy",
-];
 const ROLE_PROPS: [&str; 2] = ["accessibilityRole", "role"];
 
 /// Which rule a violation is of.
@@ -36,13 +28,18 @@ pub struct Violation<'t> {
     pub message: String,
 }
 
-/// Every violation in the tree under `root`.
+/// Every violation in the tree under `root`. An element inside an `ERROR` node is not judged:
+/// the elements that enclose it were not read, so what hides or names it is unknown.
 pub fn judge<'t>(root: Node<'t>, src: &[u8], kinds: &Kinds<'_>) -> Vec<Violation<'t>> {
     let mut out = Vec::new();
-    let mut stack = vec![root];
-    while let Some(node) = stack.pop() {
+    let mut stack = vec![(root, false)];
+    while let Some((node, in_error)) = stack.pop() {
         let mut cursor = node.walk();
-        stack.extend(node.children(&mut cursor));
+        let inner = in_error || node.is_error();
+        stack.extend(node.children(&mut cursor).map(|child| (child, inner)));
+        if in_error {
+            continue;
+        }
         let Some(el) = Element::read(node, src) else { continue };
         let Some(kind) = kinds.of(&el) else { continue };
         if el.broken {
@@ -64,7 +61,9 @@ fn invalid_roles<'t>(el: &Element<'t>) -> Vec<Violation<'t>> {
     ROLE_PROPS
         .iter()
         .filter_map(|prop| {
-            let Some(Value::Str(role)) = el.attrs.get(*prop) else { return None };
+            let Some(Value::Str(role)) = el.attrs.get(*prop) else {
+                return None;
+            };
             let valid: &[&str] = if *prop == "role" { &ROLES } else { &ACCESSIBILITY_ROLES };
             if valid.contains(&role.as_str()) {
                 return None;
@@ -73,9 +72,14 @@ fn invalid_roles<'t>(el: &Element<'t>) -> Vec<Violation<'t>> {
                 Check::ValidRole,
                 el,
                 format!(
-                    "`{}` has `{prop}=\"{role}\"`, which is not one of React Native's `{}` values (`button`, `link`, `image`, …)",
+                    "`{}` has `{prop}=\"{role}\"`, which is not one of React Native's `{}` values ({}, …)",
                     el.name,
-                    if *prop == "role" { "Role" } else { "AccessibilityRole" }
+                    if *prop == "role" { "Role" } else { "AccessibilityRole" },
+                    if *prop == "role" {
+                        "`button`, `link`, `img`"
+                    } else {
+                        "`button`, `link`, `image`"
+                    }
                 ),
             ))
         })
@@ -113,7 +117,8 @@ fn pressable<'t>(node: Node<'t>, el: &Element<'t>, src: &[u8], kinds: &Kinds<'_>
 }
 
 fn image<'t>(node: Node<'t>, el: &Element<'t>, src: &[u8], kinds: &Kinds<'_>) -> Option<Violation<'t>> {
-    if el.spread || el.names(&DESCRIPTIONS) {
+    // An image's description: `alt`, or any label.
+    if el.spread || el.names(&["alt"]) || el.names(&LABELS) {
         return None;
     }
     let decorative = Tri::any([

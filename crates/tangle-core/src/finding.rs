@@ -108,6 +108,12 @@ pub trait Rule: Send + Sync {
         Vec::new()
     }
 
+    /// Tools this plugin considered and left out of the run, for the reason [`Rule::notes`] gives.
+    /// `--only` takes their names, so that the reason is shown.
+    fn left_out(&self) -> Vec<&'static str> {
+        Vec::new()
+    }
+
     /// Rule-id prefixes that `findings` (this run's) say were left unchecked, wholly or in part.
     /// An exemption or baseline entry under one is not judged by what this run measured.
     fn unjudged(&self, _findings: &[Finding]) -> Vec<String> {

@@ -15,7 +15,8 @@
 //! so naming `src/main.rs` never reaches the modules it declares.
 
 use crate::owned::{self, Form};
-use crate::tools::{Output, project_path};
+use crate::paths::project_path;
+use crate::tools::Output;
 use crate::{biome, catalog, detect, install, ruff, rust};
 use anyhow::{Context, Result, anyhow, bail};
 use std::io::Write as _;
@@ -229,7 +230,7 @@ fn batch(
     size: usize,
     out: &mut Outcome,
 ) -> Result<()> {
-    let names: Vec<String> = files.iter().map(|f| crate::tools::slash(f)).collect();
+    let names: Vec<String> = files.iter().map(|f| crate::paths::slash(f)).collect();
     for chunk in owned::chunks(&names, size) {
         let before: Vec<Option<Vec<u8>>> = chunk.iter().map(|f| std::fs::read(root.join(f)).ok()).collect();
         let mut cmd = Command::new(program);

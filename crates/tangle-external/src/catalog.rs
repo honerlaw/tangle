@@ -4,11 +4,11 @@
 //! A tool is found, in order:
 //!
 //! 1. `TANGLE_TOOL_<NAME>` (`TANGLE_TOOL_KUBE_LINTER`): a prebuilt binary, whose `--version`
-//!    must name the catalog's version;
+//!    must name the catalog's version (tsgolint reports none, so it must be the catalog's bytes);
 //! 2. the cache (`TANGLE_CACHE`, else `$XDG_CACHE_HOME/tangle`, else `~/.cache/tangle`), whose
 //!    binary must hash to the catalog's sha256 on every run;
 //! 3. a fetch, trying each source the catalog lists for this platform: the upstream release,
-//!    then a PyPI wheel, then a `go install` of the module whose `h1:` sum the catalog records.
+//!    then an npm tarball or a PyPI wheel, then a `go install` of the module whose `h1:` sum the catalog records.
 //!    Every download must hash to the catalog's sha256, and so must the binary it holds.
 //!
 //! checkov has no standalone binary: it is a virtual environment `uv` installs from a
@@ -173,7 +173,7 @@ fn locate(name: &str) -> Result<Ready> {
     let var = override_var(name);
     if let Some(path) = std::env::var_os(&var).filter(|p| !p.is_empty()) {
         let program = PathBuf::from(path);
-        check_version(name, &program, &pin.version).with_context(|| format!("{var}={}", program.display()))?;
+        check_override(name, &program, pin).with_context(|| format!("{var}={}", program.display()))?;
         return Ok(Ready { program, origin: var });
     }
     static FETCHING: LazyLock<Mutex<()>> = LazyLock::new(|| Mutex::new(()));
@@ -195,6 +195,21 @@ fn locate(name: &str) -> Result<Ready> {
             })
         }
     }
+}
+
+/// A prebuilt override must be the catalog's version.
+fn check_override(name: &str, program: &Path, pin: &Pinned) -> Result<()> {
+    if name != "tsgolint" {
+        return check_version(name, program, &pin.version);
+    }
+    let actual = sha256_file(program)?;
+    if !pin.for_platform().iter().any(|a| a.binary_sha256 == actual) {
+        bail!(
+            "it hashes to {actual}, which is not tangle's pinned {name} {}",
+            pin.version
+        );
+    }
+    Ok(())
 }
 
 /// A prebuilt override must report the catalog's version.
@@ -345,7 +360,7 @@ fn fetch_artifact(name: &str, artifact: &Artifact, dir: &Path) -> Result<()> {
     result
 }
 
-fn install_binary(bytes: &[u8], target: &Path) -> Result<()> {
+pub(crate) fn install_binary(bytes: &[u8], target: &Path) -> Result<()> {
     let tmp = temp_path(target);
     std::fs::write(&tmp, bytes).with_context(|| format!("cannot write {}", tmp.display()))?;
     #[cfg(unix)]
@@ -595,11 +610,13 @@ mod tests {
                 continue;
             }
             for platform in ["macos-aarch64", "macos-x86_64", "linux-x86_64", "linux-aarch64"] {
+                // tsgolint is released only on npm.
+                let source = if name == "tsgolint" { "npm" } else { "release" };
                 let release = pin
                     .artifacts
                     .iter()
-                    .filter(|a| a.platform == platform && a.source == "release");
-                assert_eq!(release.count(), 1, "{name} has one release artifact for {platform}");
+                    .filter(|a| a.platform == platform && a.source == source);
+                assert_eq!(release.count(), 1, "{name} has one {source} artifact for {platform}");
             }
             for a in &pin.artifacts {
                 assert_eq!(a.sha256.len(), 64, "{name} {}", a.url);
@@ -607,7 +624,7 @@ mod tests {
                 assert!(a.url.starts_with("https://"), "{}", a.url);
             }
         }
-        assert_eq!(cat.tools.len(), 15);
+        assert_eq!(cat.tools.len(), 17);
     }
 
     /// A `.tar.gz` holding `bin/tool`, as a `file://` artifact with the right hashes.

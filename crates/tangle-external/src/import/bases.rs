@@ -75,7 +75,7 @@ fn base(repo: &Repo<'_>, kind: &Kind, source: PathBuf) -> Result<Doc> {
         ("", load::file(repo.root, &source)?)
     };
     Ok(Doc {
-        dir: crate::tools::slash(source.parent().unwrap_or(Path::new(""))),
+        dir: crate::paths::slash(source.parent().unwrap_or(Path::new(""))),
         table: table.to_string(),
         value,
         source,

@@ -63,7 +63,7 @@ fn on_their_own(
         .iter()
         .filter(|f| f.extension().and_then(|e| e.to_str()).is_some_and(|e| lints(kind, e)))
         .filter_map(|f| {
-            let mut above = f.ancestors().skip(1).map(crate::tools::slash);
+            let mut above = f.ancestors().skip(1).map(crate::paths::slash);
             let dir = above.find(|d| live.contains_key(d) || blocked.iter().any(|(k, b)| *k == kind.name && b == d))?;
             live.get_key_value(&dir).map(|(d, _)| d.as_str())
         })
@@ -125,7 +125,7 @@ fn live(repo: &Repo<'_>, kind: &Kind, found: &mut Sources) -> Live {
 
 /// The directory a config of this name speaks for; `None` when it is not one to import.
 fn speaks_for(repo: &Repo<'_>, kind: &Kind, rel: &Path) -> Option<String> {
-    let dir = crate::tools::slash(rel.parent().unwrap_or(Path::new("")));
+    let dir = crate::paths::slash(rel.parent().unwrap_or(Path::new("")));
     if generated(repo.root, rel) {
         return None;
     }

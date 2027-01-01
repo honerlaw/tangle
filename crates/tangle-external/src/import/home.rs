@@ -59,7 +59,7 @@ fn governed(repo: &Repo<'_>, dir: &str, configured: &[String]) -> BTreeMap<Strin
     let configured: BTreeSet<&str> = configured.iter().map(String::as_str).collect();
     let mut out = BTreeMap::new();
     for f in voters::formatted(repo, &everything(dir)) {
-        let mut above = f.ancestors().skip(1).map(crate::tools::slash);
+        let mut above = f.ancestors().skip(1).map(crate::paths::slash);
         if let Some(d) = above.find(|d| configured.contains(d.as_str())) {
             *out.entry(d).or_insert(0) += 1;
         }
@@ -107,5 +107,5 @@ pub fn beneath_it(dirs: &[String], dir: &str) -> Vec<String> {
 }
 
 fn parent(file: &Path) -> String {
-    crate::tools::slash(file.parent().unwrap_or(Path::new("")))
+    crate::paths::slash(file.parent().unwrap_or(Path::new("")))
 }

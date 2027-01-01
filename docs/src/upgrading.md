@@ -3,6 +3,27 @@
 Releases follow semantic versioning: a major release changes what a repository must do. Each
 section below is the list of steps for a repository moving onto that release.
 
+## To 6.0
+
+6.0 adds type-aware TypeScript rules, run by `oxlint`
+([Type-aware TypeScript rules](linters/native.md#type-aware-typescript-rules)). Nothing changes for a repository with no
+tsc project on TypeScript 6 or later.
+
+1. **If the repository runs its own oxlint, decide before `tangle sync`,** which overwrites
+   `.oxlintrc.json`. To keep it, set `enabled = false` in `[external.oxlint]` with a `reason` that
+   cites a record. Otherwise delete its config, and remove `oxlint` and `oxlint-tsgolint` from the
+   dependencies or pin tangle's versions: each is an `external-config` finding. `tangle import` does
+   not read oxlint configs.
+2. Install the repository's dependencies, then run `tangle check`. Expect `oxlint/typescript/…`
+   findings. Fix them, or `tangle baseline` the rest.
+3. If a repository ran typescript-eslint for its type-aware rules, those can go from its ESLint
+   config.
+4. `oxlint-disable` comments must cite a record, as `eslint-disable` comments do. So must a
+   suppression on a line of its own inside a block comment, ESLint's, Biome's and tsc's included,
+   which earlier versions missed.
+5. Run `tangle sync` if the synced configs are committed: it also writes `.oxlintrc.json`.
+6. tangle fetches two more binaries. In CI, `tangle tools fetch` covers them.
+
 ## To 5.0
 
 5.0 turns every rule on at a strict default: a repository with no `[rules]` section now runs the

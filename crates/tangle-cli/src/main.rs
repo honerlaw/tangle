@@ -99,7 +99,7 @@ enum Command {
     },
     /// List the available rules.
     Rules,
-    /// Write the configs of the tools tangle owns (Ruff, ty, Biome) into the repository, from
+    /// Write the configs of the tools tangle owns (Ruff, ty, Biome, oxlint, clippy, rustfmt) into the repository, from
     /// tangle.toml, so editors run what `tangle check` runs: the same rules, excludes and cited
     /// exemptions.
     Sync {
@@ -465,7 +465,7 @@ fn sync(
     let plan = tangle_external::sync::sync_plan(root, &cfg, ws.files())?;
     if plan.files.is_empty() {
         eprintln!(
-            "tangle: sync: neither tangle.toml nor detection enables a tool tangle owns (ruff, ty, biome, clippy, rustfmt)"
+            "tangle: sync: neither tangle.toml nor detection enables a tool tangle owns (ruff, ty, biome, oxlint, clippy, rustfmt)"
         );
     }
     let mut stale = 0;
@@ -520,8 +520,10 @@ fn check<'a>(
         .collect();
     // `--only` names a family, a rule id, or a tool (`eslint` for its `eslint/` checks).
     let names = |i: &RuleInfo, o: &str| o == i.id || o == i.id.trim_end_matches('/');
+    let left_out = |r: &dyn Rule, o: &str| r.left_out().contains(&o.trim_end_matches('/'));
     for o in only {
-        if !FAMILIES.contains(&o.as_str()) && !all_infos.iter().any(|(_, i)| names(i, o)) {
+        let known = all_infos.iter().any(|(_, i)| names(i, o)) || all.iter().any(|(_, r)| left_out(r.as_ref(), o));
+        if !FAMILIES.contains(&o.as_str()) && !known {
             let ids: Vec<&str> = all_infos.iter().map(|(_, i)| i.id).collect();
             anyhow::bail!(
                 "--only: unknown rule id or family `{o}` (families: {}; rules: {})",
@@ -546,7 +548,7 @@ fn check<'a>(
         only,
     )?
     .into_iter()
-    .filter(|(family, r)| r.rules().iter().any(|i| selected(family, i)))
+    .filter(|(family, r)| r.rules().iter().any(|i| selected(family, i)) || only.iter().any(|o| left_out(r.as_ref(), o)))
     .collect();
     let rule_refs: Vec<&dyn Rule> = rule_set.iter().map(|(_, r)| r.as_ref()).collect();
     // Only the built-in rules take a `[rules.<id>]` section.

@@ -8,6 +8,7 @@ and for each platform, the artifacts tangle may fetch it from with their sha256s
 For each artifact it downloads the file, hashes it, and extracts the tool's binary to hash that
 too (tangle verifies the cached binary on every run). Where upstream publishes a checksum file,
 the download must match it; where it does not, the catalog's hash is tangle's own measurement.
+An npm tarball must match the sha512 the registry publishes.
 Go fallbacks record the module's `h1:` sum from sum.golang.org. checkov's hash-locked
 requirements are compiled with `uv pip compile --generate-hashes`.
 
@@ -15,6 +16,7 @@ A tool bump is: change its version below, run this, run `cargo test`, release ta
 Maintainers only: tangle's users never need Python.
 """
 
+import base64
 import hashlib
 import io
 import json
@@ -24,6 +26,7 @@ import sys
 import tarfile
 import zipfile
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = ROOT / "crates/tangle-external/catalog"
@@ -57,6 +60,14 @@ BIOME_NAMES = {
 
 BIOME_TAG = "%40biomejs%2Fbiome%40"
 
+# tsgolint's npm packages, one per platform; each binary is static.
+TSGOLINT_NAMES = {
+    "macos-aarch64": "darwin-arm64",
+    "macos-x86_64": "darwin-x64",
+    "linux-x86_64": "linux-x64",
+    "linux-aarch64": "linux-arm64",
+}
+
 SQUAWK_NAMES = {
     "macos-aarch64": "darwin-arm64",
     "macos-x86_64": "darwin-x64",
@@ -64,7 +75,7 @@ SQUAWK_NAMES = {
     "linux-aarch64": "linux-musl-arm64",
 }
 
-TOOLS = {
+TOOLS: dict[str, dict[str, Any]] = {
     "actionlint": {
         "version": "1.7.12",
         "release": lambda v, p: f"{GH}/rhysd/actionlint/releases/download/v{v}/actionlint_{v}_{GO_NAMES[p][0]}_{GO_NAMES[p][1]}.tar.gz",
@@ -138,6 +149,21 @@ TOOLS = {
         "version": "2.6.11",
         "release": lambda v, p: f"{GH}/biomejs/biome/releases/download/{BIOME_TAG}{v}/biome-{BIOME_NAMES[p]}",
     },
+    # oxlint publishes no checksum file; its archives name the binary after the
+    # platform. tsgolint, which runs oxlint's type-aware rules, is released only on npm:
+    # its GitHub release is empty.
+    "oxlint": {
+        "version": "1.100.0",
+        "release": lambda v, p: (
+            f"{GH}/oxc-project/oxc/releases/download/oxlint_v{v}/"
+            f"oxlint-{DIST_TRIPLES[p]}.tar.gz"
+        ),
+        "member": lambda p: f"oxlint-{DIST_TRIPLES[p]}",
+    },
+    "tsgolint": {
+        "version": "7.1.2000",
+        "npm": lambda p: f"@oxlint-tsgolint/{TSGOLINT_NAMES[p]}",
+    },
     "trufflehog": {
         "version": "3.100.1",
         "release": lambda v, p: f"{GH}/trufflesecurity/trufflehog/releases/download/v{v}/trufflehog_{v}_{GO_NAMES[p][0]}_{GO_NAMES[p][1]}.tar.gz",
@@ -170,7 +196,7 @@ def fetch(url: str) -> bytes:
 def binary_in(data: bytes, url: str, name: str) -> tuple[str | None, bytes]:
     """The member that is the tool's executable, and its bytes (`None` for a bare binary)."""
     candidates: list[tuple[str, bytes]] = []
-    if url.endswith(".tar.gz"):
+    if url.endswith((".tar.gz", ".tgz")):
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as t:
             for m in t.getmembers():
                 if m.isfile() and Path(m.name).name == name:
@@ -206,7 +232,21 @@ def upstream_sums(spec: dict, version: str) -> dict[str, str]:
     return sums
 
 
-def artifact(source: str, url: str, data: bytes, name: str, upstream: str | None) -> dict:
+def _npm_tarball(package: str, version: str) -> tuple[str, bytes]:
+    """Fetch a package's tarball, held to the sha512 the registry publishes."""
+    dist = json.loads(fetch(f"https://registry.npmjs.org/{package}/{version}"))["dist"]
+    url = str(dist["tarball"])
+    data = fetch(url)
+    got = "sha512-" + base64.b64encode(hashlib.sha512(data).digest()).decode()
+    if got != dist["integrity"]:
+        want = dist["integrity"]
+        sys.exit(f"{package}@{version}: {got} differs from the registry's {want}")
+    return url, data
+
+
+def artifact(
+    source: str, url: str, data: bytes, name: str, upstream: str | None
+) -> dict[str, str]:
     sha = hashlib.sha256(data).hexdigest()
     if upstream is not None and upstream != sha:
         sys.exit(f"{url}: sha256 {sha} differs from upstream's {upstream}")
@@ -244,6 +284,32 @@ def toml_str(s: str) -> str:
     return json.dumps(s)
 
 
+def _entries(
+    name: str,
+    platform: str,
+    upstream: dict[str, str],
+    pypi: dict[str, dict[str, Any]],
+) -> list[dict[str, str]]:
+    """List one tool's artifacts for one platform, in the order tangle tries them."""
+    spec = TOOLS[name]
+    version = spec["version"]
+    member = spec["member"](platform) if "member" in spec else name
+    entries = []
+    if "release" in spec:
+        url = spec["release"](version, platform)
+        want = upstream.get(url.rsplit("/", 1)[1])
+        entries.append(artifact("release", url, fetch(url), member, want))
+    if "npm" in spec:
+        url, data = _npm_tarball(spec["npm"](platform), version)
+        sha = hashlib.sha256(data).hexdigest()
+        entries.append(artifact("npm", url, data, member, sha))
+    if platform in pypi:
+        w = pypi[platform]
+        data = fetch(w["url"])
+        entries.append(artifact("pypi", w["url"], data, name, w["digests"]["sha256"]))
+    return entries
+
+
 def render() -> str:
     lines = [
         "# Generated by scripts/pin-tools.py — edit the versions there, not here.",
@@ -262,12 +328,7 @@ def render() -> str:
         lines.append("")
         pypi = wheels(*spec["pypi"]) if "pypi" in spec else {}
         for platform in PLATFORMS:
-            url = spec["release"](version, platform)
-            entries = [artifact("release", url, fetch(url), name, upstream.get(url.rsplit("/", 1)[1]))]
-            if platform in pypi:
-                w = pypi[platform]
-                data = fetch(w["url"])
-                entries.append(artifact("pypi", w["url"], data, name, w["digests"]["sha256"]))
+            entries = _entries(name, platform, upstream, pypi)
             for e in entries:
                 lines.append(f"[[tools.{toml_str(name)}.artifacts]]")
                 lines.append(f"platform = {toml_str(platform)}")
@@ -354,15 +415,20 @@ def biome_rules() -> str:
     return json.dumps(out, indent=1) + "\n"
 
 
-def _uv(*args: str, stdin: str = "") -> str:
-    """Run uv and return what it prints."""
+def _run(*args: str, stdin: str = "") -> str:
+    """Run a program and return what it prints."""
     with subprocess.Popen(
-        ["uv", *args], stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
+        args, stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True,
     ) as p:
         out, _ = p.communicate(stdin)
     if p.returncode:
-        sys.exit(f"uv {args[0]} {args[1]} failed")
+        sys.exit(f"{' '.join(args[:3])} failed")
     return out
+
+
+def _uv(*args: str, stdin: str = "") -> str:
+    """Run uv and return what it prints."""
+    return _run("uv", *args, stdin=stdin)
 
 
 def _ruff_rules() -> str:
@@ -372,6 +438,18 @@ def _ruff_rules() -> str:
     rules = json.loads(_uv(*ruff, "rule", "--all", "--output-format", "json"))
     codes = sorted(r["code"] for r in rules if r["code"] and "Stable" in r["status"])
     return json.dumps({"version": version, "codes": codes}, indent=1) + "\n"
+
+
+def _oxlint_rules() -> str:
+    """List the pinned oxlint's stable type-aware rules (`nursery` is not stable)."""
+    version = TOOLS["oxlint"]["version"]
+    out = _run("npx", "--yes", f"oxlint@{version}", "--rules", "--format=json")
+    rules = sorted(
+        f"{r['scope']}/{r['value']}"
+        for r in json.loads(out)
+        if r["type_aware"] and r["category"] != "nursery"
+    )
+    return json.dumps({"version": version, "rules": rules}, indent=1) + "\n"
 
 
 def checkov_requirements() -> str:
@@ -389,6 +467,7 @@ def main() -> None:
         CATALOG / f"checkov-{CHECKOV['version']}.txt": checkov_requirements(),
         CATALOG / "biome-rules.json": biome_rules(),
         CATALOG / "ruff-rules.json": _ruff_rules(),
+        CATALOG / "oxlint-rules.json": _oxlint_rules(),
     }
     if "--check" in sys.argv:
         stale = [p for p, text in files.items() if not p.is_file() or p.read_text() != text]

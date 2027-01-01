@@ -118,7 +118,7 @@ fn alone(dir: String, layer: Layer) -> Option<Chain> {
 
 /// What `find` gives for `dir` or the nearest directory above it.
 fn nearest<T>(dir: &str, find: impl Fn(&str) -> Option<T>) -> Option<T> {
-    Path::new(dir).ancestors().find_map(|a| find(&crate::tools::slash(a)))
+    Path::new(dir).ancestors().find_map(|a| find(&crate::paths::slash(a)))
 }
 
 fn chain_in(chains: &[Chain], tool: &str, dir: &str) -> Option<usize> {

@@ -7,6 +7,7 @@
 
 use crate::catalog::Unavailable;
 use crate::install::{self, Installed};
+use crate::paths::{project_path, slash};
 use anyhow::{Context, Result, anyhow, bail};
 use regex::Regex;
 use serde::Deserialize;
@@ -187,41 +188,6 @@ pub(crate) fn job(
         env: Vec::new(),
         hermetic: false,
     }
-}
-
-/// A tool's path made project-relative: tools print absolute paths (sometimes through a
-/// symlinked temp dir) or paths relative to where they ran.
-pub fn project_path(printed: &str, cwd: &Path, root: &Path) -> PathBuf {
-    let p = Path::new(printed);
-    let abs = if p.is_absolute() { p.to_path_buf() } else { cwd.join(p) };
-    for base in [
-        root.to_path_buf(),
-        root.canonicalize().unwrap_or_else(|_| root.to_path_buf()),
-    ] {
-        if let Ok(r) = abs.strip_prefix(&base) {
-            return normalize(r);
-        }
-        if let Ok(canon) = abs.canonicalize()
-            && let Ok(r) = canon.strip_prefix(&base)
-        {
-            return normalize(r);
-        }
-    }
-    normalize(&abs)
-}
-
-fn normalize(p: &Path) -> PathBuf {
-    let mut out = PathBuf::new();
-    for c in p.components() {
-        match c {
-            std::path::Component::CurDir => {}
-            std::path::Component::ParentDir => {
-                out.pop();
-            }
-            other => out.push(other),
-        }
-    }
-    out
 }
 
 pub(crate) fn accept(out: &Output<'_>, codes: &[i32], what: &str) -> Result<()> {
@@ -751,10 +717,6 @@ pub(crate) fn parse_clippy(out: &Output<'_>) -> Result<Vec<Raw>> {
 }
 
 // ---- helpers the outside tools share ----
-
-pub(crate) fn slash(p: &Path) -> String {
-    p.to_string_lossy().replace('\\', "/")
-}
 
 /// The workspace files a predicate routes to a tool, project-relative and sorted.
 pub(crate) fn routed(ctx: &Ctx<'_>, pred: impl Fn(&Path) -> bool) -> Vec<String> {

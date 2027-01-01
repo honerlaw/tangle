@@ -38,16 +38,18 @@ can still read a file that `exclude` drops.
   [outside](linters/outside.md#detection) linters: one that detection finds something to lint
   for is added even when no section names it, unless its
   section switches it off with `enabled = false` and a cited reason. ESLint is
-  detected from its flat configs where a `package.json` declares it. `kubeconform` and `squawk` need a fact, so
+  detected from its flat configs where a `package.json` declares it, and oxlint from the tsc projects
+  that lock TypeScript 6 or later. `kubeconform` and `squawk` need a fact, so
   they too are added only by their section.
 
 ### 3. Apply `--only`
 
 - Each `--only` name must be a family, or the id of a rule, a declarative check or a linter
   that exists in this run (`eslint` stands for the `eslint/…` findings). Any other name is an
-  error that lists the valid ones. A linter this project does not run is not a valid name.
+  error that lists the valid ones. A linter this project does not run is not a valid name, except `oxlint` where tsc
+  projects were left out: the run then says why.
   `external-coverage` is one only when a linter or kustomize is assembled, and
-  `external-config` only when Ruff, ty, Biome, clippy or rustfmt is.
+  `external-config` only when Ruff, ty, Biome, oxlint, clippy or rustfmt is.
 - The meta rules (`suppression-uncited`, `suppression-unused`, `baseline`) always stay
   selected. They judge only the rules that ran.
 
@@ -87,7 +89,7 @@ Three things to know about this step:
 - **The linters' jobs run in one pool**, `--jobs` wide, largest first. While the jobs are
   planned, a catalog tool that is not yet in tangle's cache is fetched and verified against the
   catalog before it runs. See [Outside linters](linters/outside.md).
-- **A detected outside linter, or a detected ESLint, that fails on its input is a finding**, `<tool>/not-evaluated`,
+- **A detected outside linter, ESLint or oxlint that fails on its input is a finding**, `<tool>/not-evaluated`,
   and a detected kustomization that does not build is a `kustomize/build` finding; the other
   linters still run. With a section for the tool, the same failure ends the run.
 - **Some config mistakes are found only now**, when the rule, check or tool that reads the
@@ -132,7 +134,8 @@ See [Baselines](baselines.md).
 
 - The findings are rendered as text, SARIF or JSON, to stdout or to `--output`.
 - A summary says how many findings were exempted and how many the baseline accepted, and how
-  many of Ruff's rules are on when `only` names them.
+  many of Ruff's rules are on when `only` names them. It also names the tsc projects oxlint was not
+  run on, with the reason.
 - The exit code is `1` when any reported finding is at error level, else `0`. An error in any
   earlier step exits `2` with a message starting `tangle: error:`.
 
@@ -161,7 +164,8 @@ guarantee about the other tools:
 
 - **ESLint** runs from `node_modules/.bin` and loads the repository's own config and the npm
   plugins it names.
-- **tsc** runs from `node_modules/.bin`.
+- **tsc** runs from `node_modules/.bin`, and once more per project (`--showConfig`) to tell oxlint
+  which files the project includes.
 - **clippy** runs as `cargo clippy`, so build scripts and proc macros run, under the
   repository's `.cargo/config.toml`.
 - **rustfmt** runs as `cargo fmt`.
@@ -180,8 +184,8 @@ variables do **not** reach a run:
 
 - `ruff.toml`, `.ruff.toml`, `[tool.ruff]`, `ty.toml`, `[tool.ty]`, `biome.json` and
   `biome.jsonc` (nested ones included), `clippy.toml`, `.clippy.toml`, `rustfmt.toml`,
-  `.rustfmt.toml`;
-- `RUFF_*`, `TY_*`, `BIOME_*`, `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_BUILD_RUSTFLAGS`
+  `.rustfmt.toml`, `.oxlintrc.json`, `.oxlintrc.jsonc`, `oxlint.config.ts`;
+- `RUFF_*`, `TY_*`, `BIOME_*`, `OXLINT_*`, `OXC_*`, `TSGOLINT_*`, `RUSTFLAGS`, `CARGO_ENCODED_RUSTFLAGS`, `CARGO_BUILD_RUSTFLAGS`
   and the `CLIPPY_*` variables.
 
 There is one known exception: `.cargo/config.toml` can force a variable on cargo's children
@@ -191,7 +195,7 @@ There is one known exception: `.cargo/config.toml` can force a variable on cargo
 Other configuration is still read:
 
 - ESLint's own config, which is the one linter config a repository keeps;
-- each tsconfig tsc runs under, with tangle's strict flags passed after it;
+- each tsconfig tsc and oxlint run under, with tangle's strict flags applied over it;
 - Rust flags and other build configuration in `.cargo/config.toml`;
 - Cargo's `[lints]` table, which cannot relax the clippy groups tangle passes;
 - `pyproject.toml`, for Ruff's `target-version` and first-party `src` and for ty's
@@ -216,10 +220,10 @@ This is what tangle's own code and flags show reaching the network. It is not a 
 guarantee.
 
 - **tangle fetches a catalog tool that is missing from its cache** on first use, during step 5:
-  from the upstream release, a PyPI wheel or `go install`, or with `uv` for checkov. Each is
-  verified against the catalog. `tangle tools fetch` does this ahead of time, so a later run
+  from the upstream release, an npm tarball (`tsgolint`), a PyPI wheel or `go install`, or with
+  `uv` for checkov. Each is verified against the catalog. `tangle tools fetch` does this ahead of time, so a later run
   fetches nothing. A tool that `TANGLE_TOOL_<NAME>` points at is not fetched: tangle checks
-  only that it reports the pinned version.
+  only that it reports the pinned version, or for `tsgolint` that it is the same bytes.
 - **osv-scanner** queries the OSV service with the package names and versions in the
   repository's lockfiles. It runs whenever the repository has a lockfile it reads, unless
   [switched off](linters/outside.md#switching-one-off).

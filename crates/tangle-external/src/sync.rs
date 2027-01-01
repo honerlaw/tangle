@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use tangle_core::Config;
 
 /// The tools tangle owns.
-pub const OWNED: &[&str] = &["ruff", "ty", "biome", "clippy", "rustfmt"];
+pub const OWNED: &[&str] = &["ruff", "ty", "biome", "oxlint", "clippy", "rustfmt"];
 
 /// The language linters tangle owns: run from its catalog under the configs it writes.
 pub const OWNED_TOOLS: &[Tool] = &[
@@ -21,6 +21,14 @@ pub const OWNED_TOOLS: &[Tool] = &[
         plan: crate::biome::plan,
         scope: crate::biome::scope,
         directives: &crate::directives::BIOME,
+    },
+    Tool {
+        name: "oxlint",
+        family: "oxlint/",
+        summary: "oxlint's type-aware TypeScript rules: every stable one, under the config tangle writes",
+        plan: crate::oxlint::plan,
+        scope: crate::oxlint::scope,
+        directives: &crate::directives::OXLINT,
     },
     Tool {
         name: "ruff",
@@ -96,6 +104,11 @@ pub fn sync_plan(root: &Path, config: &Config, files: &[PathBuf]) -> Result<Sync
                 plan.files.push(("biome.jsonc".into(), text));
                 crate::biome::inexpressible(&exempted)
             }
+            "oxlint" => {
+                let text = crate::oxlint::config(&config.exclude, &exempted, Form::Sync)?;
+                plan.files.push((".oxlintrc.json".into(), text));
+                crate::oxlint::inexpressible(&exempted)
+            }
             // Neither has a per-path config: their exemptions stay CI-only, like inline
             // `tangle: allow` comments.
             "clippy" => {
@@ -113,16 +126,16 @@ pub fn sync_plan(root: &Path, config: &Config, files: &[PathBuf]) -> Result<Sync
         plan.inexpressible
             .extend(left_out.into_iter().map(|e| (tool.clone(), e.clone())));
     }
-    // Ruff and ty take `?` and `[...]`; Biome takes neither.
+    // Ruff, ty and oxlint take `?` and `[...]`; Biome takes neither.
     let on = |t: &str| config.external.contains_key(t);
-    let python = on("ruff") || on("ty");
+    let classes = on("ruff") || on("ty") || on("oxlint");
     plan.inexpressible_excludes = config
         .exclude
         .iter()
         .filter(|_| !plan.files.is_empty())
         .filter_map(|g| {
-            let tool = if python && segment_globs(g, true).is_none() {
-                "Ruff, ty or Biome"
+            let tool = if classes && segment_globs(g, true).is_none() {
+                "Ruff, ty, Biome or oxlint"
             } else if on("biome") && segment_globs(g, false).is_none() {
                 "Biome"
             } else {
@@ -154,6 +167,7 @@ pub struct ConfigProblem {
 fn upgrading(tool: &str) -> &'static str {
     match tool {
         "clippy" | "rustfmt" => "README, \"Upgrading to 2.0\"",
+        "oxlint" => "README, \"Upgrading to 6.0\"",
         _ => "README, \"Upgrading to 1.0\"",
     }
 }
@@ -169,7 +183,7 @@ pub fn config_problems(root: &Path, config: &Config, files: &[PathBuf]) -> Resul
         return Ok(Vec::new());
     }
     let plan = sync_plan(root, config, files)?;
-    let mut out = drift(root, &plan);
+    let mut out = drift(root, &plan, &enabled);
     let synced: BTreeSet<&Path> = plan.files.iter().map(|(p, _)| p.as_path()).collect();
     for rel in files {
         let Some(name) = rel.file_name().and_then(|n| n.to_str()) else {
@@ -180,7 +194,7 @@ pub fn config_problems(root: &Path, config: &Config, files: &[PathBuf]) -> Resul
         }
         match name {
             "pyproject.toml" => out.extend(pyproject(root, rel, &enabled)),
-            "package.json" if enabled.contains(&"biome") => out.extend(package_json(root, rel)),
+            "package.json" => out.extend(package_json(root, rel, &enabled)),
             _ => {}
         }
     }
@@ -202,15 +216,24 @@ pub fn config_problems(root: &Path, config: &Config, files: &[PathBuf]) -> Resul
     Ok(out)
 }
 
-/// A synced file that differs from what `tangle sync` writes.
-fn drift(root: &Path, plan: &SyncPlan) -> Vec<ConfigProblem> {
+/// The oxlint config `tangle sync` writes.
+const OXLINTRC: &str = ".oxlintrc.json";
+
+/// A synced file that differs from what `tangle sync` writes. An oxlint config tangle never wrote is
+/// the repository's own, which `tangle sync` would overwrite.
+fn drift(root: &Path, plan: &SyncPlan, enabled: &[&str]) -> Vec<ConfigProblem> {
     plan.files
         .iter()
-        .filter(|(path, want)| std::fs::read_to_string(root.join(path)).is_ok_and(|have| &have != want))
-        .map(|(path, _)| ConfigProblem {
-            file: path.clone(),
-            message: "differs from what `tangle sync` writes: move any setting it carries into tangle.toml, then run `tangle sync`".into(),
-            key: "drift".into(),
+        .filter_map(|(path, want)| {
+            let have = std::fs::read_to_string(root.join(path)).ok().filter(|have| have != want)?;
+            let own = (path == Path::new(OXLINTRC) && !have.contains(crate::owned::GENERATED))
+                .then(|| foreign(path, OXLINTRC, enabled))
+                .flatten();
+            Some(own.unwrap_or_else(|| ConfigProblem {
+                file: path.clone(),
+                message: "differs from what `tangle sync` writes: move any setting it carries into tangle.toml, then run `tangle sync`".into(),
+                key: "drift".into(),
+            }))
         })
         .collect()
 }
@@ -221,14 +244,22 @@ fn foreign(rel: &Path, name: &str, enabled: &[&str]) -> Option<ConfigProblem> {
         "ruff.toml" | ".ruff.toml" => "ruff",
         "ty.toml" => "ty",
         "biome.json" | "biome.jsonc" => "biome",
+        ".oxlintrc.json" | ".oxlintrc.jsonc" | "oxlint.config.ts" => "oxlint",
         "clippy.toml" | ".clippy.toml" => "clippy",
         "rustfmt.toml" | ".rustfmt.toml" => "rustfmt",
         _ => return None,
     };
+    let what = if tool == "oxlint" {
+        "turn each rule it switches off for some files into a cited [[exemptions]] entry, delete it, and run `tangle sync`; or, to keep an oxlint of your own (other rules, `jsPlugins`), set [external.oxlint] `enabled = false` with a cited reason".to_string()
+    } else {
+        format!(
+            "move its settings into [external.{tool}] or cited [[exemptions]] (`tangle import` does), delete it, and run `tangle sync`"
+        )
+    };
     enabled.contains(&tool).then(|| ConfigProblem {
         file: rel.to_path_buf(),
         message: format!(
-            "tangle runs {tool} under the config it writes and does not read this file: move its settings into [external.{tool}] or cited [[exemptions]] (`tangle import` does), delete it, and run `tangle sync` ({})",
+            "tangle runs {tool} under the config it writes and does not read this file: {what} ({})",
             upgrading(tool)
         ),
         key: "foreign".into(),
@@ -263,18 +294,32 @@ fn pyproject(root: &Path, rel: &Path, enabled: &[&str]) -> Vec<ConfigProblem> {
     out
 }
 
-/// A lockfile-recorded `@biomejs/biome` at another version.
-fn package_json(root: &Path, rel: &Path) -> Option<ConfigProblem> {
-    let json: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(root.join(rel)).ok()?).ok()?;
-    let declared = ["dependencies", "devDependencies", "optionalDependencies"]
-        .iter()
-        .any(|s| json[s].get("@biomejs/biome").is_some());
-    if !declared {
-        return None;
-    }
+/// The npm packages of the tools tangle owns: each with the tool that must be enabled and the
+/// catalog's name for it.
+const NPM: [(&str, &str, &str); 3] = [
+    ("@biomejs/biome", "biome", "biome"),
+    ("oxlint", "oxlint", "oxlint"),
+    ("oxlint-tsgolint", "oxlint", "tsgolint"),
+];
+
+/// A lockfile-recorded install of an enabled tool at another version.
+fn package_json(root: &Path, rel: &Path, enabled: &[&str]) -> Vec<ConfigProblem> {
+    let Some(json) = std::fs::read_to_string(root.join(rel))
+        .ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    else {
+        return Vec::new();
+    };
     let dir = root.join(rel.parent().unwrap_or(Path::new("")));
-    let locked = crate::install::npm_lock_version(root, &dir, "@biomejs/biome")?;
-    skew(rel, "biome", &locked)
+    NPM.iter()
+        .filter(|(package, tool, _)| {
+            enabled.contains(tool)
+                && ["dependencies", "devDependencies", "optionalDependencies"]
+                    .iter()
+                    .any(|s| json[s].get(package).is_some())
+        })
+        .filter_map(|(package, _, pinned)| skew(rel, pinned, &crate::install::npm_lock_version(root, &dir, package)?))
+        .collect()
 }
 
 /// The package names a requirement list declares.

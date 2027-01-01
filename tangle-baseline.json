@@ -1118,12 +1118,6 @@
     },
     {
       "rule": "clippy/must_use_candidate",
-      "key": "0f8655b8ea5d60c79653eaeb9a392663",
-      "file": "crates/tangle-external/src/tools.rs",
-      "message": "this function could have a `#[must_use]` attribute"
-    },
-    {
-      "rule": "clippy/must_use_candidate",
       "key": "c42101cf648d2b99fc2177ce4f4713a5",
       "file": "crates/tangle-rules/src/cycles.rs",
       "message": "this function could have a `#[must_use]` attribute"
@@ -1792,13 +1786,6 @@
       "metric": 23.0,
       "file": "crates/tangle-shape/src/one_export.rs",
       "message": "`binding_is_function` has cognitive complexity 23 (max 15): split it or flatten its branches"
-    },
-    {
-      "rule": "cognitive-complexity",
-      "key": "019f446d9b1c910eb22680a4985f46e0",
-      "metric": 17.0,
-      "file": "scripts/pin-tools.py",
-      "message": "`render` has cognitive complexity 17 (max 15): split it or flatten its branches"
     },
     {
       "rule": "cognitive-complexity",
@@ -2559,7 +2546,7 @@
     {
       "rule": "ruff/E501",
       "key": "02246a92bf09def542e3b521d46cddf2",
-      "count": 5,
+      "count": 4,
       "file": "scripts/pin-tools.py",
       "message": "Line too long (94 > 88)"
     },
@@ -2592,7 +2579,7 @@
     {
       "rule": "ruff/E501",
       "key": "1ff3d810808e3c90ff4722b4d8a207d8",
-      "count": 3,
+      "count": 2,
       "file": "scripts/pin-tools.py",
       "message": "Line too long (103 > 88)"
     },
@@ -2687,7 +2674,6 @@
     {
       "rule": "ruff/E501",
       "key": "884f27f38d633df1a3685bc40a1e2af6",
-      "count": 2,
       "file": "scripts/pin-tools.py",
       "message": "Line too long (90 > 88)"
     },
@@ -2981,7 +2967,7 @@
     {
       "rule": "ruff/S607",
       "key": "eca793521016949d8227cad36ce2d4c8",
-      "count": 3,
+      "count": 2,
       "file": "scripts/pin-tools.py",
       "message": "Starting a process with a partial executable path"
     },
@@ -3038,27 +3024,9 @@
     },
     {
       "rule": "ty/invalid-argument-type",
-      "key": "1c8e4961b215f3d9bd8d781cae97a86e",
-      "file": "scripts/pin-tools.py",
-      "message": "Argument to function `toml_str` is incorrect: Expected `str`, found `str | ((v, p) -> str) | ((v) -> str) | tuple[str, str] | bool`"
-    },
-    {
-      "rule": "ty/invalid-argument-type",
       "key": "c99e980b6bf3f88fdfc3cda75bfa3d2f",
       "file": "scripts/pin-tools.py",
       "message": "Argument to function `load` is incorrect: Expected `SupportsRead[str | bytes]`, found `IO[bytes] | None`"
-    },
-    {
-      "rule": "ty/invalid-argument-type",
-      "key": "cad4a7e0abad061a0b884bb93dffaf87",
-      "file": "scripts/pin-tools.py",
-      "message": "Argument to function `upstream_sums` is incorrect: Expected `str`, found `str | ((v, p) -> str) | ((v) -> str) | tuple[str, str] | bool`"
-    },
-    {
-      "rule": "ty/invalid-argument-type",
-      "key": "ee63127c8dacc79ce1dcf4119938a838",
-      "file": "scripts/pin-tools.py",
-      "message": "Argument to function `go_sum` is incorrect: Expected `str`, found `str | ((v, p) -> str) | ((v) -> str) | tuple[str, str] | bool`"
     },
     {
       "rule": "ty/missing-type-argument",
@@ -3070,7 +3038,7 @@
     {
       "rule": "ty/missing-type-argument",
       "key": "a8fce445271a905beaf4581c24ce4c56",
-      "count": 3,
+      "count": 2,
       "file": "scripts/pin-tools.py",
       "message": "Missing type arguments for generic class `dict` (expected 2 type arguments)"
     },
@@ -3092,54 +3060,6 @@
       "key": "8f31a776926877d82438de641c6c8f01",
       "file": "scripts/package.py",
       "message": "No overload of function `open` matches arguments"
-    },
-    {
-      "rule": "ty/not-callable",
-      "key": "8a0de0a72dd212e83aa277c3f540a5fd",
-      "file": "scripts/pin-tools.py",
-      "message": "Object of type `str` is not callable"
-    },
-    {
-      "rule": "ty/not-callable",
-      "key": "affb219569afd5c0d6af0e5beef412f5",
-      "file": "scripts/pin-tools.py",
-      "message": "Object of type `tuple[str, str]` is not callable"
-    },
-    {
-      "rule": "ty/not-callable",
-      "key": "eedb39bb385db3dbf3fdf0641242a6fe",
-      "file": "scripts/pin-tools.py",
-      "message": "Object of type `bool` is not callable"
-    },
-    {
-      "rule": "ty/not-iterable",
-      "key": "28d3b7628c2c90556b456d581eb84fc4",
-      "file": "scripts/pin-tools.py",
-      "message": "Object of type `(v) -> str` is not iterable"
-    },
-    {
-      "rule": "ty/not-iterable",
-      "key": "39ccda7a71019ba7308bb24c72101415",
-      "file": "scripts/pin-tools.py",
-      "message": "Object of type `(v, p) -> str` is not iterable"
-    },
-    {
-      "rule": "ty/not-iterable",
-      "key": "9d45bd8f4c86682a7a1f373ed5b4c5ff",
-      "file": "scripts/pin-tools.py",
-      "message": "Object of type `str | ((v, p) -> str) | ((v) -> str) | tuple[str, str] | bool` may not be iterable"
-    },
-    {
-      "rule": "ty/not-iterable",
-      "key": "dc1e680c78640a8eb599573288c5f7b0",
-      "file": "scripts/pin-tools.py",
-      "message": "Object of type `bool` is not iterable"
-    },
-    {
-      "rule": "ty/too-many-positional-arguments",
-      "key": "5c8cdadc65c7f9d5bd539e0f9a74e92f",
-      "file": "scripts/pin-tools.py",
-      "message": "Too many positional arguments: expected 1, got 2"
     },
     {
       "rule": "ty/truthiness-test-of-none-union",
